@@ -6,6 +6,10 @@
 
 ![의견 남기기 (합성 데이터, 실제 실행)](docs/screenshots/02-feedback.png)
 
+## Confluence 없이 미리보기
+
+`preview/mi-hub-preview.html`을 브라우저로 열면 됩니다(`.xml`은 브라우저로 직접 열 수 없습니다). 합성 데이터로 화면과 조작을 볼 수 있고, 저장·댓글·소속 인식 같은 Confluence 연동은 사내 Confluence에서만 동작합니다. `.xml`을 수정하면 이 파일도 같은 내용으로 다시 만들어야 합니다.
+
 ## 사용법
 
 1. Confluence에서 새 페이지를 만들고 **소스 편집기**를 엽니다.
@@ -24,6 +28,7 @@
 |---|---|
 | `src/mi-hub/mi-hub-storage.xml` | MI Hub 프로토타입 v2.3 (Confluence HTML 매크로용) |
 | `src/mi-dashboard/mi-dashboard-storage.xml` | 초기 평가 대시보드 v0.3.2 (라벨 `mi-eval` 페이지에 실제 저장) |
+| `preview/mi-hub-preview.html` | Confluence 없이 브라우저로 여는 미리보기 |
 | `docs/design-v2.md` | 설계 v2 (현재 기준) |
 | `docs/design-v1.md` | 설계 v1 초안 (MI Planner 기반) |
 | `docs/preset-prompt.md` | 동료용 프리셋 생성 LLM 프롬프트 |
