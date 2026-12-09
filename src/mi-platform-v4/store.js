@@ -67,14 +67,17 @@ ST.connect=function(){
 function snapshot(){
  var pref={},jr={};
  try{Object.keys(localStorage).forEach(function(k){if(k.indexOf(PREFIX)!==0)return;var n=k.slice(PREFIX.length),v=localStorage.getItem(k);
-  if(n==='rl'||n==='req')return;(SYNC_KEYS[n]?jr:pref)[n]=v;});}catch(e){}
+  if(n==='rl'||n==='req'||n==='owner')return;(SYNC_KEYS[n]?jr:pref)[n]=v;});}catch(e){}
  return{pref:pref,jr:jr};
 }
 function keyOf(kind){return 'mi.'+kind+'.'+safe(ST.s.user);}
 ST.pull=function(){
  if(ST.s.mode!=='online')return Promise.resolve(false);
  return Promise.all([propGet(keyOf('pref')),propGet(keyOf('jr'))]).then(function(r){
-  var changed=false;
+  var changed=false,owner=ST.s.pid+':'+safe(ST.s.user);
+  try{var ow=localStorage.getItem(PREFIX+'owner');
+   if(ow&&ow!==owner){Object.keys(localStorage).filter(function(k){return k.indexOf(PREFIX)===0;}).forEach(function(k){localStorage.removeItem(k);});changed=true;}
+   localStorage.setItem(PREFIX+'owner',owner);}catch(e){}
   [r[0].v,r[1].v].forEach(function(o){if(!o||!o.d)return;Object.keys(o.d).forEach(function(n){
    try{if(localStorage.getItem(PREFIX+n)!==o.d[n]){localStorage.setItem(PREFIX+n,o.d[n]);changed=true;}}catch(e){}});});
   return changed;
@@ -89,12 +92,15 @@ ST.queue=function(name){
 ST.push=function(){
  var sn=snapshot(),pj={d:sn.pref,t:new Date().toISOString()},jj={d:sn.jr,t:pj.t};
  var big=JSON.stringify(jj).length;
- var jobs=[propPut(keyOf('pref'),pj)];
+ var over=0,jobs=[propPut(keyOf('pref'),pj)];
  if(Object.keys(sn.jr).length){
-  if(big>30000){ST.s.err='일지가 32KB 한도에 가까워 저장을 멈췄어요 (지금 '+Math.round(big/1024)+'KB) · 옛 줄을 지워 주세요';}
+  if(big>30000)over=Math.round(big/1024);
   else jobs.push(propPut(keyOf('jr'),jj));
  }
- return Promise.all(jobs).then(function(){ST.s.pending=0;ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);emit();return true;})
+ return Promise.all(jobs).then(function(){ST.s.pending=0;
+  if(over){ST.s.saved='⚠ 일지 '+over+'KB가 한도(32KB)를 넘어 일지는 서버에 저장 안 됨 · 옛 줄을 지워 주세요';ST.s.err=ST.s.saved;}
+  else ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);
+  emit();return !over;})
   .catch(function(e){ST.s.saved='저장 실패 · '+e.message;emit();return false;});
 };
 
@@ -123,8 +129,10 @@ ST.createItem=function(o){
    return http('POST','/rest/api/content',{type:'page',title:title,space:{key:s.space},ancestors:[{id:s.pid}],
     body:{storage:{value:o.html,representation:'storage'}},
     metadata:{labels:o.labels.map(function(l){return{prefix:'global',name:l};})}}).then(function(p){
-     var pr=o.prop?http('POST','/rest/api/content/'+p.id+'/property',{key:'mi.item',value:o.prop(id)}).catch(function(){return null;}):Promise.resolve();
-     return pr.then(function(){return{id:id,title:title,pageId:p.id};});
+     if(!o.prop)return{id:id,title:title,pageId:p.id};
+     var val=o.prop(id),put=function(){return http('POST','/rest/api/content/'+p.id+'/property',{key:'mi.item',value:val});};
+     return put().catch(function(){return put();}).then(function(){return{id:id,title:title,pageId:p.id};},function(e){
+      var er=new Error('페이지 '+title+' 는 만들어졌지만 속성 저장에 실패했어요 ('+e.message+') · 그 페이지를 지우고 다시 보내 주세요');er.status=e.status;throw er;});
     },function(e){if(tries++<4&&(e.status===400||e.status===409)){n++;return attempt();}throw e;});
   }
   return attempt();

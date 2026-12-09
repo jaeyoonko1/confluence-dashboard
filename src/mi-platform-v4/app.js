@@ -1122,7 +1122,7 @@ function act(a,node){
  case 'askdue':S.askDue=v;askModal(3);break;
  case 'shortcuts':shortcutsModal();break;
  case 'undo':if(S.undo){var u=S.undo;S.undo=null;u();el.toast.classList.remove('on');}break;
- case 'demoreset':try{Object.keys(localStorage).filter(function(k){return k.indexOf('mi4.')===0;}).forEach(function(k){localStorage.removeItem(k);});}catch(x){}location.reload();break;
+ case 'demoreset':try{Object.keys(localStorage).filter(function(k){return k.indexOf('mi4.')===0&&k!=='mi4.owner';}).forEach(function(k){localStorage.removeItem(k);});}catch(x){}location.reload();break;
  case 'density':var DS=['compact','normal','cozy'];S.density=DS.indexOf(v)>=0?v:DS[(DS.indexOf(S.density)+1)%3];LS.set('density',S.density);render(true);toast('밀도: '+DN[S.density]+' · Ctrl+Shift+. 로 바꿔요');break;
  case 'wedit':S.wEdit=!S.wEdit;closePal();if(S.view!=='today')go('today');else render(true);if(!S.wEdit)toast('오늘 화면 배치를 저장했어요 · 렌즈 「'+LENS[S.lens].n+'」');break;
  case 'wgallery':if(!S.wEdit){S.wEdit=true;if(S.view!=='today')go('today');else render(true);}wGallery(v);break;
