@@ -1,4 +1,4 @@
-"""MI 플랫폼 v4 목업을 조립합니다 (합성 데이터 · 저장 기능 없음).
+"""MI 플랫폼 v4 목업을 조립합니다 (합성 데이터 · 서버 저장 없음, 설정·일지는 브라우저에만).
 
 src/mi-platform-v4/ 의 style.css + data.js + app.js 를 묶어 두 파일을 만듭니다.
   1) preview/mi-platform-v4-mockup.html        브라우저로 바로 여는 단독 목업
@@ -21,7 +21,7 @@ for name, text in (("style.css", css), ("data.js", data), ("app.js", app)):
     if "</script" in text.lower():
         sys.exit(f"{name} 에 '</script' 가 있어 인라인으로 넣을 수 없습니다")
 
-NOTE = "<!-- MI 플랫폼 v4 목업 · 합성 데이터 · 저장 기능 없음 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->"
+NOTE = "<!-- MI 플랫폼 v4 목업 · 합성 데이터 · 서버 저장 없음(설정·일지는 이 브라우저에만) · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->"
 
 
 def body(host):
