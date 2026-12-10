@@ -1091,13 +1091,15 @@ ST.queue=function(name){
 ST.dirty=function(){if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
 /* 화면을 떠나거나 숨길 때: 대기 중인 것을 바로 전송 (keepalive 로 페이지가 닫혀도 요청이 끝까지 감, 속성 버전은 마지막으로 안 값 사용) */
 ST.flush=function(){
- if(ST.s.mode!=='online'||!ST.s.dirty)return;clearTimeout(pushT);
+ if(ST.s.mode!=='online'||!ST.s.dirty||ST.s.reloading)return;clearTimeout(pushT);
  var sn=snapshot(),t=new Date().toISOString(),jobs=[['pref',{d:sn.pref,t:t}]];
  if(Object.keys(sn.jr).length){var jj={d:sn.jr,t:t};if(JSON.stringify(jj).length<=30000)jobs.push(['jr',jj]);}
- jobs.forEach(function(j){var key=keyOf(j[0]),n=VER[key];
+ var reqs=jobs.map(function(j){var key=keyOf(j[0]),n=VER[key];
   var req=n?http('PUT','/rest/api/content/'+ST.s.pid+'/property/'+key,{key:key,value:j[1],version:{number:n+1}},{keepalive:true})
            :http('POST','/rest/api/content/'+ST.s.pid+'/property',{key:key,value:j[1]},{keepalive:true});
-  req.then(function(r){VER[key]=(r&&r.version&&r.version.number)||(n||0)+1;ST.s.dirty=false;}).catch(function(){});});
+  return req.then(function(r){VER[key]=(r&&r.version&&r.version.number)||(n||0)+1;});});
+ /* 하나라도 실패하면 대기 상태를 유지하고 다시 시도 (화면이 열려 있는 동안) */
+ Promise.all(reqs).then(function(){ST.s.dirty=false;}).catch(function(){delete VER[keyOf('pref')];delete VER[keyOf('jr')];clearTimeout(pushT);pushT=setTimeout(ST.push,3000);});
 };
 ST.push=function(){
  var sn=snapshot(),pj={d:sn.pref,t:new Date().toISOString()},jj={d:sn.jr,t:pj.t};
@@ -1220,7 +1222,7 @@ Object.keys(D.journal).forEach(function(d){S.jr[d]=D.journal[d].map(function(l){
 /* 목업: 일지·할일은 이 브라우저에만 저장 (설계: 월별 일지 페이지 + 주별 속성) */
 (function(){var j=LS.get('jr',null);if(j&&typeof j==='object'&&Object.keys(j).every(function(d){return Array.isArray(j[d]);}))S.jr=j;S.todos=LS.get('todos',[])||[];S.tseq=LS.get('tseq',511)||511;})();
 /* 일지 저장: 기기(localStorage)에는 입력 즉시, 서버 전송만 뒤로 미룸 (새로고침·창 닫기 직전에도 줄이 남도록) */
-var jSaveT=0;function jLocal(){try{localStorage.setItem('mi4.jr',JSON.stringify(S.jr));localStorage.setItem('mi4.todos',JSON.stringify(S.todos));localStorage.setItem('mi4.tseq',JSON.stringify(S.tseq));}catch(e){}if(typeof MI_STORE!=='undefined')MI_STORE.dirty();}
+var jSaveT=0;function jLocal(){if(MI_STORE.s.reloading)return;try{localStorage.setItem('mi4.jr',JSON.stringify(S.jr));localStorage.setItem('mi4.todos',JSON.stringify(S.todos));localStorage.setItem('mi4.tseq',JSON.stringify(S.tseq));}catch(e){}if(typeof MI_STORE!=='undefined')MI_STORE.dirty();}
 function jSave(){jLocal();setTimeout(jLocal,0);clearTimeout(jSaveT);jSaveT=setTimeout(function(){jLocal();MI_STORE.queue('jr');},250);}
 addEventListener('pagehide',function(){jLocal();MI_STORE.flush();});
 document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'){jLocal();MI_STORE.flush();}});
@@ -2489,7 +2491,7 @@ route();
  ST.connect().then(function(ok){
   if(!ok)return;
   return ST.pull().then(function(ch){
-   if(ch&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');location.reload();return;}
+   if(ch&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
    return ST.listItems('mi-req').then(function(L){
     var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});

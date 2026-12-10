@@ -94,13 +94,15 @@ ST.queue=function(name){
 ST.dirty=function(){if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
 /* 화면을 떠나거나 숨길 때: 대기 중인 것을 바로 전송 (keepalive 로 페이지가 닫혀도 요청이 끝까지 감, 속성 버전은 마지막으로 안 값 사용) */
 ST.flush=function(){
- if(ST.s.mode!=='online'||!ST.s.dirty)return;clearTimeout(pushT);
+ if(ST.s.mode!=='online'||!ST.s.dirty||ST.s.reloading)return;clearTimeout(pushT);
  var sn=snapshot(),t=new Date().toISOString(),jobs=[['pref',{d:sn.pref,t:t}]];
  if(Object.keys(sn.jr).length){var jj={d:sn.jr,t:t};if(JSON.stringify(jj).length<=30000)jobs.push(['jr',jj]);}
- jobs.forEach(function(j){var key=keyOf(j[0]),n=VER[key];
+ var reqs=jobs.map(function(j){var key=keyOf(j[0]),n=VER[key];
   var req=n?http('PUT','/rest/api/content/'+ST.s.pid+'/property/'+key,{key:key,value:j[1],version:{number:n+1}},{keepalive:true})
            :http('POST','/rest/api/content/'+ST.s.pid+'/property',{key:key,value:j[1]},{keepalive:true});
-  req.then(function(r){VER[key]=(r&&r.version&&r.version.number)||(n||0)+1;ST.s.dirty=false;}).catch(function(){});});
+  return req.then(function(r){VER[key]=(r&&r.version&&r.version.number)||(n||0)+1;});});
+ /* 하나라도 실패하면 대기 상태를 유지하고 다시 시도 (화면이 열려 있는 동안) */
+ Promise.all(reqs).then(function(){ST.s.dirty=false;}).catch(function(){delete VER[keyOf('pref')];delete VER[keyOf('jr')];clearTimeout(pushT);pushT=setTimeout(ST.push,3000);});
 };
 ST.push=function(){
  var sn=snapshot(),pj={d:sn.pref,t:new Date().toISOString()},jj={d:sn.jr,t:pj.t};
