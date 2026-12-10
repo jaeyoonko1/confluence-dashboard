@@ -73,14 +73,13 @@ ST.connect=function(){
 function snapshot(){
  var pref={},jr={};
  Object.keys(localStorage).forEach(function(k){if(k.indexOf(PREFIX)!==0)return;var n=k.slice(PREFIX.length),v=localStorage.getItem(k);
-  if(n==='jrPending'||n==='jrBase'||n==='rl'||n==='req'||n==='owner'||n==='data'||n.indexOf('productDraft.')===0||n.indexOf('journalCopy.')===0)return;(SYNC_KEYS[n]?jr:pref)[n]=v;});
+  if(n==='jrPending'||n==='jrBase'||n==='jrAncestor'||n==='rl'||n==='req'||n==='owner'||n==='data'||n.indexOf('productDraft.')===0||n.indexOf('journalCopy.')===0)return;(SYNC_KEYS[n]?jr:pref)[n]=v;});
  return{pref:pref,jr:jr};
 }
 function keyOf(kind){return 'mi.'+kind+'.'+safe(ST.s.user);}
-var journalVersion, previousManifest;
-async function readJournal(){
+var journalVersion, previousManifest, journalAncestor={};
+async function readJournal(detached){
  var head=await propGet(keyOf('jr')), value=head.v;
- journalVersion=undefined;
  if(value&&value.parts){
   if(!Number.isSafeInteger(value.parts)||value.parts<1||!/^[a-z0-9-]+$/.test(value.generation))throw new Error('일지 조각 목록 오류');
   var pieces=[];
@@ -91,14 +90,12 @@ async function readJournal(){
   }
   value=JSON.parse(pieces.join(''));
  }
- journalVersion=head.n;previousManifest=head.v&&head.v.parts?head.v:null;
+ if(!detached){journalVersion=head.n;previousManifest=head.v&&head.v.parts?head.v:null;}
  return value;
 
 }
 async function writeJournal(value){
  if(journalVersion===undefined)throw new Error('일지를 먼저 다시 불러오세요');
- var base=localStorage.getItem(PREFIX+'jrBase');
- if(base!==null&&Number(base)!==journalVersion)throw new Error('다른 창에서 일지가 변경됐어요 · 이 기기의 편집 내용을 보관하고 서버 원본을 확인하세요');
  var key=keyOf('jr'),raw=JSON.stringify(value),head=value,older=previousManifest;
  if(new Blob([raw]).size>28500){
   var generation=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(36)).join('-');
@@ -112,7 +109,9 @@ async function writeJournal(value){
   }catch(e){for(var c=0;c<count;c++)await ST.propDelete(key+'.'+generation+'.'+c).catch(err=>console.warn('미완료 일지 조각 정리 실패',err.status));throw e;}
   head={generation:generation,parts:count};
  }
- var written=await ST.propCommit(key,head,journalVersion);
+ var written;
+ try{written=await ST.propCommit(key,head,journalVersion);}
+ catch(e){if(head!==value&&(e.status===409||e.status===400))for(var j=0;j<head.parts;j++)await ST.propDelete(key+'.'+head.generation+'.'+j).catch(err=>console.warn('미사용 일지 조각 정리 실패',err.status));throw e;}
  journalVersion=written.version.number;previousManifest=head.parts?head:null;
  if(older)for(var i=0;i<older.parts;i++)ST.propDelete(key+'.'+older.generation+'.'+i).catch(e=>console.warn('이전 일지 조각 정리 실패',e.status));
 }
@@ -125,6 +124,7 @@ ST.pull=function(){
    localStorage.setItem(PREFIX+'owner',owner);}catch(e){}
   [r[0].v,localStorage.getItem(PREFIX+'jrPending')===owner?null:r[1]].forEach(function(o){if(!o||!o.d)return;Object.keys(o.d).forEach(function(n){
    try{if(localStorage.getItem(PREFIX+n)!==o.d[n]){localStorage.setItem(PREFIX+n,o.d[n]);changed=true;}}catch(e){throw new Error('기기에 일지를 복원하지 못했어요 · '+e.message);}});});
+  journalAncestor=(r[1]&&r[1].d)||{};
   copyOwner=owner;if(localStorage.getItem(PREFIX+'jrPending')===owner)ST.queue('jr');queueJournalCopy();
   return changed;
  });
@@ -136,7 +136,7 @@ ST.queue=function(name){
  clearTimeout(pushT);pushT=setTimeout(ST.push,1200);
 };
 /* 입력 직후: 기기에는 이미 저장됨, 서버 전송은 대기 */
-ST.dirty=function(){if(localStorage.getItem(PREFIX+'jrBase')===null&&journalVersion!==undefined)localStorage.setItem(PREFIX+'jrBase',journalVersion);if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
+ST.dirty=function(){if(localStorage.getItem(PREFIX+'jrBase')===null&&journalVersion!==undefined){localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);}if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
 /* 화면이 숨겨지면 전송을 시작한다. 중단된 전송은 기기 초안으로 복구한다. */
 ST.flush=function(){
  if(ST.s.mode==='online'&&ST.s.dirty&&!ST.s.reloading){clearTimeout(pushT);ST.push();}
@@ -148,10 +148,39 @@ ST.push=function(){
    if(ST.s.draftError)throw new Error(ST.s.draftError);
    var sn=snapshot(),time=new Date().toISOString();
    await propPut(keyOf('pref'),{d:sn.pref,t:time});
-   if(Object.keys(sn.jr).length)await writeJournal({d:sn.jr,t:time});
+   if(Object.keys(sn.jr).length){
+    for(var attempt=0;;attempt++){
+     var remote=await readJournal(),d=remote&&remote.d||{};
+     var base=localStorage.getItem(PREFIX+'jrBase');
+     if(base===null?JSON.stringify(journalAncestor)!==JSON.stringify(d):Number(base)!==journalVersion){
+      if(ST.noteEditing&&ST.noteEditing()){ST.queue('jr');return false;}
+      var current=snapshot().jr,ancestor=JSON.parse(localStorage.getItem(PREFIX+'jrAncestor')||'null')||(base===null?journalAncestor:{});
+      var merged=MI_NOTE.merge(ancestor,current,d,function(day,l,r){
+       function describe(x){
+        if(!x)return '(삭제)';
+        var details=[x.rich&&'서식 '+x.rich,x.h&&'제목 '+x.h,x.d&&'들여쓰기 '+x.d,x.m&&'표시 '+x.m,x.b&&'글머리',x.number&&'번호',x.col&&'열 너비 '+x.col,x.fold&&'접힘'].filter(Boolean);
+        var body=x.img?'사진 '+(x.img.caption||x.img.n||x.img.k||'')+(x.img.width?' ('+x.img.width+'px)':''):x.tb?JSON.stringify(x.tb):x.t;
+        return [body,...details].filter(Boolean).join(' · ')||'(빈 줄)';
+       }
+       var choice=prompt(day+' · 같은 줄을 양쪽에서 편집했어요\n기기: '+describe(l)+'\n서버: '+describe(r)+'\n1 기기 / 2 서버 / 3 둘 다 보관','3');
+       if(choice==='1')return l?[l]:[];
+       if(choice==='2')return r?[r]:[];
+       if(choice==='3')return [l,r&&Object.assign({},r,{uid:MI_NOTE.id()})].filter(Boolean);
+       throw new Error('줄 선택 대기 · 기기 초안을 보관했어요');
+      });
+      for(var n of Object.keys(merged))localStorage.setItem(PREFIX+n,merged[n]);
+      journalAncestor=d;localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(d));localStorage.setItem(PREFIX+'jrBase',journalVersion);
+      if(ST.applyNotes)ST.applyNotes(merged);
+      sn.jr=merged;
+     }
+     try{await writeJournal({d:sn.jr,t:time});break;}
+     catch(e){if(e.status!==409&&e.status!==400)throw e;if(attempt>=2){if(e.status===409)ST.queue('jr');throw e;}}
+    }
+    journalAncestor=sn.jr;
+   }
    if(JSON.stringify(snapshot().jr)===JSON.stringify(sn.jr)){
-    localStorage.removeItem(PREFIX+'jrPending');localStorage.removeItem(PREFIX+'jrBase');ST.s.pending=0;ST.s.dirty=false;
-   }else localStorage.setItem(PREFIX+'jrBase',journalVersion);
+    localStorage.removeItem(PREFIX+'jrPending');localStorage.removeItem(PREFIX+'jrBase');localStorage.removeItem(PREFIX+'jrAncestor');ST.s.pending=0;ST.s.dirty=false;
+   }else {localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);ST.queue('jr');}
    ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);emit();queueJournalCopy();return true;
   }catch(e){ST.s.saved='저장 실패 · '+e.message;ST.s.dirty=true;emit();return false;}
  });
@@ -188,7 +217,7 @@ function journalLine(l,number){
  var prefix='&#160;&#160;'.repeat(depth)+(mark?mark+' ':'');
  var content=l.rich?MI_RICH.clean(xmlText(l.rich)):xhtml(l.t);
  if(l.img){
-  content=l.img.n?'<ac:image><ri:attachment ri:filename="'+xhtml(l.img.n)+'"><ri:page ri:space-key="'+xhtml(ST.s.space)+'" ri:content-title="'+xhtml(ST.s.title)+'"/></ri:attachment></ac:image>':'[기기에만 있는 이미지]';
+  content=l.img.n?'<ac:image'+(l.img.width?' ac:width="'+Math.min(1600,Math.max(48,Number(l.img.width)||320))+'"':'')+'><ri:attachment ri:filename="'+xhtml(l.img.n)+'"><ri:page ri:space-key="'+xhtml(ST.s.space)+'" ri:content-title="'+xhtml(ST.s.title)+'"/></ri:attachment></ac:image>':'[기기에만 있는 이미지]';if(l.img.caption)content+=' '+xhtml(l.img.caption);
  }else if(l.tb){
   content='<table><tbody>'+l.tb.map(function(row,i){var tag=i?'td':'th';return '<tr>'+row.map(function(c){return '<'+tag+'>'+xhtml(c)+'</'+tag+'>';}).join('')+'</tr>';}).join('')+'</tbody></table>';
  }
@@ -204,10 +233,12 @@ function monthBodies(journal,year,tree){
   if(!m&&!named)return;
   var month=named?named.month:(m[1]||year)+'-'+m[2].padStart(2,'0'),day=named?key:m[3].padStart(2,'0');
   var counts=[];
-  var lines=journal[key].map(function(line){
+  var rendered=journal[key].map(function(line){
    var depth=Math.min(4,Math.max(0,line.d|0));counts.length=depth+1;
    counts[depth]=line.number?(counts[depth]||0)+1:0;return journalLine(line,counts[depth]);
-  }).join('');
+  });
+  var cols=MI_NOTE.groups(journal[key]),total=cols.reduce((s,c)=>s+c.width,0);
+  var lines=cols.length>1?'<table><tbody><tr>'+cols.map(c=>'<td style="width:'+Math.round(c.width/total*100)+'%">'+c.items.map(i=>rendered[i]).join('')+'</td>').join('')+'</tr></tbody></table>':rendered.join('');
   if(lines)(days[month]||(days[month]={}))[day]='<h2>'+(named?xhtml(named.title):month+'-'+day)+'</h2>'+lines;
  });
  var bodies={};
@@ -244,9 +275,9 @@ async function copyPage(title,parent,html,page){
  return page;
 }
 async function syncJournalCopy(){
- var raw=localStorage.getItem(PREFIX+'jr');
- if(raw===null)return;
- var s=ST.s,year=new Date().getFullYear(),bodies=monthBodies(JSON.parse(raw),year,JSON.parse(localStorage.getItem(PREFIX+'noteTree')||'[]'));
+ var committed=await readJournal(true),data=committed&&committed.d;
+ if(!data||!data.jr)return;
+ var s=ST.s,year=new Date().getFullYear(),bodies=monthBodies(JSON.parse(data.jr),year,JSON.parse(data.noteTree||'[]'));
  var parentTitle='MI 일지 · '+titlePart(s.pid),user=safe(s.user);
  var suffix=' ('+user+') · '+titlePart(s.pid);
  async function sync(){

@@ -707,6 +707,22 @@
 #mi .jtb .swatch{width:16px;height:16px;min-width:0;padding:0;border:1px solid var(--sep)}
 #mi .jl.hd-2 .jt{font-size:14px}
 #mi .jl.hd-3 .jt{font-size:13px}
+#mi .note-columns{display:flex;align-items:stretch;overflow-x:auto}
+#mi .note-column{position:relative;min-width:100px;padding:0 5px}
+#mi .note-divider{position:absolute;inset:0 auto 0 -3px;width:7px;border-left:1px solid var(--sep);cursor:col-resize;touch-action:none;z-index:1}
+#mi .note-divider:hover,#mi .note-divider:focus-visible{background:var(--sep)}
+#mi ::highlight(note-range){background:#85b0e9;color:#101a27}
+#mi .note-popup,#mi .note-photo{background:var(--panel,var(--bg));color:var(--text);border:1px solid var(--sep);border-radius:7px;padding:5px;box-shadow:0 5px 18px #0003}
+#mi .note-popup{position:fixed;z-index:100;display:grid;min-width:132px}
+#mi .note-popup button{text-align:left;padding:4px 8px;color:inherit}
+#mi .note-popup button:hover{background:var(--sep)}
+#mi .note-photo{margin:auto;max-width:92vw;max-height:90vh}
+#mi .note-photo img{display:block;max-width:85vw;max-height:70vh;object-fit:contain;margin:auto}
+#mi .note-photo-view{max-width:85vw;max-height:70vh;overflow:auto}
+#mi .note-photo img.zoom{max-width:none;max-height:none}
+#mi .note-photo form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px}
+#mi .note-photo input[type=number]{width:68px}
+#mi .note-photo::backdrop{background:#0009}
 
 #mi .jtb [aria-pressed="true"]{color:var(--blue-t);background:var(--fill)}
 @media(max-width:900px){

@@ -18,8 +18,8 @@ def check_journal(browser, storage, preview):
                                     : timer(fn, delay, ...args);
     }""")
     journal = {"2/3": [{"t": "검사 <A> & \"B\"\x01", "m": "todo"}],
-               "2/12": [{"t": "완료", "d": 2, "m": "done"},
-                        {"t": "", "img": {"n": '검사&".png'}}],
+               "2/12": [{"t": "완료", "d": 2, "m": "done", "col": 60},
+                        {"t": "", "col": 40, "img": {"n": '검사&".png', "width": 125, "caption": "회전한 사진"}}],
                "3/1": [{"t": "별표", "m": "star"}], "4/1": [{"t": ""}]}
     props = {"mi.jr.demo": {"value": {"d": {"jr": json.dumps(journal)}},
                             "version": {"number": 1}}}
@@ -94,7 +94,11 @@ def check_journal(browser, storage, preview):
     body = ET.fromstring('<root xmlns:ac="urn:ac" xmlns:ri="urn:ri">' + feb["body"]["storage"]["value"] + '</root>')
     assert [h.text for h in body.findall("h2")] == [f"{year}-02-12", f"{year}-02-03"]
     assert body.findall("p")[-1].text == '☐ 검사 <A> & "B"'
-    assert body.findall("p")[1].text == "\xa0" * 4 + "☑ 완료"
+    cells = body.findall(".//table/tbody/tr/td")
+    assert [cell.get("style") for cell in cells] == ["width:60%", "width:40%"]
+    assert cells[0].find("p").text == "\xa0" * 4 + "☑ 완료"
+    assert "회전한 사진" in "".join(cells[1].itertext())
+    assert cells[1].find(".//{urn:ac}image").get("{urn:ac}width") == "125"
     assert body.find(".//{urn:ri}attachment").get("{urn:ri}filename") == '검사&".png'
     assert body.find(".//{urn:ri}page").get("{urn:ri}content-title") == "앱 & 검사"
     feb["body"]["storage"]["value"] = feb["body"]["storage"]["value"].replace("&#160;", "&#xa0;")
