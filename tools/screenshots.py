@@ -1,4 +1,4 @@
-"""python tools/screenshots.py <출력폴더> — 모의 사내판의 라이트·다크 화면 6장."""
+"""python tools/screenshots.py <출력폴더> — 모의 사내판의 라이트·다크 화면 10장."""
 import argparse
 from pathlib import Path
 
@@ -32,6 +32,21 @@ def capture(browser, output):
             page.locator(".toast.on").wait_for(state="hidden")
             page.screenshot(path=output / f"{theme}-{screen}.png", animations="disabled")
         page.keyboard.press("Escape")
+        action(page, "go:notes").first.click()
+        editor = page.locator(".jt").first
+        if theme == "light":
+            editor.fill("검사 계획")
+            editor.press("Control+3")
+            editor.press("End")
+            editor.press("Enter")
+            page.keyboard.insert_text("반복 측정 결과 확인")
+            page.keyboard.press("Control+1")
+        for state in ("expanded", "collapsed"):
+            if state == "collapsed":
+                action(page, "collapse").click()
+            page.mouse.move(0, 0)
+            page.screenshot(path=output / f"{theme}-notes-{state}.png", animations="disabled")
+        action(page, "collapse").click()
     assert not errors, errors
     page.close()
 

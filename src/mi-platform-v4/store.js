@@ -3,13 +3,13 @@
    연결이 안 되면 브라우저 localStorage 로만 동작합니다 (화면 하단에 '로컬 모드'로 표시).
    저장 위치: 앱 페이지의 content property
      mi.pref.<사용자>  테마·렌즈·밀도·위젯 배치·구조 묶기   (작은 값)
-     mi.jr.<사용자>    일지·할 일                            (32KB 한도, 넘으면 경고)
+     mi.jr.<사용자>    일지·할 일                            (큰 값은 세대별 조각에 저장)
    일: 앱 페이지의 하위 페이지(요청 R-xxxx) + 라벨 mi-req/mi-open + 속성 mi.item
    의견: 앱 페이지 댓글 */
 var MI_STORE=(function(){
 'use strict';
 var ST={s:{mode:'local',user:'',name:'',pid:'',space:'',base:'',err:'',saved:'',pending:0},log:[]};
-var PREFIX='mi4.',SYNC_KEYS={jr:1,todos:1,tseq:1};
+var PREFIX='mi4.',SYNC_KEYS={jr:1,todos:1,tseq:1,noteTree:1};
 var listeners=[];
 function emit(){listeners.forEach(function(f){try{f(ST.s);}catch(e){}});}
 ST.on=function(f){listeners.push(f);};
@@ -72,21 +72,60 @@ ST.connect=function(){
 /* ── 개인 저장: localStorage 를 Confluence 속성에 거울처럼 ── */
 function snapshot(){
  var pref={},jr={};
- try{Object.keys(localStorage).forEach(function(k){if(k.indexOf(PREFIX)!==0)return;var n=k.slice(PREFIX.length),v=localStorage.getItem(k);
-  if(n==='rl'||n==='req'||n==='owner'||n==='data'||n.indexOf('productDraft.')===0||n.indexOf('journalCopy.')===0)return;(SYNC_KEYS[n]?jr:pref)[n]=v;});}catch(e){}
+ Object.keys(localStorage).forEach(function(k){if(k.indexOf(PREFIX)!==0)return;var n=k.slice(PREFIX.length),v=localStorage.getItem(k);
+  if(n==='jrPending'||n==='jrBase'||n==='rl'||n==='req'||n==='owner'||n==='data'||n.indexOf('productDraft.')===0||n.indexOf('journalCopy.')===0)return;(SYNC_KEYS[n]?jr:pref)[n]=v;});
  return{pref:pref,jr:jr};
 }
 function keyOf(kind){return 'mi.'+kind+'.'+safe(ST.s.user);}
+var journalVersion, previousManifest;
+async function readJournal(){
+ var head=await propGet(keyOf('jr')), value=head.v;
+ journalVersion=undefined;
+ if(value&&value.parts){
+  if(!Number.isSafeInteger(value.parts)||value.parts<1||!/^[a-z0-9-]+$/.test(value.generation))throw new Error('일지 조각 목록 오류');
+  var pieces=[];
+  for(var i=0;i<value.parts;i++){
+   var part=await propGet(keyOf('jr')+'.'+value.generation+'.'+i);
+   if(typeof part.v!=='string')throw new Error('일지 조각을 읽지 못했어요 · '+(i+1));
+   pieces.push(part.v);
+  }
+  value=JSON.parse(pieces.join(''));
+ }
+ journalVersion=head.n;previousManifest=head.v&&head.v.parts?head.v:null;
+ return value;
+
+}
+async function writeJournal(value){
+ if(journalVersion===undefined)throw new Error('일지를 먼저 다시 불러오세요');
+ var base=localStorage.getItem(PREFIX+'jrBase');
+ if(base!==null&&Number(base)!==journalVersion)throw new Error('다른 창에서 일지가 변경됐어요 · 이 기기의 편집 내용을 보관하고 서버 원본을 확인하세요');
+ var key=keyOf('jr'),raw=JSON.stringify(value),head=value,older=previousManifest;
+ if(new Blob([raw]).size>28500){
+  var generation=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(36)).join('-');
+  var offset=0,count=0;
+  try{while(offset<raw.length){
+   var piece=raw.slice(offset,offset+12000);
+   while(new Blob([JSON.stringify(piece)]).size>28500)piece=piece.slice(0,Math.ceil(piece.length/2));
+   await ST.propCommit(key+'.'+generation+'.'+count,piece,0);
+   offset+=piece.length;count++;
+  }
+  }catch(e){for(var c=0;c<count;c++)await ST.propDelete(key+'.'+generation+'.'+c).catch(err=>console.warn('미완료 일지 조각 정리 실패',err.status));throw e;}
+  head={generation:generation,parts:count};
+ }
+ var written=await ST.propCommit(key,head,journalVersion);
+ journalVersion=written.version.number;previousManifest=head.parts?head:null;
+ if(older)for(var i=0;i<older.parts;i++)ST.propDelete(key+'.'+older.generation+'.'+i).catch(e=>console.warn('이전 일지 조각 정리 실패',e.status));
+}
 ST.pull=function(){
  if(ST.s.mode!=='online')return Promise.resolve(false);
- return Promise.all([propGet(keyOf('pref')),propGet(keyOf('jr'))]).then(function(r){
+ return Promise.all([propGet(keyOf('pref')),readJournal()]).then(function(r){
   var changed=false,owner=ST.s.pid+':'+safe(ST.s.user);
   try{var ow=localStorage.getItem(PREFIX+'owner');
    if(ow&&ow!==owner){Object.keys(localStorage).filter(function(k){return k.indexOf(PREFIX)===0&&k.indexOf(PREFIX+'productDraft.')!==0;}).forEach(function(k){localStorage.removeItem(k);});changed=true;}
    localStorage.setItem(PREFIX+'owner',owner);}catch(e){}
-  [r[0].v,r[1].v].forEach(function(o){if(!o||!o.d)return;Object.keys(o.d).forEach(function(n){
-   try{if(localStorage.getItem(PREFIX+n)!==o.d[n]){localStorage.setItem(PREFIX+n,o.d[n]);changed=true;}}catch(e){}});});
-  copyOwner=owner;queueJournalCopy();
+  [r[0].v,localStorage.getItem(PREFIX+'jrPending')===owner?null:r[1]].forEach(function(o){if(!o||!o.d)return;Object.keys(o.d).forEach(function(n){
+   try{if(localStorage.getItem(PREFIX+n)!==o.d[n]){localStorage.setItem(PREFIX+n,o.d[n]);changed=true;}}catch(e){throw new Error('기기에 일지를 복원하지 못했어요 · '+e.message);}});});
+  copyOwner=owner;if(localStorage.getItem(PREFIX+'jrPending')===owner)ST.queue('jr');queueJournalCopy();
   return changed;
  });
 };
@@ -97,34 +136,26 @@ ST.queue=function(name){
  clearTimeout(pushT);pushT=setTimeout(ST.push,1200);
 };
 /* 입력 직후: 기기에는 이미 저장됨, 서버 전송은 대기 */
-ST.dirty=function(){if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
-/* 화면을 떠나거나 숨길 때: 대기 중인 것을 바로 전송 (keepalive 로 페이지가 닫혀도 요청이 끝까지 감, 속성 버전은 마지막으로 안 값 사용) */
+ST.dirty=function(){if(localStorage.getItem(PREFIX+'jrBase')===null&&journalVersion!==undefined)localStorage.setItem(PREFIX+'jrBase',journalVersion);if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
+/* 화면이 숨겨지면 전송을 시작한다. 중단된 전송은 기기 초안으로 복구한다. */
 ST.flush=function(){
- if(ST.s.mode!=='online'||!ST.s.dirty||ST.s.reloading)return;clearTimeout(pushT);
- var sn=snapshot(),t=new Date().toISOString(),jobs=[['pref',{d:sn.pref,t:t}]];
- if(Object.keys(sn.jr).length){var jj={d:sn.jr,t:t};if(JSON.stringify(jj).length<=30000)jobs.push(['jr',jj]);}
- var reqs=jobs.map(function(j){var key=keyOf(j[0]),n=VER[key];
-  var req=n?http('PUT','/rest/api/content/'+ST.s.pid+'/property/'+key,{key:key,value:j[1],version:{number:n+1}},{keepalive:true})
-           :http('POST','/rest/api/content/'+ST.s.pid+'/property',{key:key,value:j[1]},{keepalive:true});
-  return req.then(function(r){VER[key]=(r&&r.version&&r.version.number)||(n||0)+1;});});
- /* 하나라도 실패하면 대기 상태를 유지하고 다시 시도 (화면이 열려 있는 동안) */
- Promise.all(reqs).then(function(){ST.s.dirty=false;}).catch(function(){delete VER[keyOf('pref')];delete VER[keyOf('jr')];clearTimeout(pushT);pushT=setTimeout(ST.push,3000);});
- Promise.allSettled(reqs).then(queueJournalCopy);
+ if(ST.s.mode==='online'&&ST.s.dirty&&!ST.s.reloading){clearTimeout(pushT);ST.push();}
 };
+var pushing=Promise.resolve();
 ST.push=function(){
- var sn=snapshot(),pj={d:sn.pref,t:new Date().toISOString()},jj={d:sn.jr,t:pj.t};
- var big=JSON.stringify(jj).length;
- var over=0,jobs=[propPut(keyOf('pref'),pj)];
- if(Object.keys(sn.jr).length){
-  if(big>30000)over=Math.round(big/1024);
-  else jobs.push(propPut(keyOf('jr'),jj));
- }
- return Promise.all(jobs).then(function(){ST.s.pending=0;ST.s.dirty=false;
-  if(over){ST.s.saved='⚠ 일지 '+over+'KB가 한도(32KB)를 넘어 일지는 서버에 저장 안 됨 · 옛 줄을 지워 주세요';ST.s.err=ST.s.saved;}
-  else ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);
-  emit();return !over;})
-  .catch(function(e){ST.s.saved='저장 실패 · '+e.message;emit();return false;})
-  .then(function(ok){queueJournalCopy();return ok;});
+ pushing=pushing.then(async function(){
+  try{
+   if(ST.s.draftError)throw new Error(ST.s.draftError);
+   var sn=snapshot(),time=new Date().toISOString();
+   await propPut(keyOf('pref'),{d:sn.pref,t:time});
+   if(Object.keys(sn.jr).length)await writeJournal({d:sn.jr,t:time});
+   if(JSON.stringify(snapshot().jr)===JSON.stringify(sn.jr)){
+    localStorage.removeItem(PREFIX+'jrPending');localStorage.removeItem(PREFIX+'jrBase');ST.s.pending=0;ST.s.dirty=false;
+   }else localStorage.setItem(PREFIX+'jrBase',journalVersion);
+   ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);emit();queueJournalCopy();return true;
+  }catch(e){ST.s.saved='저장 실패 · '+e.message;ST.s.dirty=true;emit();return false;}
+ });
+ return pushing;
 };
 
 /* ── 일지 읽기용 사본 (원본 속성과 독립) ── */
@@ -150,11 +181,12 @@ async function runJournalCopy(){
 function xmlText(s){return String(s==null?'':s).replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,'');}
 function xhtml(s){return escH(xmlText(s));}
 function titlePart(s){return xmlText(s).replace(/[\\/:*?"<>|#&+%~{}\[\]^@\r\n\t]+/g,' ').replace(/\s+/g,' ').trim();}
-function journalLine(l){
+function journalLine(l,number){
  var depth=Math.min(4,Math.max(0,l.d|0));
  var mark={todo:'☐',done:'☑',star:'★',urg:'!'}[l.m]||(l.b?['•','○','▪'][depth%3]:'');
+ if(l.number)mark=number+'.';
  var prefix='&#160;&#160;'.repeat(depth)+(mark?mark+' ':'');
- var content=xhtml(l.t);
+ var content=l.rich?MI_RICH.clean(xmlText(l.rich)):xhtml(l.t);
  if(l.img){
   content=l.img.n?'<ac:image><ri:attachment ri:filename="'+xhtml(l.img.n)+'"><ri:page ri:space-key="'+xhtml(ST.s.space)+'" ri:content-title="'+xhtml(ST.s.title)+'"/></ri:attachment></ac:image>':'[기기에만 있는 이미지]';
  }else if(l.tb){
@@ -162,16 +194,21 @@ function journalLine(l){
  }
  if(!mark&&!content.trim())return '';
  if(l.tb)return (prefix?'<p>'+prefix+'</p>':'')+content;
- return '<p>'+prefix+(l.h?'<strong>'+content+'</strong>':content)+'</p>';
+ var tag=l.h?'h'+Math.min(6,2+Number(l.h)):'p';return '<'+tag+'>'+prefix+content+'</'+tag+'>';
 }
-function monthBodies(journal,year){
+function monthBodies(journal,year,tree){
  var days={};
  Object.keys(journal).forEach(function(key){
   var m=/^(?:(\d{4})[-/])?(\d{1,2})[-/](\d{1,2})$/.exec(key);
-  if(!m)return;
-  var month=(m[1]||year)+'-'+m[2].padStart(2,'0'),day=m[3].padStart(2,'0');
-  var lines=journal[key].map(journalLine).join('');
-  if(lines)(days[month]||(days[month]={}))[day]='<h2>'+month+'-'+day+'</h2>'+lines;
+  var named=!m&&tree.find(n=>n.id===key&&/^\d{4}-\d{2}$/.test(n.month));
+  if(!m&&!named)return;
+  var month=named?named.month:(m[1]||year)+'-'+m[2].padStart(2,'0'),day=named?key:m[3].padStart(2,'0');
+  var counts=[];
+  var lines=journal[key].map(function(line){
+   var depth=Math.min(4,Math.max(0,line.d|0));counts.length=depth+1;
+   counts[depth]=line.number?(counts[depth]||0)+1:0;return journalLine(line,counts[depth]);
+  }).join('');
+  if(lines)(days[month]||(days[month]={}))[day]='<h2>'+(named?xhtml(named.title):month+'-'+day)+'</h2>'+lines;
  });
  var bodies={};
  Object.keys(days).forEach(function(month){
@@ -209,7 +246,7 @@ async function copyPage(title,parent,html,page){
 async function syncJournalCopy(){
  var raw=localStorage.getItem(PREFIX+'jr');
  if(raw===null)return;
- var s=ST.s,year=new Date().getFullYear(),bodies=monthBodies(JSON.parse(raw),year);
+ var s=ST.s,year=new Date().getFullYear(),bodies=monthBodies(JSON.parse(raw),year,JSON.parse(localStorage.getItem(PREFIX+'noteTree')||'[]'));
  var parentTitle='MI 일지 · '+titlePart(s.pid),user=safe(s.user);
  var suffix=' ('+user+') · '+titlePart(s.pid);
  async function sync(){

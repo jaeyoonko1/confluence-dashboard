@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import Error, sync_playwright
-from check_journal import check_journal
+from check_journal import check_editor, check_journal
 from check_products import check_products
 from check_inhouse import check_inhouse
 
@@ -66,6 +66,7 @@ def check_preview():
             if errors:
                 raise RuntimeError(f"{url}\n" + "\n".join(errors))
         check_journal(browser, ROOT / OUTPUTS[0], ROOT / PREVIEW)
+        check_editor(browser, ROOT / OUTPUTS[0])
         check_products(browser, ROOT / OUTPUTS[0])
         check_inhouse(browser, ROOT / OUTPUTS[0])
         browser.close()
