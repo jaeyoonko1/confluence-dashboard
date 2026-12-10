@@ -304,10 +304,10 @@ function sideHTML(){
   h+=productsMenu();
   h+=sec('일',work)+(mem.length?sec('기억',mem):'');
  }
- if(!custom)h+=modules.sidebar(function(view,label,icon){return view==='mod-requester'||(!PLAIN&&view==='mod-learn')?'':navItem(view,label,icon);});
+ if(!custom)h+=modules.sidebar(function(view,label,icon){return view==='mod-data-admin'||view==='mod-requester'||(!PLAIN&&view==='mod-learn')?'':navItem(view,label,icon);});
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
-  '<button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
+  '<button class="btn ghost"'+A('go:mod-data-admin')+'>저장 데이터</button><button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
  return h;
 }
 function crumbHTML(){
@@ -1704,7 +1704,7 @@ function connModal(){
  var m=MI_STORE.s;
  openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(m.mode==='online'?'연결됨':m.mode==='checking'?'확인 중':'로컬 모드',m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
-  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button>'+(m.mode==='online'?'<button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
 }
 function diagRun(step){
  if(!S.dg)S.dg=[];if(step==='basic')S.dg=[];

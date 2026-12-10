@@ -739,3 +739,10 @@
 #mi .jtable-op{font:inherit;font-size:11px;color:inherit;background:var(--panel);max-width:9em}
 #mi .jx small{font-size:11px;color:var(--t3)}
 #mi .jtab .jtable-selected{outline:1px solid var(--accent,currentColor);outline-offset:-1px}
+
+#mi [data-admin] > .row-f{gap:4px;flex-wrap:wrap;margin-bottom:8px}
+#mi [data-admin]{overflow-x:auto}
+#mi [data-admin] .tbl td:first-child .btn{max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mi .admin-copy,#mi [data-diff]{white-space:pre-wrap;overflow-wrap:anywhere;max-height:36vh;overflow:auto}
+#mi [data-admin-error]{color:var(--red)}
+#mi [data-admin-error]:empty{display:none}
