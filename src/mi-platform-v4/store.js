@@ -223,7 +223,7 @@ function journalLine(l,number){
  if(l.img){
   content=l.img.n?'<ac:image'+(l.img.width?' ac:width="'+Math.min(1600,Math.max(48,Number(l.img.width)||320))+'"':'')+'><ri:attachment ri:filename="'+xhtml(l.img.n)+'"><ri:page ri:space-key="'+xhtml(ST.s.space)+'" ri:content-title="'+xhtml(ST.s.title)+'"/></ri:attachment></ac:image>':'[기기에만 있는 이미지]';if(l.img.caption)content+=' '+xhtml(l.img.caption);
  }else if(l.tb){
-  content='<table><tbody>'+l.tb.map(function(row,i){var tag=i?'td':'th';return '<tr>'+row.map(function(c){return '<'+tag+'>'+xhtml(c)+'</'+tag+'>';}).join('')+'</tr>';}).join('')+'</tbody></table>';
+  content=MI_TABLE.render(l,xhtml,false);
  }
  if(!mark&&!content.trim())return '';
  if(l.tb)return (prefix?'<p>'+prefix+'</p>':'')+content;

@@ -735,3 +735,7 @@
 }
 .ob-diff{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ob-diff pre{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;max-height:16rem;overflow:auto}
+
+#mi .jtable-op{font:inherit;font-size:11px;color:inherit;background:var(--panel);max-width:9em}
+#mi .jx small{font-size:11px;color:var(--t3)}
+#mi .jtab .jtable-selected{outline:1px solid var(--accent,currentColor);outline-offset:-1px}

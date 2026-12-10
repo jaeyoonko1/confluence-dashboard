@@ -35,7 +35,9 @@ var MI_NOTE = (function () {
     for(var day of new Set([...Object.keys(L),...Object.keys(R)])){
      if(same(L[day],R[day])||same(B[day],R[day])){if(L[day])docs[day]=L[day];continue;}
      if(same(B[day],L[day])){if(R[day])docs[day]=R[day];continue;}
-     var merged=rows((B[day]||[]).map(legacy),(L[day]||[]).map(legacy),(R[day]||[]).map(legacy),x=>x.uid,(left,right)=>choose(day,left,right));
+     var merged=rows((B[day]||[]).map(legacy),(L[day]||[]).map(legacy),(R[day]||[]).map(legacy),x=>x.uid,(left,right,k,old)=>{
+      const table=MI_TABLE.combine(old,left,right,same);return table?[table]:choose(day,left,right);
+     });
      if(merged.length||(L[day]&&R[day]))docs[day]=merged;
     }
     out[name]=JSON.stringify(docs);

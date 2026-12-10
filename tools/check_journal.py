@@ -17,7 +17,7 @@ def check_journal(browser, storage, preview):
         fn.name === 'runJournalCopy' ? timer(async () => {await fn(); window.copyRuns++}, 20)
                                     : timer(fn, delay, ...args);
     }""")
-    journal = {"2/3": [{"t": "검사 <A> & \"B\"\x01", "m": "todo"}],
+    journal = {"2/3": [{"t": "", "tb": [["=2+3", ""]], "spans": [[0, 0, 1, 2]]}, {"t": "검사 <A> & \"B\"\x01", "m": "todo"}],
                "2/12": [{"t": "완료", "d": 2, "m": "done", "col": 60},
                         {"t": "", "col": 40, "img": {"n": '검사&".png', "width": 125, "caption": "회전한 사진"}}],
                "3/1": [{"t": "별표", "m": "star"}], "4/1": [{"t": ""}]}
@@ -94,6 +94,8 @@ def check_journal(browser, storage, preview):
     body = ET.fromstring('<root xmlns:ac="urn:ac" xmlns:ri="urn:ri">' + feb["body"]["storage"]["value"] + '</root>')
     assert [h.text for h in body.findall("h2")] == [f"{year}-02-12", f"{year}-02-03"]
     assert body.findall("p")[-1].text == '☐ 검사 <A> & "B"'
+    merged = body.find(".//table/tbody/tr/th[@colspan='2']")
+    assert merged is not None and merged.text == "5"
     cells = body.findall(".//table/tbody/tr/td")
     assert [cell.get("style") for cell in cells] == ["width:60%", "width:40%"]
     assert cells[0].find("p").text == "\xa0" * 4 + "☑ 완료"

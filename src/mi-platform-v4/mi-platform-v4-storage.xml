@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-10 18:20" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-10 19:45" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -738,6 +738,10 @@
 }
 .ob-diff{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ob-diff pre{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;max-height:16rem;overflow:auto}
+
+#mi .jtable-op{font:inherit;font-size:11px;color:inherit;background:var(--panel);max-width:9em}
+#mi .jx small{font-size:11px;color:var(--t3)}
+#mi .jtab .jtable-selected{outline:1px solid var(--accent,currentColor);outline-offset:-1px}
 
 </style>
 <script>
@@ -1710,7 +1714,7 @@ function journalLine(l,number){
  if(l.img){
   content=l.img.n?'<ac:image'+(l.img.width?' ac:width="'+Math.min(1600,Math.max(48,Number(l.img.width)||320))+'"':'')+'><ri:attachment ri:filename="'+xhtml(l.img.n)+'"><ri:page ri:space-key="'+xhtml(ST.s.space)+'" ri:content-title="'+xhtml(ST.s.title)+'"/></ri:attachment></ac:image>':'[기기에만 있는 이미지]';if(l.img.caption)content+=' '+xhtml(l.img.caption);
  }else if(l.tb){
-  content='<table><tbody>'+l.tb.map(function(row,i){var tag=i?'td':'th';return '<tr>'+row.map(function(c){return '<'+tag+'>'+xhtml(c)+'</'+tag+'>';}).join('')+'</tr>';}).join('')+'</tbody></table>';
+  content=MI_TABLE.render(l,xhtml,false);
  }
  if(!mark&&!content.trim())return '';
  if(l.tb)return (prefix?'<p>'+prefix+'</p>':'')+content;
@@ -3418,6 +3422,216 @@ var MI_ISSUES=(function(){
 
 </script>
 <script>
+/* 노트 원본은 셀 문자열을 유지한다. 계산 결과는 편집 화면과 월별 사본에서 공유한다. */
+var MI_TABLE = (function(){
+ const numeric=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+ function coord(ref){
+  const [,letters,row]=/^([A-Z]+)(\d+)$/i.exec(ref);
+  let col=0;
+  for(const ch of letters.toUpperCase())col=col*26+ch.charCodeAt(0)-64;
+  return [+row-1,col-1];
+ }
+ function address(r,c){
+  let letters='';
+  for(c++;c;c=Math.floor((c-1)/26))letters=String.fromCharCode(65+(c-1)%26)+letters;
+  return letters+(r+1);
+ }
+ function fail(message){throw new Error(message);}
+ function calculator(grid){
+  const cache=new Map(),active=new Set(),width=grid.reduce((m,row)=>Math.max(m,row.length),0);
+  let remaining=250000;
+  function read(r,c){
+   if(--remaining<0)fail('#LIMIT!');
+   if(r<0||r>=grid.length||c<0||c>=width)fail('#REF!');
+   const raw=String(grid[r][c]??'').trim();
+   if(!raw.startsWith('='))return numeric.test(raw)?Number(raw):String(grid[r][c]??'');
+   const key=r+','+c;
+   if(active.has(key))fail('#CYCLE!');
+   if(cache.has(key)){const value=cache.get(key);if(value instanceof Error)throw value;return value;}
+   if(raw.length>4096||active.size>=128)fail('#LIMIT!');
+   active.add(key);
+   try{
+    const tokens=raw.slice(1).match(/#REF!|[A-Z]+\d*|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[^\s]/gi)||[];
+    if(tokens.length>256)fail('#LIMIT!');
+    let i=0;
+    function take(t){if(tokens[i]===t){i++;return true;}return false;}
+    function need(t){if(!take(t))fail('#ERROR!');}
+    function scalar(v){if(v==='')return 0;if(typeof v!=='number')fail('#VALUE!');return v;}
+    function atom(){
+     if(take('+'))return scalar(atom());
+     if(take('-'))return -scalar(atom());
+     if(take('(')){const n=expr();need(')');return n;}
+     const t=(tokens[i++]||'').toUpperCase();
+     if(t==='#REF!')fail(t);
+     if(numeric.test(t))return Number(t);
+     if(/^[A-Z]+\d+$/.test(t))return read(...coord(t));
+     if(!['SUM','AVERAGE','MIN','MAX','COUNT'].includes(t))fail('#ERROR!');
+     need('(');
+     let count=0,sum=0,min=Infinity,max=-Infinity;
+     function add(n){if(typeof n==='number'){count++;sum+=n;min=Math.min(min,n);max=Math.max(max,n);}}
+     if(!take(')')){
+      do{
+       if(/^[A-Z]+\d+$/i.test(tokens[i])&&tokens[i+1]===':'){
+        const [r,c]=coord(tokens[i]);i+=2;
+        if(tokens[i]==='#REF!')fail('#REF!');
+        if(!/^[A-Z]+\d+$/i.test(tokens[i]))fail('#ERROR!');
+        const [y,x]=coord(tokens[i++]);
+        if(r<0||y<0||Math.max(y,r)>=grid.length||Math.max(x,c)>=width)fail('#REF!');
+        for(let a=Math.min(r,y);a<=Math.max(r,y);a++)for(let b=Math.min(c,x);b<=Math.max(c,x);b++)add(read(a,b));
+       }else if(/^[A-Z]+\d+$/i.test(tokens[i])&&[',',')'].includes(tokens[i+1]))add(read(...coord(tokens[i++])));
+       else add(expr());
+      }while(take(','));
+      need(')');
+     }
+     if(t==='AVERAGE'&&!count)fail('#DIV/0!');
+     return {SUM:sum,COUNT:count,AVERAGE:sum/count,MIN:count?min:0,MAX:count?max:0}[t];
+    }
+    function product(){let n=atom();while(['*','/'].includes(tokens[i])){const op=tokens[i++],v=scalar(atom());n=scalar(n);if(op==='/'&&!v)fail('#DIV/0!');n=op==='*'?n*v:n/v;}return n;}
+    function expr(){let n=product();while(['+','-'].includes(tokens[i])){const op=tokens[i++],v=scalar(product());n=scalar(n);n=op==='+'?n+v:n-v;}return n;}
+    const result=expr();if(i!==tokens.length)fail('#ERROR!');if(typeof result==='number'&&!Number.isFinite(result))fail('#NUM!');
+    cache.set(key,result);return result;
+   }catch(error){const reason=error instanceof RangeError?new Error('#LIMIT!'):error;cache.set(key,reason);throw reason;}
+   finally{active.delete(key);}
+  }
+  return (r,c)=>{const raw=String(grid[r][c]??'');if(!raw.trim().startsWith('='))return raw;
+   try{return String(read(r,c));}catch(error){return error.message;}};
+ }
+ const commands={ra:'행 추가',rd:'행 삭제',ru:'행 위로',rn:'행 아래로',ca:'열 추가',cd:'열 삭제',cu:'열 왼쪽',cn:'열 오른쪽',merge:'셀 병합',split:'병합 해제'};
+ function render(line,escape,edit){
+  const value=calculator(line.tb),covered=new Map();
+  const width=line.tb.reduce((m,row)=>Math.max(m,row.length),0);
+  for(const span of Array.isArray(line.spans)?line.spans:[]){
+   if(!Array.isArray(span)||span.length!==4||!span.every(Number.isSafeInteger))continue;
+   const [r,c,h,w]=span;
+   if(r<0||c<0||h<1||w<1||r+h>line.tb.length||c+w>width)continue;
+   for(let y=r;y<r+h;y++)for(let x=c;x<c+w;x++)covered.set(y+','+x,y===r&&x===c?' rowspan="'+h+'" colspan="'+w+'"':null);
+  }
+  const rows=line.tb.map((row,r)=>{
+   const tag=r?'td':'th';let cells='';
+   for(let c=0;c<width;c++){const span=covered.get(r+','+c);if(span===null)continue;
+    cells+='<'+tag+(span||'')+(edit?' contenteditable="plaintext-only" data-r="'+r+'" data-c="'+c+'"':'')+'>'+escape(value(r,c))+'</'+tag+'>';}
+   return '<tr>'+cells+'</tr>';
+  }).join('');
+  const table='<table'+(edit?' class="jtab"':'')+'><tbody>'+rows+'</tbody></table>';
+  if(!edit)return table;
+  return '<div class="jx" tabindex="-1" contenteditable="false">'+table+'<select class="jtable-op" aria-label="표 편집"><option value="">표 편집</option>'+Object.entries(commands).map(([key,label])=>'<option value="'+key+'">'+label+'</option>').join('')+'</select><small> 범위 선택 · Shift+클릭</small></div>';
+ }
+ function change(line,cmd,a,b){
+  const rows=line.tb.length,cols=line.tb.reduce((m,row)=>Math.max(m,row.length),0);
+  let spans=line.spans||[];
+  if(cmd==='merge'||cmd==='split'){
+   const r=Math.min(a[0],b[0]),c=Math.min(a[1],b[1]),h=Math.abs(a[0]-b[0])+1,w=Math.abs(a[1]-b[1])+1;
+   if(cmd==='merge'){
+    if(h*w===1)fail('첫 셀을 누른 뒤 끝 셀을 Shift+클릭하세요.');
+    if(spans.some(([y,x,n,m])=>y<r+h&&y+n>r&&x<c+w&&x+m>c))fail('겹치는 병합을 먼저 해제하세요.');
+    for(let y=r;y<r+h;y++)for(let x=c;x<c+w;x++){
+     if((y!==r||x!==c)&&line.tb[y][x])fail('기준 셀 외에 값이 있어 병합할 수 없어요.');
+    }
+    spans=[...spans,[r,c,h,w]];
+   }else {const keep=spans.filter(([y,x])=>y!==a[0]||x!==a[1]);if(keep.length===spans.length)fail('병합된 셀을 선택하세요.');spans=keep;}
+  }else{
+   const axis=cmd[0]==='r'?0:1,pos=a[axis],n=axis?cols:rows,op=cmd[1],order=Array.from({length:n},(_,i)=>i);
+   if(op==='a')order.splice(pos+1,0,-1);
+   else if(op==='d'){if(n===1)fail('마지막 행·열은 지울 수 없어요.');order.splice(pos,1);}
+   else{const to=pos+(op==='u'?-1:1);if(to<0||to>=n)fail('표의 경계예요.');[order[pos],order[to]]=[order[to],order[pos]];}
+   const dest=new Map(order.map((old,i)=>[old,i]));
+   spans=spans.map(span=>{
+    const next=span.slice(),start=span[axis],size=span[axis+2];
+    if(op==='d'&&pos===start&&size>1)fail('병합을 해제한 뒤 기준 셀을 삭제하세요.');
+    const mapped=Array.from({length:size},(_,i)=>dest.get(start+i)).filter(i=>i!==undefined);
+    if(!mapped.length)return null;
+    if(op!=='a'&&mapped.some((v,i)=>v!==mapped[0]+i))fail('병합을 해제한 뒤 이동하세요.');
+    next[axis]=mapped[0];next[axis+2]=mapped.at(-1)-mapped[0]+1;
+    return next[2]*next[3]>1?next:null;
+   }).filter(Boolean);
+   const grid=axis?line.tb.map(row=>order.map(c=>row[c]??'')):order.map(r=>Array.from({length:cols},(_,c)=>line.tb[r]?.[c]??''));
+   function rewrite(text){
+    return text.replace(/\b([A-Z]+\d+)\b(?:\s*:\s*\b([A-Z]+\d+)\b)?/gi,(token,first,last)=>{
+     const p=coord(first),q=last?coord(last):p;
+     if([p,q].some(([r,c])=>r<0||c<0||r>=rows||c>=cols))return '#REF!';
+     let lo=Math.min(p[axis],q[axis]),hi=Math.max(p[axis],q[axis]);
+     const ascending=p[axis]<=q[axis];
+     if(op==='d'){
+      if(lo===hi&&lo===pos)return '#REF!';
+      if(lo===pos)lo++;if(hi===pos)hi--;
+     }
+     if(op==='u'||op==='n'){
+      const to=dest.get(pos);
+      const inside=v=>v>=lo&&v<=hi;
+      if(lo!==hi&&inside(pos)!==inside(to))fail('이동하면 수식 범위가 나뉘어요.');
+      if(lo===hi)lo=hi=dest.get(lo);
+     }else{lo=dest.get(lo);hi=dest.get(hi);}
+     p[axis]=ascending?lo:hi;q[axis]=ascending?hi:lo;
+     return address(...p)+(last?':'+address(...q):'');
+    });
+   }
+   line.tb=grid.map(row=>row.map(raw=>String(raw).trimStart().startsWith('=')?rewrite(raw):raw));
+  }
+  if(spans.length)line.spans=spans;else delete line.spans;
+  line.tableRevision=MI_NOTE.id();
+ }
+ function combine(base,left,right,same){
+  if(!base?.tb||!left?.tb||!right?.tb)return null;
+  const meta=({tb,...rest})=>rest;
+  if(!same(meta(base),meta(left))||!same(meta(base),meta(right)))return null;
+  if(left.tb.length!==base.tb.length||right.tb.length!==base.tb.length)return null;
+  const tb=[];
+  for(let r=0;r<base.tb.length;r++){
+   const b=base.tb[r],l=left.tb[r],v=right.tb[r],row=[];
+   for(let c=0;c<Math.max(b.length,l.length,v.length);c++){
+    if(l[c]!==v[c]&&l[c]!==b[c]&&v[c]!==b[c])return null;
+    row.push((l[c]===b[c]?v[c]:l[c])??'');
+   }tb.push(row);
+  }return {...base,tb};
+ }
+ function install(host,S,save,toast,escape,composing){
+  const state=new WeakMap(),selector='.jtab [data-r]';
+  const point=cell=>[+cell.dataset.r,+cell.dataset.c];
+  const line=node=>S.jr[node.closest('.jr').dataset.day][+node.closest('.jl').dataset.i];
+  function select(cell,a,b){
+   const box=cell.closest('.jx');state.set(box,{a,b});
+   for(const el of box.querySelectorAll(selector)){const [r,c]=point(el);
+    el.classList.toggle('jtable-selected',r>=Math.min(a[0],b[0])&&r<=Math.max(a[0],b[0])&&c>=Math.min(a[1],b[1])&&c<=Math.max(a[1],b[1]));}
+  }
+  host.addEventListener('mousedown',e=>{
+   const cell=e.target.closest(selector);if(!cell)return;
+   const p=point(cell),prior=state.get(cell.closest('.jx'));
+   if(e.shiftKey&&prior){e.preventDefault();select(cell,prior.a,p);}else select(cell,p,p);
+  });
+  host.addEventListener('focusin',e=>{
+   const cell=e.target.closest(selector);if(!cell)return;
+   const [r,c]=point(cell);select(cell,[r,c],[r,c]);
+   const raw=line(cell).tb[r][c]??'';if(cell.textContent!==raw)cell.textContent=raw;
+  });
+  function commitCell(e){
+   const cell=e.target.closest(selector);if(!cell)return;
+   const [r,c]=point(cell),row=line(cell).tb[r];
+   if((row[c]??'')===cell.textContent)return;
+   while(row.length<c)row.push('');
+   row[c]=cell.textContent;save();
+  }
+  host.addEventListener('input',e=>{if(!e.isComposing&&!composing())commitCell(e);});
+  host.addEventListener('compositionend',commitCell);
+  host.addEventListener('focusout',e=>{
+   const cell=e.target.closest(selector);if(!cell||!cell.isConnected||composing())return;
+   const value=calculator(line(cell).tb);
+   for(const el of cell.closest('table').querySelectorAll('[data-r]')){const display=value(...point(el));if(display!==el.textContent)el.textContent=display;}
+  });
+  host.addEventListener('change',e=>{
+   const menu=e.target.closest('.jtable-op');if(!menu)return;
+   const cmd=menu.value;menu.value='';if(!cmd||composing())return;
+   const box=menu.closest('.jx'),sel=state.get(box);
+   if(!sel){toast('표에서 셀을 먼저 선택하세요.');return;}
+   const data=line(box);
+   try{change(data,cmd,sel.a,sel.b);}catch(error){toast(error.message);return;}
+   save();box.outerHTML=render(data,escape,true);
+  });
+ }
+ return {render,install,combine};
+})();
+
+</script>
+<script>
 /* 개인 속성의 배열 순서는 본문 순서다. 기존 줄에는 원본 위치로 같은 식별자를 부여한다. */
 var MI_NOTE = (function () {
  function id(){return Array.from(crypto.getRandomValues(new Uint32Array(3)),n=>n.toString(36)).join('-');}
@@ -3455,7 +3669,9 @@ var MI_NOTE = (function () {
     for(var day of new Set([...Object.keys(L),...Object.keys(R)])){
      if(same(L[day],R[day])||same(B[day],R[day])){if(L[day])docs[day]=L[day];continue;}
      if(same(B[day],L[day])){if(R[day])docs[day]=R[day];continue;}
-     var merged=rows((B[day]||[]).map(legacy),(L[day]||[]).map(legacy),(R[day]||[]).map(legacy),x=>x.uid,(left,right)=>choose(day,left,right));
+     var merged=rows((B[day]||[]).map(legacy),(L[day]||[]).map(legacy),(R[day]||[]).map(legacy),x=>x.uid,(left,right,k,old)=>{
+      const table=MI_TABLE.combine(old,left,right,same);return table?[table]:choose(day,left,right);
+     });
      if(merged.length||(L[day]&&R[day]))docs[day]=merged;
     }
     out[name]=JSON.stringify(docs);
@@ -5856,7 +6072,7 @@ function jInline(t,mode){
 function jFmt(t,mode){var out='',re=/\[\[([^\]]+)\]\]/g,last=0,m;t=String(t||'');
  while((m=re.exec(t))){out+=jInline(t.slice(last,m.index),mode);out+=(mode?'<a class="wl"'+A('wl:'+m[1])+'>':'<a class="wl" data-j="link" data-v="'+esc(m[1])+'">')+'[['+esc(m[1])+']]</a>';last=re.lastIndex;}
  return out+jInline(t.slice(last),mode);}
-function jBlock(l){if(l.tb)return '<div class="jx" tabindex="-1" contenteditable="false"><table class="jtab">'+l.tb.map(function(r,ri){return '<tr>'+r.map(function(c){return (ri?'<td contenteditable="plaintext-only">':'<th contenteditable="plaintext-only">')+esc(c)+(ri?'</td>':'</th>');}).join('')+'</tr>';}).join('')+'</table></div>';
+function jBlock(l){if(l.tb)return MI_TABLE.render(l,esc,true);
  if(l.img){var src=l.img.u||(l.img.k&&localStorage.getItem('mi4img.'+l.img.k))||(l.img.n&&MI_STORE.attUrl(l.img.n));return '<div class="jx" tabindex="-1" contenteditable="false">'+(src?'<img class="jimg" alt="'+esc(l.img.caption||'붙여넣은 이미지')+'" style="'+(l.img.width?'width:'+Math.min(1600,Math.max(48,Number(l.img.width)||320))+'px;':'')+'cursor:zoom-in" data-n="'+esc(l.img.n||'')+'" src="'+esc(src)+'">':'<span class="t3">이미지를 찾지 못했어요</span>')+(l.img.caption?'<div class="t3">'+esc(l.img.caption)+'</div>':'')+(l.img.k&&!l.img.n?'<div class="t3" style="font-size:11px;margin-top:3px">서버에 아직 못 올렸어요'+(l.img.err?' ('+esc(l.img.err)+')':'')+' · 이 브라우저에만 있어요 · 연결되면 자동으로 다시 올려요</div>':'')+'</div>';}return null;}
 function jLine(l,i,foldable,number){var tk=/T-\d{4}/.test(l.t),bk=jBlock(l);
  return '<div class="jl'+(l.h?' hd hd-'+Number(l.h):'')+(bk?' bk':'')+(l.m?' m-'+l.m:'')+(S.jHL&&l.t.indexOf(S.jHL)>=0?' hl':'')+'" data-i="'+i+'" style="--d:'+(l.d|0)+'">'+(foldable?'<button class="jfold" aria-label="줄 접기 또는 펼치기" aria-expanded="'+!l.fold+'" data-j="fold">'+(l.fold?'▸':'▾')+'</button>':'<span class="jfold"></span>')+'<button class="jm" tabindex="-1" data-j="mark" title="표시 바꾸기 (Ctrl+1)" >'+(l.number?number+'.':jMark(l))+'</button>'+
@@ -7091,10 +7307,9 @@ host.addEventListener('keydown',function(e){var jx=e.target.closest&&e.target.cl
 host.addEventListener('keyup',function(e){var jt=e.target.closest&&e.target.closest('.jt');if(jt&&S.jFocus)S.jFocus.off=caretOff(jt);});
 /* 일지 블록: 엑셀 표(탭 구분) · 이미지 붙여넣기. 블록 줄은 {tb:[[셀]]} 또는 {img:{...}} 로 같은 줄 목록에 들어가요 */
 function jInsert(jr,i,obj){var L=S.jr[jr.getAttribute('data-day')],l=L[i],at=(l.t||l.tb||l.img)?i+1:i;if(at===i)L.splice(i,1);L.splice(at,0,Object.assign({d:l.d,b:0,m:'',t:''},obj));if(!L[at+1]||L[at+1].tb||L[at+1].img)L.splice(at+1,0,{d:l.d,b:0,m:'',t:''});jSave();jRefresh(jr,at+1,0);}
-host.addEventListener('input',function(e){var c=e.target.closest('.jtab td,.jtab th');if(!c)return;
- S.jr[c.closest('.jr').dataset.day][+c.closest('.jl').dataset.i].tb[c.parentNode.rowIndex][c.cellIndex]=c.textContent;jSave();});
+MI_TABLE.install(host,S,jSave,toast,esc,()=>composingNote);
 host.addEventListener('drop',function(e){if(e.target.closest('.jt,.jtab'))e.preventDefault();});
-function jxKey(e,jx){if(composingNote||e.isComposing||e.keyCode===229||e.target.closest('td,th'))return;var jl=jx.closest('.jl'),jr=jx.closest('.jr'),L=S.jr[jr.getAttribute('data-day')],i=+jl.getAttribute('data-i');
+function jxKey(e,jx){if(composingNote||e.isComposing||e.keyCode===229||e.target.closest('td,th,.jtable-op'))return;var jl=jx.closest('.jl'),jr=jx.closest('.jr'),L=S.jr[jr.getAttribute('data-day')],i=+jl.getAttribute('data-i');
  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();L.splice(i,1);if(!L.length)L.push({d:0,b:0,m:'',t:''});jSave();jRefresh(jr,Math.max(0,i-1),99999);toast('블록을 지웠어요');}
  else if(e.key==='Enter'){e.preventDefault();L.splice(i+1,0,{d:L[i].d,b:0,m:'',t:''});jSave();jRefresh(jr,i+1,0);}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();var n=host.querySelector('.jl[data-i="'+(i+(e.key==='ArrowUp'?-1:1))+'"] .jt');if(n)setCaret(n,e.key==='ArrowUp'?99999:0);}}

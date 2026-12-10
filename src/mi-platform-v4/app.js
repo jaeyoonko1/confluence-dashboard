@@ -746,7 +746,7 @@ function jInline(t,mode){
 function jFmt(t,mode){var out='',re=/\[\[([^\]]+)\]\]/g,last=0,m;t=String(t||'');
  while((m=re.exec(t))){out+=jInline(t.slice(last,m.index),mode);out+=(mode?'<a class="wl"'+A('wl:'+m[1])+'>':'<a class="wl" data-j="link" data-v="'+esc(m[1])+'">')+'[['+esc(m[1])+']]</a>';last=re.lastIndex;}
  return out+jInline(t.slice(last),mode);}
-function jBlock(l){if(l.tb)return '<div class="jx" tabindex="-1" contenteditable="false"><table class="jtab">'+l.tb.map(function(r,ri){return '<tr>'+r.map(function(c){return (ri?'<td contenteditable="plaintext-only">':'<th contenteditable="plaintext-only">')+esc(c)+(ri?'</td>':'</th>');}).join('')+'</tr>';}).join('')+'</table></div>';
+function jBlock(l){if(l.tb)return MI_TABLE.render(l,esc,true);
  if(l.img){var src=l.img.u||(l.img.k&&localStorage.getItem('mi4img.'+l.img.k))||(l.img.n&&MI_STORE.attUrl(l.img.n));return '<div class="jx" tabindex="-1" contenteditable="false">'+(src?'<img class="jimg" alt="'+esc(l.img.caption||'붙여넣은 이미지')+'" style="'+(l.img.width?'width:'+Math.min(1600,Math.max(48,Number(l.img.width)||320))+'px;':'')+'cursor:zoom-in" data-n="'+esc(l.img.n||'')+'" src="'+esc(src)+'">':'<span class="t3">이미지를 찾지 못했어요</span>')+(l.img.caption?'<div class="t3">'+esc(l.img.caption)+'</div>':'')+(l.img.k&&!l.img.n?'<div class="t3" style="font-size:11px;margin-top:3px">서버에 아직 못 올렸어요'+(l.img.err?' ('+esc(l.img.err)+')':'')+' · 이 브라우저에만 있어요 · 연결되면 자동으로 다시 올려요</div>':'')+'</div>';}return null;}
 function jLine(l,i,foldable,number){var tk=/T-\d{4}/.test(l.t),bk=jBlock(l);
  return '<div class="jl'+(l.h?' hd hd-'+Number(l.h):'')+(bk?' bk':'')+(l.m?' m-'+l.m:'')+(S.jHL&&l.t.indexOf(S.jHL)>=0?' hl':'')+'" data-i="'+i+'" style="--d:'+(l.d|0)+'">'+(foldable?'<button class="jfold" aria-label="줄 접기 또는 펼치기" aria-expanded="'+!l.fold+'" data-j="fold">'+(l.fold?'▸':'▾')+'</button>':'<span class="jfold"></span>')+'<button class="jm" tabindex="-1" data-j="mark" title="표시 바꾸기 (Ctrl+1)" >'+(l.number?number+'.':jMark(l))+'</button>'+
@@ -1981,10 +1981,9 @@ host.addEventListener('keydown',function(e){var jx=e.target.closest&&e.target.cl
 host.addEventListener('keyup',function(e){var jt=e.target.closest&&e.target.closest('.jt');if(jt&&S.jFocus)S.jFocus.off=caretOff(jt);});
 /* 일지 블록: 엑셀 표(탭 구분) · 이미지 붙여넣기. 블록 줄은 {tb:[[셀]]} 또는 {img:{...}} 로 같은 줄 목록에 들어가요 */
 function jInsert(jr,i,obj){var L=S.jr[jr.getAttribute('data-day')],l=L[i],at=(l.t||l.tb||l.img)?i+1:i;if(at===i)L.splice(i,1);L.splice(at,0,Object.assign({d:l.d,b:0,m:'',t:''},obj));if(!L[at+1]||L[at+1].tb||L[at+1].img)L.splice(at+1,0,{d:l.d,b:0,m:'',t:''});jSave();jRefresh(jr,at+1,0);}
-host.addEventListener('input',function(e){var c=e.target.closest('.jtab td,.jtab th');if(!c)return;
- S.jr[c.closest('.jr').dataset.day][+c.closest('.jl').dataset.i].tb[c.parentNode.rowIndex][c.cellIndex]=c.textContent;jSave();});
+MI_TABLE.install(host,S,jSave,toast,esc,()=>composingNote);
 host.addEventListener('drop',function(e){if(e.target.closest('.jt,.jtab'))e.preventDefault();});
-function jxKey(e,jx){if(composingNote||e.isComposing||e.keyCode===229||e.target.closest('td,th'))return;var jl=jx.closest('.jl'),jr=jx.closest('.jr'),L=S.jr[jr.getAttribute('data-day')],i=+jl.getAttribute('data-i');
+function jxKey(e,jx){if(composingNote||e.isComposing||e.keyCode===229||e.target.closest('td,th,.jtable-op'))return;var jl=jx.closest('.jl'),jr=jx.closest('.jr'),L=S.jr[jr.getAttribute('data-day')],i=+jl.getAttribute('data-i');
  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();L.splice(i,1);if(!L.length)L.push({d:0,b:0,m:'',t:''});jSave();jRefresh(jr,Math.max(0,i-1),99999);toast('블록을 지웠어요');}
  else if(e.key==='Enter'){e.preventDefault();L.splice(i+1,0,{d:L[i].d,b:0,m:'',t:''});jSave();jRefresh(jr,i+1,0);}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();var n=host.querySelector('.jl[data-i="'+(i+(e.key==='ArrowUp'?-1:1))+'"] .jt');if(n)setCaret(n,e.key==='ArrowUp'?99999:0);}}
