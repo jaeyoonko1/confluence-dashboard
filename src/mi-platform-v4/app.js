@@ -432,7 +432,7 @@ function wQueue(){var live=qLive();
  if(S.stallOpen&&!PLAIN)qh+=STALL.map(rowQ).join('');
  return qh+'</div>';}
 function wJournal(){var day=TD;
- return '<div class="card wj"><div class="h2">오늘 일지<span class="t3">· '+day+' · 한 줄씩</span><div class="acts"><button class="btn ghost sm"'+A('go:notes')+'>노트에서 열기</button></div></div>'+jRender(day)+
+ return '<div class="card wj"><div class="h2">오늘 일지<span class="t3">· '+day+' · 한 줄씩</span><div class="acts"><button class="btn ghost sm"'+A('go:notes')+'>노트에서 열기</button></div></div>'+journalCapture.toolbar(day)+jRender(day)+
   '<div class="jhint t3">Ctrl+. 글머리 · Tab 들여쓰기 · Ctrl+1 표시(☐☑★!) · <span class="mono">@사람 ~12/12</span> 쓰고 Ctrl+⇧+Enter → 할일</div></div>';}
 function wOvernight(){var on=[['data','DATAS 경보 · DF-03','3150 결함 수 상한(120) 초과 3 Lot · 21:40','step:HBM4-A/3150/his'],['req','R-2431 답변 추가','최TD: 비교 Lot W03 추가 · 08:12','item:R-2431'],['know','새 지식 K-0156','Cu 돌출 높이와 DF 신호 상관 · 정광학','kc:K-0156'],['case','새 결함 사례 DC-0240','3150 Al·O 파티클 · AI 초안','case:DC-0240'],['ai','AI 초안 2건','메신저 1 · 메일 1 → 검토 대기','knowreview']];
  return '<div class="card flush"><div class="h2 fh">밤사이 바뀐 것<span class="t3">· 어제 18:00 이후</span></div>'+on.map(function(o){return '<div class="rw"'+A(o[3])+'>'+tile(o[0],1)+'<div class="mn"><div class="tt" style="font-size:12.5px"><span class="ell">'+esc(o[1])+'</span></div><div class="mt">'+esc(o[2])+'</div></div><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';}
@@ -968,7 +968,7 @@ VIEWS.notes=function(arg){
  if(day){var dl=day.split('/');
   main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-obs="open">'+(MI_OBSIDIAN.supported()?'Obsidian 연동':'ZIP 내보내기')+'</button>'+(MI_OBSIDIAN.supported()?'<button class="btn sm" data-obs="send">Obsidian으로</button>':'')+'<button class="btn sm" data-nf="import">노트 가져오기</button><button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
    '<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>'+
-   jRender(day)+'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div></div>';
+   journalCapture.toolbar(day)+jRender(day)+'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div></div>';
   side='<div class="card"><div class="h2">이 일지가 가리키는 것</div><div id="mi-jrefs">'+jRefs(day)+'</div></div><div class="card"><div class="h2">저장 방식<span class="t3">· 설계</span></div><p class="t2" style="font-size:12px;line-height:1.6">개인 속성에 저장하고, 큰 일지는 여러 조각으로 나누어요. 페이지 본문은 검색·읽기용으로 함께 써요. 할일로 올린 줄은 일 항목과 번호 하나로 이어져요.</p></div>';
  } else {var bk=backlinks(note.t);
   main='<div class="card nmain"><div class="nhd"><div><b>'+esc(note.t)+'</b><span class="t3"> · '+esc(note.sp)+' · '+esc(note.who)+' · '+note.ed+' 수정 · 버전 '+note.ver+'</span></div><span class="sp"></span>'+(note.step?'<button class="btn sm"'+A('step:'+note.step+'/his')+'>'+I('layers')+'스텝 카드</button>':'')+'<button class="btn sm"'+A('copylink:notes/'+note.id)+'>'+I('link')+'링크</button><button class="btn sm pri"'+A('toast:Confluence 편집기가 새 탭에서 열려요 (실제 환경) · 표·단·이미지는 Confluence 기능 그대로')+'>Confluence에서 편집</button></div><div class="nbody">'+nBlocks(note.body)+'</div></div>';
@@ -1720,7 +1720,7 @@ function evCloseModal(id){
  openModal(mh('결론 쓰고 종료 · '+id,'결론 한 줄과 "이어서 하려면"이 있어야 닫혀요',tile('evl'))+'<div class="m-b"><dl class="fl"><dt>결과</dt><dd><div class="seg" id="mi-evres"><button'+A('evres:채택')+' aria-pressed="false">채택</button><button'+A('evres:기각')+' aria-pressed="false">기각</button><button'+A('evres:보류')+' aria-pressed="true">보류</button><button'+A('evres:중단')+' aria-pressed="false">중단</button></div></dd><dt>결론</dt><dd><input class="in" id="mi-evc" autofocus placeholder="예: 측정 2차까지 A·B 반복성 차이 없음(±0.3µm)"></dd><dt>이어서</dt><dd><input class="in" id="mi-evn" placeholder="예: 샘플 3장 확보 시 측정 3차부터 재개"></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px" id="mi-evhint">결론을 쓰면 종료할 수 있어요</span><span class="sp"></span><button class="btn pri" id="mi-evok" disabled style="opacity:.5"'+A('evdone:'+id)+'>종료</button></div>',function(m){var c=m.querySelector('#mi-evc'),ok=m.querySelector('#mi-evok');c.addEventListener('input',function(){var on=c.value.trim().length>3;ok.disabled=!on;ok.style.opacity=on?1:.5;});});S.evPick='보류';}
 function interviewModal(){
  openModal(mh('매뉴얼 인터뷰','AI가 질문 10개를 하나씩 해요 · 말하듯 짧게 답하면 SOP 초안이 돼요',tile('ai'))+'<div class="m-b"><dl class="fl"><dt>주제</dt><dd><input class="in" value="OVL-02 오버레이 레시피 셋업" autofocus></dd><dt>전문가</dt><dd><div class="row-f">'+av('최계측')+'최계측 <span class="t3">· 스킬 수준 3</span></div></dd></dl><div class="aib" style="margin-top:14px"><div class="ai-t">'+I('spark')+'질문 1 / 10</div><p style="font-size:13px;margin-top:6px">셋업을 시작하기 전에 꼭 챙겨야 하는 준비물과 확인할 것은 무엇인가요?</p><textarea class="ta" style="min-height:70px;margin-top:8px;background:var(--surface)" placeholder="예: 기준 웨이퍼, 마크 좌표 파일, 이전 PRP…"></textarea></div><div class="t3" style="font-size:11.5px;margin-top:10px">약 30분 · 끝나면 목적·범위·준비물·절차·판정 기준·자주 하는 실수 틀로 정리해요</div></div><div class="m-f"><span class="sp"></span><button class="btn pri"'+A('toast:인터뷰를 저장했어요 · 이어서 답하면 SOP 초안이 만들어져요')+'>다음 질문</button></div>');}
-function shortcutsModal(){openModal(mh('키보드 단축키')+'<div class="m-b"><dl class="fl" style="grid-template-columns:96px 1fr">'+[['Ctrl K  또는  /','무엇이든 찾기 · 실행'],['Ctrl ⇧ K','딸깍 캡처'],['N',PLAIN?'새로 만들기':'새로 만들기 (요청자 화면은 문의하기)'],['1~7','사이드바 메뉴 순서대로 이동 · 입력 중에는 무시'],['Ctrl ⇧ .','밀도 바꾸기 (촘촘 · 보통 · 여유)'],['Esc','시트·창 닫기'],['?','이 목록'],['일지','Enter 새 줄 · Tab / ⇧Tab 들여·내어쓰기 · Ctrl+. 글머리 · Ctrl+1 표시 · Ctrl+Enter 완료 · Alt+↑↓ 줄 옮기기 · Ctrl+⇧+Enter 할일로'],['구조','↑↓ 이동 · ←→ 접기·펼치기 · Enter 열기 · 끌어 놓아 값 바꾸기'],['이미지','← → 넘기기 · Esc 닫기']].filter(function(s){return PLAIN?!['구조','이미지'].includes(s[0]):s[0]!=='1~7';}).map(function(s){return '<dt><span class="kbd" style="height:auto;padding:3px 6px">'+s[0]+'</span></dt><dd style="padding-top:3px">'+s[1]+'</dd>';}).join('')+'</dl></div>');}
+function shortcutsModal(){openModal(mh('키보드 단축키')+'<div class="m-b"><dl class="fl" style="grid-template-columns:96px 1fr">'+[['Ctrl K  또는  /','무엇이든 찾기 · 실행'],['Ctrl ⇧ K','딸깍 캡처'],['Alt ⇧ P','빠른 메모 · 오늘 일지에 한 줄 저장'],['N',PLAIN?'새로 만들기':'새로 만들기 (요청자 화면은 문의하기)'],['1~7','사이드바 메뉴 순서대로 이동 · 입력 중에는 무시'],['Ctrl ⇧ .','밀도 바꾸기 (촘촘 · 보통 · 여유)'],['Esc','시트·창 닫기'],['?','이 목록'],['일지','Enter 새 줄 · Tab / ⇧Tab 들여·내어쓰기 · Ctrl+. 글머리 · Ctrl+1 표시 · Ctrl+Enter 완료 · Alt+↑↓ 줄 옮기기 · Ctrl+⇧+Enter 할일로'],['구조','↑↓ 이동 · ←→ 접기·펼치기 · Enter 열기 · 끌어 놓아 값 바꾸기'],['이미지','← → 넘기기 · Esc 닫기']].filter(function(s){return PLAIN?!['구조','이미지'].includes(s[0]):s[0]!=='1~7';}).map(function(s){return '<dt><span class="kbd" style="height:auto;padding:3px 6px">'+s[0]+'</span></dt><dd style="padding-top:3px">'+s[1]+'</dd>';}).join('')+'</dl></div>');}
 
 /* ══════════════ 팔레트 ══════════════ */
 var palSel=0,palItems=[];
@@ -1932,6 +1932,14 @@ document.addEventListener('click',function(e){if(!el.pop.contains(e.target)&&!(e
 /* ── 일지 편집기 이벤트 ── */
 var jNav=null,composingNote=false;
 var noteTools=installNoteTools(host,S,{refresh:jRefresh,read:readEditable,op:jOp,sync:jSync,toast:toast,upload:jImgSync,composing:()=>composingNote});
+var journalCapture=installJournalCapture(host,S,{day:TD,plain:PLAIN,toast,
+ ready:()=>!MI_STORE.s.reloading&&(root.dataset.host!=='confluence'||MI_STORE.journalVersion()!==undefined),
+ save:days=>{if(days)noteTools.forget(days);jSave();},
+ refresh:()=>{var jr=host.querySelector('.jr');if(jr?.dataset.day===TD){
+  var editor=document.activeElement.closest('.jt'),i=editor?+editor.closest('.jl').dataset.i:null;
+  jRefresh(jr,i,editor?caretOff(editor):0);
+ }}
+});
 MI_STORE.noteEditing=()=>composingNote||!!host.querySelector('.note-photo[open]');
 MI_STORE.applyNotes=function(data){
  var active=document.activeElement.closest('.jt'),day=active?.closest('.jr').dataset.day;
@@ -2084,6 +2092,8 @@ if(qs.get('mih')==='app'){document.documentElement.style.overflow='hidden';root.
 /* 단축키: 처리했으면 true. Confluence 안에서는 앱 영역에 포커스가 있을 때만 받고 Confluence 단축키(/, ? 등)로 새지 않게 막는다 */
 function onKey(e){
  if(e.isComposing||e.keyCode===229||composingNote)return false;
+ if(journalCapture.key(e))return true;
+ if(journalCapture.active())return false;
  if(el.modal.classList.contains('on')&&el.modal.querySelector('[data-ui]')){
   if(e.key==='Escape'){e.preventDefault();closeModal();return true;}
   return false;

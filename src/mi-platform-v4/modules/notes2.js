@@ -325,5 +325,5 @@ function installNoteTools(host,S,api){
  });
  document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))closeMenu();},true);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();clear();}});
- return {record,open,selected,format,command,endComposition,uploaded:(k,n)=>attachments.set(k,n),reset:()=>{clear();histories.clear();}};
+ return {forget:days=>days.forEach(day=>histories.delete(day)),record,open,selected,format,command,endComposition,uploaded:(k,n)=>attachments.set(k,n),reset:()=>{clear();histories.clear();}};
 }
