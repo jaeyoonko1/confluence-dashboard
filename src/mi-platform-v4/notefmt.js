@@ -393,5 +393,5 @@ function bind(ctx){
   insert().catch(report);
  },true);
 }
-return {markdown,parseMarkdown,toHTML,fromHTML,header,splitHeader,filename,hash,bind};
+return {markdown,parseMarkdown,toHTML,fromHTML,header,splitHeader,filename,hash,readyRows,imageURL,dayKey,bind};
 })();

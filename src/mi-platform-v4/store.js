@@ -78,6 +78,7 @@ function snapshot(){
 }
 function keyOf(kind){return 'mi.'+kind+'.'+safe(ST.s.user);}
 var journalVersion, previousManifest, journalAncestor={};
+ST.journalVersion=()=>journalVersion;
 async function readJournal(detached){
  var head=await propGet(keyOf('jr')), value=head.v;
  if(value&&value.parts){

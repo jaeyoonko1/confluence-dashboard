@@ -217,16 +217,49 @@ var el={side:$('.side'),tb:$('.tb'),content:$('.content'),scrim:$('.scrim'),shee
 function navItem(view,label,icon,cnt,hot){if(view==='learn')view='mod-learn';var cur=(S.view===view&&(!S.arg||view==='notes'))||(view.indexOf('/')>0&&S.view+'/'+S.arg===view);
   return '<button class="ni"'+A('go:'+view)+(cur?' aria-current="page"':'')+' title="'+esc(label)+'"><span class="ic">'+I(icon)+'</span><span class="lb ell">'+esc(label)+'</span>'+(cnt!==''&&cnt!=null?'<span class="cn'+(hot?' hot':'')+'">'+esc(cnt)+'</span>':'')+'</button>';}
 function meOf(){if(PLAIN)return [MI_STORE.s.name||MI_STORE.s.user||'나',LENS[S.lens].n+' 렌즈'];return {learn:['박계측','계측 파트 · 3주차'],req:['최TD','HBM4-A TD'],lead:['이파트장','광학검사 파트장'],pl:['홍길동','HBM4-A MI PL']}[S.lens]||['김MI','광학검사 파트'];}
+var audienceKey='mi.versionAudience',audience=null,audienceOwner='',audienceRead;
+function viewer(){return MI_STORE.s.mode==='online'?JSON.stringify([MI_STORE.s.pid,MI_STORE.s.user]):'';}
+function shortName(name){return String(name||'').split('/')[0].replace(/\s+/g,'');}
+function versionLabel(){
+ var name=shortName(MI_STORE.s.name);
+ return name&&viewer()&&viewer()===audienceOwner&&audience?.v?.some(n=>shortName(n)===name)?root.dataset.version:'';
+}
+function loadAudience(){
+ var who=viewer();if(!who)return Promise.resolve();
+ if(who===audienceOwner&&(audience||audienceRead))return audienceRead||Promise.resolve();
+ audienceOwner=who;audience=null;
+ audienceRead=MI_STORE.propGet(audienceKey).then(r=>{
+  if(viewer()!==who||audienceOwner!==who)return;
+  audience={n:r.n,v:Array.isArray(r.v)?r.v.filter(v=>typeof v==='string'):[]};
+  var mode=host.querySelector('.mode');if(mode)mode.innerHTML=modeHTML();
+ }).finally(()=>{if(audienceOwner===who)audienceRead=null;});
+ return audienceRead;
+}
+function audienceForm(){
+ const enabled=viewer()&&viewer()===audienceOwner&&audience;
+ return '<label>버전 표시 대상(이름, 쉼표 구분)<input class="in" id="mi-audience" '+(enabled?'':'disabled ')+'value="'+esc(enabled?audience.v.join(', '):'')+'"></label><button class="btn sm" '+(enabled?'':'disabled ')+A('audiencesave')+'>대상 저장</button>';
+}
+async function saveAudience(){
+ const input=host.querySelector('#mi-audience'),who=viewer();
+ if(!who||audienceOwner!==who||!audience||input.disabled)return;
+ const names=[...new Set(input.value.split(',').map(n=>n.trim()).filter(n=>shortName(n)))];
+ input.disabled=true;
+ try{const r=await MI_STORE.propCommit(audienceKey,names,audience.n);
+  if(viewer()===who){audience={n:r.version.number,v:names};render(true);toast('버전 표시 대상을 저장했어요');}
+ }catch(e){audience=null;toast('대상 저장 실패 · 연결 확인을 다시 열어 주세요 · '+e.message);}
+ finally{input.disabled=false;}
+}
 function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?' warn':' off',t;
  if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.copyError?' · '+esc(m.copyError):'');
  else if(m.mode==='checking')t='연결 확인 중…';
  else t='로컬 모드 · 이 브라우저에만 저장';
+ if(versionLabel())t+=' · '+esc(versionLabel());
  if(m.draftError)t+=' · '+esc(m.draftError);
  if(productError)t+=' · '+esc(productError);
  return '<i class="'+c.trim()+'"></i><span>'+t+'</span>';}
 function sideHTML(){
  var L=LENS[S.lens],h='';
- h+='<div class="brand"><span class="logo">'+I('layers')+'</span><div><b>MI 플랫폼</b><small>v4.1 · '+(PLAIN?'사내판':D.real?'제품·스텝 가져옴':'합성 데이터')+'</small></div></div>';
+ h+='<div class="brand"><span class="logo">'+I('layers')+'</span><div><b>MI 플랫폼</b><small>'+(PLAIN?'사내판':D.real?'제품·스텝 가져옴':'합성 데이터')+'</small></div></div>';
  h+='<button class="lens"'+A('lensmenu')+' title="렌즈 바꾸기"><span class="lz" style="background:'+L.c+'"></span><span>렌즈</span><b class="ell">'+esc(screenUI.name())+'</b><span class="sp"></span>'+I('down').replace('<svg','<svg style="width:13px;height:13px;color:var(--text-3)"')+'</button>';
  h+='<nav class="nav">';
  var drafts=D.know.concat(S.extraKnow).filter(function(k){return k.st==='초안';}).length;
@@ -880,7 +913,7 @@ VIEWS.notes=function(arg){
  var h=hd('노트','', '<button class="btn"'+A('go:notes')+'>'+I('cal')+'오늘 일지</button><button class="btn pri"'+A('newnote')+'>'+I('plus')+'새 노트</button>');
  var main,side;
  if(day){var dl=day.split('/');
-  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-nf="import">노트 가져오기</button><button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
+  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-obs="open">'+(MI_OBSIDIAN.supported()?'Obsidian 연동':'ZIP 내보내기')+'</button>'+(MI_OBSIDIAN.supported()?'<button class="btn sm" data-obs="send">Obsidian으로</button>':'')+'<button class="btn sm" data-nf="import">노트 가져오기</button><button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
    '<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>'+
    jRender(day)+'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div></div>';
   side='<div class="card"><div class="h2">이 일지가 가리키는 것</div><div id="mi-jrefs">'+jRefs(day)+'</div></div><div class="card"><div class="h2">저장 방식<span class="t3">· 설계</span></div><p class="t2" style="font-size:12px;line-height:1.6">개인 속성에 저장하고, 큰 일지는 여러 조각으로 나누어요. 페이지 본문은 검색·읽기용으로 함께 써요. 할일로 올린 줄은 일 항목과 번호 하나로 이어져요.</p></div>';
@@ -1220,7 +1253,7 @@ function fbSend(){
  if(!txt){if(t)t.focus();toast('한 줄만 적어 주세요');return;}
  if(MI_STORE.s.mode!=='online'){toast('저장소에 연결되지 않아 보내지 못했어요 · 왼쪽 아래 상태를 눌러 확인해 보세요');return;}
  var kind=k?k.getAttribute('data-fbk'):'의견',E=MI_STORE.esc;
- MI_STORE.comment('<p>[MI 플랫폼 의견 · '+E(kind)+'] '+E(txt)+'</p><p>화면 '+E(S.view)+' · 렌즈 '+E(LENS[S.lens].n)+' · 창 '+innerWidth+'×'+innerHeight+' · 밀도 '+E(DN[S.density])+' · v4.1</p>')
+ MI_STORE.comment('<p>[MI 플랫폼 의견 · '+E(kind)+'] '+E(txt)+'</p><p>화면 '+E(S.view)+' · 렌즈 '+E(LENS[S.lens].n)+' · 창 '+innerWidth+'×'+innerHeight+' · 밀도 '+E(DN[S.density])+'</p>')
   .then(function(){closeModal();toast('의견을 페이지 댓글로 남겼어요');}).catch(function(e){toast('댓글을 못 남겼어요 · '+e.message);});
 }
 function dgHTML(){
@@ -1527,14 +1560,14 @@ function reqUpdate(id,patch){
 }
 function connModal(){
  var m=MI_STORE.s;
- openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(m.mode==='online'?'연결됨':m.mode==='checking'?'확인 중':'로컬 모드',m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+dgHTML()+
+ openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(m.mode==='online'?'연결됨':m.mode==='checking'?'확인 중':'로컬 모드',m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
   '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
 }
 function diagRun(step){
  if(!S.dg)S.dg=[];if(step==='basic')S.dg=[];
  MI_STORE.diagnose(step,function(l,ok,d){S.dg.push({l:l,ok:ok,d:d||''});}).then(function(){
-  S.dgText=S.dg.map(function(r){return (r.ok?'OK  ':'FAIL')+' '+r.l+(r.d?' — '+r.d:'');}).join('\n')+'\n(UA '+navigator.userAgent.replace(/\s+/g,' ').slice(0,80)+' · v4.1)';
+  S.dgText=S.dg.map(function(r){return (r.ok?'OK  ':'FAIL')+' '+r.l+(r.d?' — '+r.d:'');}).join('\n')+'\n(UA '+navigator.userAgent.replace(/\s+/g,' ').slice(0,80)+' )';
   connModal();render(true);
  });
 }
@@ -1666,10 +1699,11 @@ function act(a,node){
  case 'chk':S.chk[v]=!S.chk[v];render(true);break;
  case 'focusask':var q=host.querySelector('#mi-ask');if(q){q.focus();q.scrollIntoView({block:'center'});}break;
  case 'askq':var qa=host.querySelector('#mi-ask');if(qa&&qa.value.trim()){S.asked=qa.value.trim();render(true);}else if(qa){qa.focus();toast('질문을 먼저 적어 주세요 · 예: 디싱이 크면 왜 본딩이 안 되나요?');}break;
- case 'feedback':openModal(mh('의견 남기기','지금 화면·렌즈·창 크기가 자동으로 붙어요',tile('req'))+'<div class="m-b"><div class="seg" style="margin-bottom:10px">'+['불편해요','이런 게 있으면','고장','좋아요'].map(function(k,i){return '<button data-fbk="'+k+'"'+A('fbk')+' aria-pressed="'+(i===0)+'">'+k+'</button>';}).join('')+'</div><textarea class="ta" id="mi-fbt" autofocus style="min-height:90px" placeholder="한 줄이면 충분해요"></textarea><div class="t3" style="font-size:11.5px;margin-top:8px">붙는 정보: 화면 '+esc(S.view)+' · 렌즈 '+esc(LENS[S.lens].n)+' · v4.1</div></div><div class="m-f"><span class="sp"></span><button class="btn pri"'+A('fbsend')+'>보내기</button></div>');break;
+ case 'feedback':openModal(mh('의견 남기기','지금 화면·렌즈·창 크기가 자동으로 붙어요',tile('req'))+'<div class="m-b"><div class="seg" style="margin-bottom:10px">'+['불편해요','이런 게 있으면','고장','좋아요'].map(function(k,i){return '<button data-fbk="'+k+'"'+A('fbk')+' aria-pressed="'+(i===0)+'">'+k+'</button>';}).join('')+'</div><textarea class="ta" id="mi-fbt" autofocus style="min-height:90px" placeholder="한 줄이면 충분해요"></textarea><div class="t3" style="font-size:11.5px;margin-top:8px">붙는 정보: 화면 '+esc(S.view)+' · 렌즈 '+esc(LENS[S.lens].n)+'</div></div><div class="m-f"><span class="sp"></span><button class="btn pri"'+A('fbsend')+'>보내기</button></div>');break;
  case 'fbk':host.querySelectorAll('[data-fbk]').forEach(function(b){b.setAttribute('aria-pressed',String(b===node));});break;
  case 'fbsend':fbSend();break;
- case 'conn':connModal();break;
+ case 'audiencesave':saveAudience();break;
+ case 'conn':connModal();loadAudience().then(()=>{if(host.querySelector('.modal.on #mi-audience:disabled')&&audience)connModal();}).catch(e=>toast('버전 대상 읽기 실패 · '+e.message));break;
  case 'productretry':if(canEditProduct())persistProduct();break;
  case 'gridrow':closeSheet(true);closeModal();openGridRow(v);break;
  case 'detailadd':case 'detaildel':case 'rowadd':case 'rowdel':case 'rowup':case 'rowdown':case 'rowstage':gridAction(k,v);break;
@@ -1775,6 +1809,14 @@ MI_STORE.applyNotes=function(data){
   if(jr?.dataset.day===day)setCaret(jr.querySelector('.jl[data-i="'+(pos<0?Math.min(index,S.jr[day].length-1):pos)+'"] .jt'),off);
  }
 };
+MI_OBSIDIAN.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todos,pref:LS,day:TD,
+ ready:()=>root.dataset.host!=='confluence'||(MI_STORE.s.mode==='online'&&MI_STORE.journalVersion()!==undefined&&!MI_STORE.s.reloading),
+ editing:()=>composingNote||!!document.activeElement.closest('.jr'),
+ modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
+ save:async()=>{jSave();if(MI_STORE.s.draftError)throw Error(MI_STORE.s.draftError);
+  if(MI_STORE.s.mode==='online'&&!await MI_STORE.push())throw Error(MI_STORE.s.saved);},
+ refresh:()=>render(true)
+});
 MI_NOTEFMT.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,
  modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
  saved:key=>{jSave();closeModal();render(true);if(key)go('notes/'+key.replace('/','-'));},
@@ -2003,6 +2045,7 @@ route();
  if(root.getAttribute('data-host')!=='confluence')return;
  ST.connect().then(function(ok){
   moduleConnected(ok);
+  if(ok)setTimeout(()=>loadAudience().catch(e=>console.warn('버전 대상 읽기 실패',e.status)),0);
   if(ok)screenUI.refreshTeam().catch(e=>toast('팀 렌즈 읽기 실패 · '+e.message));
   if(!ok){productReady=true;return;}
   return MI_IMPORT.load(ST).then(function(remote){

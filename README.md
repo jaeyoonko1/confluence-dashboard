@@ -58,6 +58,7 @@
 
 - 설계 문서: [`docs/design-v4-platform.md`](docs/design-v4-platform.md) · 조직 시뮬레이션, 정보 구조, 화면 설계, 데이터 모델, Confluence 저장 구조, LLM 연동, 소프트 랜딩, 로드맵, **결정 12개**(15장, 12/10 승인), **v4.1 변경: 밀도 · 위젯 · 노트 · 구조 · 결함 사례 DB**(16장)
 - 목업 고치기: `src/mi-platform-v4/`의 `style.css` · `data.js` · `app.js`를 고친 뒤 `python tools/build-v4.py`로 미리보기 HTML과 저장 형식 XML을 다시 만듭니다.
+- 배포 커밋 직전에 `python tools/stamp.py`를 실행하면 KST 시각을 `version.txt`에 기록하고 생성물 두 개를 다시 빌드합니다. `python tools/check.py` 통과 후 세 파일을 함께 배포합니다. 버전을 볼 사람은 앱의 **연결 확인 → 버전 표시 대상**에서 설정합니다.
 
 ---
 

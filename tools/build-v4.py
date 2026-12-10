@@ -7,11 +7,15 @@ src/mi-platform-v4/ 의 style.css + data.js + app.js 를 묶어 두 파일을 �
 
 사용: python tools/build-v4.py   (저장소 루트에서)
 """
-import pathlib, sys
+import pathlib, re, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
 src = root / "src/mi-platform-v4"
 css = (src / "style.css").read_text(encoding="utf-8")
+stamp = src / "version.txt"
+version = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else "dev"
+if not re.fullmatch(r"dev|\d{4}-\d\d-\d\d \d\d:\d\d", version):
+    sys.exit("version.txt 형식 오류")
 scripts = [src / name for name in ("data.js", "note-rich.js", "notefmt.js", "store.js", "import.js", "module-store.js", "module-api.js")]
 scripts.extend(sorted((src / "modules").glob("*.js"), key=lambda path: path.name))
 scripts.append(src / "app.js")
@@ -29,7 +33,7 @@ NOTE = "<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(da
 def body(host):
     attr = ' data-host="confluence" data-plain="1"' if host == "confluence" else ""
     blocks = "\n".join(f"<script>\n{text}\n</script>" for _, text in sources)
-    return (f'{NOTE}\n<div id="mi"{attr} aria-label="MI 플랫폼">\n'
+    return (f'{NOTE}\n<div id="mi"{attr} data-version="{version}" aria-label="MI 플랫폼">\n'
             f"<style>\n{css}\n</style>\n{blocks}\n</div>")
 
 

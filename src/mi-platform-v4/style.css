@@ -730,3 +730,5 @@
  #mi:not(.collapsed) .side:has(.note-tree) .ni{justify-content:flex-start}
  #mi:not(.collapsed) .side:has(.note-tree) .ni .lb{display:block}
 }
+.ob-diff{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ob-diff pre{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;max-height:16rem;overflow:auto}
