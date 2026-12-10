@@ -251,6 +251,7 @@ function sideHTML(){
   h+=productsMenu();
   h+=sec('일',work)+(mem.length?sec('기억',mem):'');
  }
+ h+=modules.sidebar(navItem);
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
   '<button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
@@ -275,6 +276,7 @@ function render(keep){if(gridEdit&&S.view==='product'&&S.arg===gridEdit.pid)retu
  root.setAttribute('data-theme',S.theme);root.setAttribute('data-density',S.density);
  var restoreFocus=inConf&&root.contains(document.activeElement);
  var sc=el.content.scrollTop,same=keep||(lastView===S.view+'|'+S.arg);
+  modules.widgets(WG);
  root.classList.toggle('collapsed',LS.get('sideClosed',false));el.side.innerHTML=sideHTML();el.tb.innerHTML=tbHTML();
  var vh;try{vh=(VIEWS[S.view]||VIEWS.today)(S.arg);}catch(e){vh='<div class="card" style="padding:16px"><b>이 화면은 가져온 데이터로 아직 그릴 수 없어요</b><div class="t3" style="font-size:12px;margin-top:6px">'+esc(e.message)+'</div><div style="margin-top:10px"><button class="btn"'+A('go:overview')+'>개요로</button></div></div>';if(window.console)console.error(e);}
  el.content.innerHTML='<div class="view'+(same?' still':'')+'">'+vh+'</div>';
@@ -292,16 +294,18 @@ el.content.addEventListener('scroll',function(){el.tb.classList.toggle('scrolled
 function go(path){var h='#/'+path;if(location.hash===new URL(h,location.href).hash)route();else location.hash=h;}
 function route(){
  var h=decodeURIComponent((location.hash||'').replace(/^#\/?/,'')).split('/');var v=h[0];
- if(v==='product'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];}
+ if(modules.has(v)){S.view=v;S.arg=h.slice(1).join('/')||null;}
+ else if(PLAIN&&(v==='case'||((v==='k'||v==='item')&&!/^R-/.test(h[1])))){S.view='today';S.arg=null;}
+ else if(v==='product'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];}
  else if(v==='step'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];render();openStep(h[1],h[2],h[3]);return;}
  else if(v==='notes'){S.view='notes';S.arg=h[1]||null;}
  else if(v==='case'&&h[1]){S.view='cases';S.arg=null;closeSheet(true);render();openCase(h[1]);return;}
  else if((v==='item'||v==='k')&&h[1]){var ik=/^K-/.test(h[1])?'know':/^R-/.test(h[1])?'requests':/^I-/.test(h[1])?'issues':/^V-/.test(h[1])?'vendor':/^E-/.test(h[1])?'evals':/^DC-/.test(h[1])?'cases':null;
   if(ik){S.view=ik;S.arg=null;render();if(ik==='know'){if(D.know.concat(S.extraKnow).some(function(k){return k.id===h[1];}))openKnow(h[1]);}else if(ik==='cases')openCase(h[1]);else if(findItem(h[1]))openItem(h[1]);return;}
   var st0=lensStart().split('/');S.view=st0[0];S.arg=st0[1]||null;}
- else if(VIEWS[v]&&v!=='product'){S.view=v;S.arg=null;}
+ else if(Object.hasOwn(VIEWS,v)&&v!=='product'&&!v.startsWith('mod-')){S.view=v;S.arg=null;}
  else {var st=lensStart().split('/');S.view=st[0];S.arg=st[1]||null;}
- if(PLAIN&&PLAIN_ALLOWED.indexOf(S.view)<0){S.view='today';S.arg=null;}
+ if(PLAIN&&PLAIN_ALLOWED.indexOf(S.view)<0&&!modules.has(S.view)){S.view='today';S.arg=null;}
  closeSheet(true);render();
 }
 window.addEventListener('hashchange',route);
@@ -1555,7 +1559,7 @@ function palIndex(){var L=[];
  D.notes.forEach(function(n){L.push({g:'노트',t:n.t,s:n.sp,ic:'note',a:'go:notes/'+n.id});});
  Object.keys(LENS).forEach(function(id){L.push({g:'실행',t:'렌즈: '+LENS[id].n,s:'',ic:'lens',a:'lens:'+id});});
  [['딸깍 캡처','capture','spark'],['새 이슈 기록','newissue','iss'],['문의하기','ask','req'],['공정 변경 알리기','change','chg'],['주간보고 초안','weekly','doc'],['시작 가이드','guide','spark'],['엑셀에서 제품·스텝 가져오기','imp','upload'],['라이트·다크 바꾸기','theme','moon'],['밀도: 촘촘','density:compact','rows'],['밀도: 보통','density:normal','rows'],['밀도: 여유','density:cozy','rows'],['화면 편집 (위젯)','wedit','widget'],['결함 사례 등록','csnew','target'],['새 노트','newnote','note'],['키보드 단축키','shortcuts','kbd'],['목업 처음 상태로 (내가 쓴 일지·배치 지우기)','demoreset','reset']].filter(function(x){return !PLAIN||['ask','guide','imp','theme','density:compact','density:normal','density:cozy','wedit','shortcuts'].indexOf(x[1])>=0;}).forEach(function(x){L.push({g:'실행',t:x[0],s:'',ic:x[2],a:x[1]});});
- return L;}
+ return L.concat(modules.search());}
 function openPal(){el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
  el.pal.classList.add('on');el.mscrim.classList.add('on');var q=el.pal.querySelector('#mi-pq');palSel=0;palList('');q.addEventListener('input',function(){palSel=0;palList(q.value);});
  q.addEventListener('keydown',function(e){if(e.key==='ArrowDown'){palSel=Math.min(palItems.length-1,palSel+1);palList(q.value,1);e.preventDefault();}else if(e.key==='ArrowUp'){palSel=Math.max(0,palSel-1);palList(q.value,1);e.preventDefault();}else if(e.key==='Enter'&&palItems[palSel]){var a=palItems[palSel].a;closePal();act(a);}});setTimeout(function(){q.focus();},30);}
@@ -1581,6 +1585,7 @@ function copyText(t){function fb(){var ta=document.createElement('textarea');ta.
 function act(a,node){
  var i=a.indexOf(':'),k=i<0?a:a.slice(0,i),v=i<0?'':a.slice(i+1);
  if(k!=='lensmenu'&&k!=='newmenu'&&k!=='pass'&&k!=='sgmenu'&&k!=='sgadd'&&k!=='handoff')closePop();
+ if(k==='mod'||k==='modsheet'){modules.dispatch(k,v,node);return;}
  switch(k){
  case 'go':closeModal();closePal();go(v);break;
  case 'step':var sp=v.split('/');closeModal();if(S.view!=='product'||S.arg!==sp[0]){S.view='product';S.arg=sp[0];history.replaceState(null,'','#/product/'+sp[0]);render();}openStep(sp[0],sp[1],sp[2]||'his');break;
@@ -1888,6 +1893,13 @@ if(inConf){root.setAttribute('tabindex','-1');
  root.addEventListener('mousedown',function(e){var f=e.target.closest('input,textarea,select,button,a,[tabindex]');if(!f||f===root)setTimeout(function(){if(!root.contains(document.activeElement)||document.activeElement===document.body)root.focus({preventScroll:true});},0);});
 } else window.addEventListener('keydown',function(e){if(onKey(e))e.stopPropagation();},true);
 
+var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
+var modules=MI_MODULES.mount(VIEWS,{
+ plain:PLAIN,lens:function(){return S.lens;},esc:esc,icon:I,A:A,go:go,render:render,
+ openSheet:openSheet,closeSheet:closeSheet,openModal:openModal,closeModal:closeModal,toast:toast,
+ prod:prod,pt:pt,pts:pts,products:function(){return D.products.slice();},
+ hosted:root.getAttribute('data-host')==='confluence',connection:moduleConnection
+});
 /* 가져온 데이터(엑셀) 먼저 얹기 */
 try{var d0=MI_IMPORT.localGet();if(d0&&d0.prods&&d0.prods.length){DATA=d0;MI_IMPORT.apply(D,d0);impAfterApply();}}catch(e){}
 /* 시작 */
@@ -1899,6 +1911,7 @@ route();
  ST.on(function(){var m=host.querySelector('.mode');if(m)m.innerHTML=modeHTML();});
  if(root.getAttribute('data-host')!=='confluence')return;
  ST.connect().then(function(ok){
+  moduleConnected(ok);
   if(!ok){productReady=true;return;}
   return MI_IMPORT.load(ST).then(function(remote){
    if(productRevision)return;

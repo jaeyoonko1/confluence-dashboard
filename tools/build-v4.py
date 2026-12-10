@@ -12,13 +12,12 @@ import pathlib, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 src = root / "src/mi-platform-v4"
 css = (src / "style.css").read_text(encoding="utf-8")
-data = (src / "data.js").read_text(encoding="utf-8")
-rich = (src / "note-rich.js").read_text(encoding="utf-8")
-store = (src / "store.js").read_text(encoding="utf-8")
-imp = (src / "import.js").read_text(encoding="utf-8")
-app = (src / "app.js").read_text(encoding="utf-8")
+scripts = [src / name for name in ("data.js", "note-rich.js", "store.js", "import.js", "module-store.js", "module-api.js")]
+scripts.extend(sorted((src / "modules").glob("*.js"), key=lambda path: path.name))
+scripts.append(src / "app.js")
+sources = [(path.relative_to(src), path.read_text(encoding="utf-8")) for path in scripts]
 
-for name, text in (("note-rich.js", rich), ("style.css", css), ("data.js", data), ("store.js", store), ("import.js", imp), ("app.js", app)):
+for name, text in [("style.css", css), *sources]:
     if "]]>" in text:
         sys.exit(f"{name} 에 ']]>' 가 있어 CDATA 로 감쌀 수 없습니다")
     if "</script" in text.lower():
@@ -29,8 +28,9 @@ NOTE = "<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(da
 
 def body(host):
     attr = ' data-host="confluence" data-plain="1"' if host == "confluence" else ""
+    blocks = "\n".join(f"<script>\n{text}\n</script>" for _, text in sources)
     return (f'{NOTE}\n<div id="mi"{attr} aria-label="MI 플랫폼">\n'
-            f"<style>\n{css}\n</style>\n<script>\n{data}\n</script>\n<script>\n{rich}\n</script>\n<script>\n{store}\n</script>\n<script>\n{imp}\n</script>\n<script>\n{app}\n</script>\n</div>")
+            f"<style>\n{css}\n</style>\n{blocks}\n</div>")
 
 
 html = ('<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8">'

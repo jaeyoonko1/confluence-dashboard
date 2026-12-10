@@ -36,6 +36,22 @@ def check_build():
         for path in OUTPUTS:
             if (ROOT / path).read_text("utf-8") != (temp / path).read_text("utf-8"):
                 raise RuntimeError(f"생성물이 소스와 일치하지 않습니다: {path}")
+        modules = temp / SRC / "modules"
+        modules.mkdir(exist_ok=True)
+        for name in ("z_probe", "a_probe"):
+            (modules / (name + ".js")).write_text("// " + name, encoding="utf-8")
+        run([sys.executable, BUILD], temp)
+        for path in OUTPUTS:
+            body = (temp / path).read_text("utf-8")
+            markers = ["var MI_STORE=", "var MI_IMPORT=", "// a_probe", "// z_probe", "var D=MI_DATA;"]
+            positions = [body.index(marker) for marker in markers]
+            if positions != sorted(positions):
+                raise RuntimeError(f"모듈 빌드 순서 오류: {path}")
+        for forbidden in ("]]>", "</ScRiPt"):
+            (modules / "z_probe.js").write_text(forbidden, encoding="utf-8")
+            result = subprocess.run([sys.executable, BUILD], cwd=temp, capture_output=True)
+            if not result.returncode or b"z_probe.js" not in result.stderr:
+                raise RuntimeError("모듈 인라인 금지 문자열 검사 실패")
 
 
 def check_preview():
@@ -78,6 +94,8 @@ if __name__ == "__main__":
             run(["node", "--check", script.relative_to(ROOT)], ROOT)
         check_build()
         check_preview()
+        for script in sorted((ROOT / "tools").glob("check_mod_*.py")):
+            run([sys.executable, script.relative_to(ROOT)], ROOT)
     except (OSError, RuntimeError, Error, UnicodeError) as error:
         sys.exit(str(error))
     print("OK")

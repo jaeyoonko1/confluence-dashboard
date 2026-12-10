@@ -1,0 +1,21 @@
+﻿# MI v4 화면 모듈
+
+`src/mi-platform-v4/modules/<이름>.js`에 독립 스크립트를 둔다. 빌드는 store·import·공용 모듈 API 다음에 파일명 오름차순으로 각 스크립트를 넣고 마지막에 app.js를 실행한다. 파일 안에서 즉시 함수로 상태를 감싸고 한 번 등록한다.
+
+```js
+MI_MODULES.register({
+  id: 'sample', label: '예시', icon: 'layers', lenses: ['work', 'eval'],
+  render(ctx, arg) { return '<button'+ctx.A(ctx.sheet('detail'))+'>상세</button>'; },
+  sheet(ctx, value, node) { ctx.openSheet(ctx.esc(value)); },
+  action(ctx, value, node) { ctx.toast(value); },
+  widget: {label: '예시', description: '오늘 요약', col: 'side', render(ctx) { return '요약'; }},
+  search(ctx) { return [{label: '예시 상세', detail: '', action: ctx.sheet('detail')}]; }
+});
+```
+
+- 필수 필드는 고유한 `id`(영문 소문자로 시작, 소문자·숫자·하이픈), `label`, 동기 HTML 함수 `render`다. 경로는 `#/mod-<id>[/arg]`다. 위젯은 오늘의 위젯 추가 목록에 나타난다. `lenses`를 생략하면 모든 렌즈에 포함한다. 메뉴·경로·위젯·검색·핸들러에 같은 기준을 쓴다.
+- `ctx`는 `plain`, `lens()`, `route`, `go(path)`, `render(true)`, `esc`, `icon`, `A`, `openSheet(html)`, `closeSheet()`, `openModal(html, after)`, `closeModal()`, `toast(text)`, `products()`, `prod(productId)`, `pt(productId, stepCode)`, `pts(productId)`를 제공한다. 제품·스텝 결과는 조회용이다. 미리보기 전용 데이터는 `!ctx.plain`에서만 사용한다. HTML에 넣는 사용자 값은 `esc`로 처리한다.
+- `ctx.action(value)`와 `ctx.sheet(value)`는 이 모듈의 액션 문자열을 만든다. 버튼에는 `ctx.A(문자열)`을 붙인다. 검색 결과의 `action`에도 같은 문자열을 쓴다. `node`는 키보드 실행 시 생략될 수 있다.
+- 편집 전 `await ctx.load()`로 문자열 `id`가 고유한 JSON 객체 배열을 받는다. 변경한 항목과 삭제 ID만 `await ctx.save([바뀐객체], [삭제ID])`에 전달한다. 두 호출 모두 최신 전체 배열을 반환한다. 성공하면 모듈 상태를 반환값으로 교체하고 다시 그린다. 비동기 로드는 렌더마다 반복하지 않는다. 오류는 toast와 rejected Promise로 전달되므로 입력 초안을 보존하고 충돌 시 다시 불러온다.
+- 사내판은 앱 페이지의 `mi.module.<id>` 속성이 가리키는 32 KiB 이하 조각을 읽는다. 저장은 최신 항목 병합 후 버전을 확인해 색인을 교체한다. 같은 항목의 동시 변경은 실패한다. 색인 응답 유실 시 이미 공개됐을 수 있는 조각을 보존한다. 단독 미리보기는 같은 인터페이스로 브라우저에 저장하며 일반·plain 데이터를 분리한다.
+- 검사는 `tools/check_mod_<이름>.py`에 독립 실행 스크립트로 두고 실패 시 0이 아닌 코드로 종료한다. `python tools/build-v4.py` 후 `python tools/check.py`로 전체를 검증한다.
