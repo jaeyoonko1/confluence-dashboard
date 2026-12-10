@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-10 18:17" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-10 18:20" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -4643,7 +4643,7 @@ return {supported,bind,action,zip};
    }
   } finally { busy=false; c.render(true); }
  }
- MI_MODULES.register({id:'trends',label:'셋업률 추이',icon:'chart',render,action});
+ MI_MODULES.register({id:'trends',label:'셋업률 추이',icon:'overview',render,action});
 })();
 
 </script>

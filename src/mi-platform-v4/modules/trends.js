@@ -171,5 +171,5 @@
    }
   } finally { busy=false; c.render(true); }
  }
- MI_MODULES.register({id:'trends',label:'셋업률 추이',icon:'chart',render,action});
+ MI_MODULES.register({id:'trends',label:'셋업률 추이',icon:'overview',render,action});
 })();
