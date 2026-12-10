@@ -54,13 +54,14 @@ function statusOf(v){
  return '';
 }
 var TODAY=function(){var d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate());};
+function iso(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 function dayDiff(dt){return Math.round((dt-TODAY())/86400000);}
 /* 날짜 → {dday, label} / 못 읽으면 null. 엑셀 일련번호(4만대)·2026-12-14·12/14·12.14·12월 14일·D-3 */
 function dateOf(v){
  v=String(v==null?'':v).trim();if(v==='')return null;
  var m,y,mo,da,dt,now=TODAY();
- if((m=/^D\s*([-+])\s*(\d{1,3})$/i.exec(v))){var n=(m[1]==='-'?1:-1)*(+m[2]);dt=new Date(now.getTime()+n*86400000);return {dday:n,label:(dt.getMonth()+1)+'/'+dt.getDate()};}
- if((m=/^(\d{4,5})(\.\d+)?$/.exec(v))&&+m[1]>=36000&&+m[1]<=60000){dt=new Date(Date.UTC(1899,11,30)+(+m[1])*86400000);dt=new Date(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate());return {dday:dayDiff(dt),label:(dt.getMonth()+1)+'/'+dt.getDate()};}
+ if((m=/^D\s*([-+])\s*(\d{1,3})$/i.exec(v))){var n=(m[1]==='-'?1:-1)*(+m[2]);dt=new Date(now.getTime()+n*86400000);return {dday:n,label:(dt.getMonth()+1)+'/'+dt.getDate(),iso:iso(dt)};}
+ if((m=/^(\d{4,5})(\.\d+)?$/.exec(v))&&+m[1]>=36000&&+m[1]<=60000){dt=new Date(Date.UTC(1899,11,30)+(+m[1])*86400000);dt=new Date(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate());return {dday:dayDiff(dt),label:(dt.getMonth()+1)+'/'+dt.getDate(),iso:iso(dt)};}
  if((m=/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/.exec(v))){y=+m[1];mo=+m[2];da=+m[3];}
  else if((m=/^(\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})$/.exec(v))){y=2000+(+m[1]);mo=+m[2];da=+m[3];}
  else if((m=/^(\d{1,2})\s*[/.\-월]\s*(\d{1,2})\s*일?$/.exec(v))){mo=+m[1];da=+m[2];y=now.getFullYear();}
@@ -68,7 +69,7 @@ function dateOf(v){
  if(mo<1||mo>12||da<1||da>31)return null;
  dt=new Date(y,mo-1,da);
  if(m&&!/^\d{4}|^\d{2}\s*[-./]\s*\d{1,2}\s*[-./]/.test(v)&&dayDiff(dt)<-180)dt=new Date(y+1,mo-1,da); /* 연도 없는 날짜가 한참 지났으면 내년 */
- return {dday:dayDiff(dt),label:(dt.getMonth()+1)+'/'+dt.getDate()};
+ return {dday:dayDiff(dt),label:(dt.getMonth()+1)+'/'+dt.getDate(),iso:iso(dt)};
 }
 
 /* ── 열 추정 ── */
@@ -162,7 +163,7 @@ function build(rows,hdr,map,opt){
   if(ix.lot!=null&&lotRaw!==''&&!lot)w.push('날짜 "'+lotRaw+'" 못 읽음');
   var dd=(lot&&lot.dday>=0)?lot.dday:null;
   if(!code){seqBy[prod]=(seqBy[prod]||0)+1;code=String(1000+seqBy[prod]*10);}
-  out.push({p:prod,code:code,name:name||'—',m:meth||'—',mod:mod,stage:stage,who:cell(r,'who')||'—',dd:dd,lotLabel:lot?lot.label:'',ver:cell(r,'prp')||'—',st:statusOf(cell(r,'st')),note:cell(r,'note'),
+  out.push({p:prod,code:code,name:name||'—',m:meth||'—',mod:mod,stage:stage,who:cell(r,'who')||'—',dd:dd,lot:lot?lot.iso:'',lotLabel:lot?lot.label:'',ver:cell(r,'prp')||'—',st:statusOf(cell(r,'st')),note:cell(r,'note'),
    type:cell(r,'type'),td:cell(r,'td'),pl:cell(r,'pl'),plan:cell(r,'plan'),warn:w,row:rn});
  }
  /* 같은 제품 안에서 코드가 겹치면 뒤에 -2 를 붙임 */
@@ -185,10 +186,10 @@ function merge(cur,items,mode){
   if(x.type)p.type=x.type;if(x.td)p.td=x.td;if(x.pl)p.pl=x.pl;
   if(x.plan!==''&&x.plan!=null&&!isNaN(+String(x.plan).replace('%','')))p.plan=Math.max(0,Math.min(100,Math.round(+String(x.plan).replace('%',''))));
   if(data.mods.indexOf(x.mod)<0)data.mods.push(x.mod);
-  var r=rowOf(x),s=null;
+  var r=rowOf(x),s=null,lot=x.lot||'';r[6]=null; /* 날짜는 절대값(lot)으로 저장, 남은 일수는 열 때마다 계산 */
   for(var i=0;i<p.steps.length;i++)if(p.steps[i].r[0]===x.code){s=p.steps[i];break;}
-  if(s){if(JSON.stringify(s.r)===JSON.stringify(r))stat.same++;else{s.r=r;stat.changed++;}}
-  else{p.steps.push({key:key(),r:r});stat.added++;}
+  if(s){if(JSON.stringify(s.r)===JSON.stringify(r)&&(s.lot||'')===lot)stat.same++;else{s.r=r;s.lot=lot;stat.changed++;}}
+  else{p.steps.push({key:key(),r:r,lot:lot});stat.added++;}
   touched[x.p][x.code]=1;
  });
  if(mode==='replace')Object.keys(touched).forEach(function(id){var p=byP[id],keep=p.steps.filter(function(s){return touched[id][s.r[0]];});stat.removed+=p.steps.length-keep.length;p.steps=keep;}); /* 교체: 이번 붙여넣기에 없는 스텝만 삭제 */
@@ -205,7 +206,7 @@ function apply(D,data){
  D.products.length=0;Object.keys(D.P).forEach(function(k){delete D.P[k];});
  D.uid={p:{},s:{}};D.byUid={};
  data.prods.forEach(function(p){
-  var rows=p.steps.map(function(s){return s.r.slice();});
+  var rows=p.steps.map(function(s){var r=s.r.slice();if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
   D.P[p.id]=rows;
   var n=rows.length,ready=rows.filter(function(r){return r[4]>=4;}).length,rate=n?Math.round(ready*100/n):0;
   var risk=rows.filter(function(r){return r[8]==='red'||r[8]==='orange';}).length;
@@ -264,5 +265,5 @@ function clear(ST){
 function mapGet(){try{var s=localStorage.getItem('mi4.impmap');return s?JSON.parse(s):null;}catch(e){return null;}}
 function mapSet(rows,hdr,map,defProd){try{localStorage.setItem('mi4.impmap',JSON.stringify({sig:sig(rows,hdr),hdr:hdr,map:map,defProd:defProd||''}));}catch(e){}}
 
-return {FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
+return {FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
 })();
