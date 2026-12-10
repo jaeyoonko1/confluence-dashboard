@@ -12,6 +12,7 @@ var ST={s:{mode:'local',user:'',name:'',pid:'',space:'',base:'',err:'',saved:'',
 var PREFIX='mi4.',SYNC_KEYS={jr:1,todos:1,tseq:1,noteTree:1};
 var listeners=[];
 function emit(){listeners.forEach(function(f){try{f(ST.s);}catch(e){}});}
+ST.notify=emit;
 ST.on=function(f){listeners.push(f);};
 
 function detectBase(){

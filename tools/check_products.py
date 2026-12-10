@@ -5,9 +5,11 @@ from xml.etree import ElementTree as ET
 
 from playwright.sync_api import expect
 
+from check_mod_steppages import CopyPages
+
 
 def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False,
-               init_script=None):
+               init_script=None, copy_pages=None):
     xml = '<root xmlns:ac="urn:ac">' + storage.read_text("utf-8") + '</root>'
     macro = ET.fromstring(xml).find(".//{urn:ac}plain-text-body").text
     page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -18,7 +20,11 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
     page.on("pageerror", lambda error: errors.append(str(error)))
     url = "https://example.com/pages/101/"
 
+    copies = copy_pages or CopyPages()
+
     def route(r):
+        if copies.route(r):
+            return
         path = urlsplit(r.request.url).path
         method = r.request.method
         if path == "/pages/101/":

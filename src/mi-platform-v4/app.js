@@ -266,7 +266,7 @@ async function saveAudience(){
  finally{input.disabled=false;}
 }
 function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?' warn':' off',t;
- if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.copyError?' · '+esc(m.copyError):'');
+ if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.stepCopyError?' · '+esc(m.stepCopyError):'')+(m.copyError?' · '+esc(m.copyError):'');
  else if(m.mode==='checking')t='연결 확인 중…';
  else t='로컬 모드 · 이 브라우저에만 저장';
  if(versionLabel())t+=' · '+esc(versionLabel());
@@ -1420,7 +1420,12 @@ function persistProduct(){
  }catch(e){productMessage('기기 저장 실패 · '+e.message);}
  saveChain=saveChain.then(async function(){
   if(revision!==productRevision)return;
-  await MI_IMPORT.save(MI_STORE,snapshot);
+  snapshot=JSON.parse(JSON.stringify(DATA));
+  var saved=await MI_IMPORT.save(MI_STORE,snapshot);
+  if(saved&&typeof saved==='object'){
+   DATA=revision===productRevision?saved:MI_STEP_PAGES.merge(snapshot,DATA,saved);
+   snapshot=saved;MI_IMPORT.apply(D,DATA);impAfterApply();
+  }
   if(revision!==productRevision)return;
   if(online){MI_IMPORT.localSet(snapshot);localStorage.removeItem(key);}
   productMessage('');
@@ -1699,7 +1704,7 @@ function connModal(){
  var m=MI_STORE.s;
  openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(m.mode==='online'?'연결됨':m.mode==='checking'?'확인 중':'로컬 모드',m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
-  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button>'+(m.mode==='online'?'<button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
 }
 function diagRun(step){
  if(!S.dg)S.dg=[];if(step==='basic')S.dg=[];
@@ -1853,6 +1858,7 @@ function act(a,node){
  case 'guideoff':LS.set('guideoff',1);render(true);toast('시작 가이드를 닫았어요 · 검색(Ctrl+K)에서 "시작 가이드"로 다시 볼 수 있어요');break;
  case 'guide':LS.set('guideoff',0);if(S.view!=='today')go('today');else render(true);break;
  case 'guidechk':var gg=LS.get('guide',{})||{};gg[v]=!gg[v];LS.set('guide',gg);render(true);break;
+ case 'stepcopies':MI_STEP_PAGES.fillMissing(MI_STORE).then(toast).catch(e=>toast(e.message));break;
  case 'imp':closePop();impOpen();break;
  case 'impsource':IMP.source=v;LS.set('impSource',v);el.modal.querySelectorAll('[data-a^="impsource:"]').forEach(function(b){b.setAttribute('aria-pressed',b===node);});break;
  case 'impnext':impParse(host.querySelector('#mi-imp-ta').value);break;
@@ -2222,10 +2228,10 @@ route();
    loadAudience().catch(e=>console.warn('버전 대상 읽기 실패',e.status));
   }
   if(!ok){productReady=true;return;}
-  return MI_IMPORT.load(ST,true).then(function(remote){
+  var draft=localStorage.getItem(draftKey());
+  return MI_IMPORT.load(ST,true,!!draft).then(function(remote){
    if(productRevision)return;
    productReady=true;
-   var draft=localStorage.getItem(draftKey());
    var previous=DATA;
    DATA=draft?JSON.parse(draft):remote;
    if(DATA||PLAIN){
@@ -2233,11 +2239,11 @@ route();
     if(draft)productMessage('서버에 반영되지 않은 제품 편집을 복원했어요 · 제품 화면에서 저장 재시도');
     if(!gridEdit&&(!location.hash||/^#\/(product|step)\//.test(location.hash)))route();else render(true);
    }
-   if(!remote)MI_IMPORT.localSet(null);
+   if(!remote&&!draft)MI_IMPORT.localSet(null);
   }).catch(function(e){productMessage('제품 불러오기 실패 · '+e.message);}).then(function(){return ST.pull();}).then(function(ch){
    if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
-   requestListReady=true;requestListIfVisible();jImgSync();
+   requestListReady=true;requestListIfVisible();jImgSync();MI_STEP_PAGES.resume(ST);
   });
  }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});}
  if(DATA&&!document.hidden)requestAnimationFrame(()=>setTimeout(connect,0));else connect();

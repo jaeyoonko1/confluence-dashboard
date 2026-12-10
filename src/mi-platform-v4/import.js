@@ -282,6 +282,27 @@ function apply(D,data){
 
 /* ── 저장: 속성(공용) + localStorage 캐시 ── */
 var CH=28000,chunkCache=new Map();
+var editHead,draftAncestor;
+async function copySteps(ST,p){
+ var rows=[];
+ for(var k of chunkKeys(p)){
+  var cached=chunkCache.get(cacheKey(ST,k));
+  var value=cached?JSON.parse(cached):(await ST.propGet('mi.data.p.'+k)).v;
+  if(!value||!Array.isArray(value.s))throw Error('스텝 조각을 읽지 못했어요 · '+k);
+  if(!cached)chunkCache.set(cacheKey(ST,k),JSON.stringify(value));
+  rows.push(...value.s);
+ }
+ return rows;
+}
+async function fromHead(ST,head){
+ if(!head.v)return empty();
+ var data={...head.v,prods:[]};
+ for(var p of head.v.prods){
+  var {parts,chunks,...fields}=p;
+  data.prods.push({...fields,steps:await copySteps(ST,p)});
+ }
+ return migrate(data);
+}
 function cacheKey(ST,k){return ST.s.pid+'/'+k;}
 // 제품 본문과 확인한 색인 버전을 한 번에 교체한다. 페이지가 다른 캐시는 공유하지 않는다.
 var localKey=document.querySelector('#mi[data-host="confluence"]')?'mi-product:'+location.pathname+':'+MI_STORE.pageId():'mi4.data';
@@ -313,11 +334,19 @@ function localEdit(data){
  if(previous!==undefined)try{var old=JSON.parse(previous);MI_HISTORY.products(old&&old.data||old,data);}catch(e){MI_HISTORY.fail(e);}
 }
 function bytes(v){return new TextEncoder().encode(JSON.stringify(v)).length;}
-async function save(ST,data,expectedVersion){
+async function save(ST,data,expectedVersion,retried){
  if(ST.s.mode!=='online'){localEdit(data);return 'local';}
  var idx={v:2,seq:data.seq,mods:data.mods,prods:[]},jobs=[],sizes=[];
  var previous=await ST.propGet('mi.data.idx');
+ // 전체 비우기 후 새 제품이 보존된 사본의 고정 키를 재사용하지 않게 한다.
+ if(!data.prods.length)idx.seq=Math.max(idx.seq,previous.v?.seq||0);
  if(expectedVersion!==undefined&&previous.n!==expectedVersion)throw new Error('제품 목록이 변경됐어요. 새로고침 후 다시 시도해 주세요');
+ var submitted=data;
+ if(expectedVersion===undefined&&(draftAncestor||(editHead&&editHead.n!==previous.n))){
+  data=MI_STEP_PAGES.merge(draftAncestor||await fromHead(ST,editHead),data,await fromHead(ST,previous));
+  idx.seq=data.seq;idx.mods=data.mods;
+ }
+ var changes=[];
  var stamp=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
  for(var p of data.prods){
   var parts=[[]],size=bytes({s:[]});
@@ -337,6 +366,14 @@ async function save(ST,data,expectedVersion){
    keys.push(chunk);jobs.push([chunk,value]);
   }
   idx.prods.push({key:p.key,id:p.id,source:p.source,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,chunks:keys});
+  var oldKeys=prior?chunkKeys(prior):[],dirty=[];
+  if(!prior||JSON.stringify(keys)!==JSON.stringify(oldKeys)||JSON.stringify(prior.details)!==JSON.stringify(p.details)){
+   var oldRows=new Map((prior?await copySteps(ST,prior):[]).map(s=>[s.key,JSON.stringify(s)]));
+   var details=new Map((prior?.details||[]).map(d=>[d.key,JSON.stringify(d)]));
+   var changedDetails=new Set((p.details||[]).filter(d=>details.get(d.key)!==JSON.stringify(d)).map(d=>d.key));
+   dirty=p.steps.filter(s=>oldRows.get(s.key)!==JSON.stringify(s)||changedDetails.has(s.detail)).map(s=>s.key);
+  }
+  if(dirty.length||!prior||['id','source','type','td','pl','plan'].some(k=>prior[k]!==p[k]))changes.push([p.key,dirty]);
   sizes.push(parts.map(rows=>rows.length));
  }
  if(bytes(idx)>32768)throw new Error('제품·상세 목록이 속성 한도 32KB를 넘어요');
@@ -346,11 +383,16 @@ async function save(ST,data,expectedVersion){
   for(var job of jobs){await ST.propPut('mi.data.p.'+job[0],job[1]);staged.push(job[0]);}
   publishing=true;var published=await ST.propCommit('mi.data.idx',idx,previous.n);
   committed.set(data,{version:published&&published.version?published.version.number:0,parts:sizes});
+  editHead={v:structuredClone(idx),n:published?.version?.number||previous.n+1};
+  draftAncestor=null;
+  MI_STEP_PAGES.enqueue(ST,editHead.n,changes);
  }catch(e){
   // 응답이 끊겨 목록 교체 여부가 불명확하면 참조 중일 수 있는 조각은 보존한다.
   if(!publishing||[400,401,403,409,413].includes(e.status)){
    var cleaned=await Promise.allSettled(staged.map(function(k){return ST.propDelete('mi.data.p.'+k);}));
    if(cleaned.some(function(r){return r.status==='rejected';}))throw new Error(e.message+' · 임시 조각 정리 실패');
+   if(publishing&&!retried&&expectedVersion===undefined&&editHead&&[400,409].includes(e.status)
+     &&(await ST.propGet('mi.data.idx')).n!==previous.n)return save(ST,submitted,undefined,true);
   }
   throw e;
  }
@@ -364,13 +406,15 @@ async function save(ST,data,expectedVersion){
    try{await ST.propDelete('mi.data.p.'+k);}catch(e){if(e.status!==404)throw new Error('제품 저장 완료 · 이전 조각 정리 실패 · '+e.message);}
   }
  }
- return 'online';
+ return data===submitted?'online':data;
 }
 function chunkKeys(p){return p.chunks||Array.from({length:p.parts||1},function(_,i){return p.key+(i?'.'+i:'');});}
-async function load(ST,useCache){
+async function load(ST,useCache,restoreDraft){
  if(ST.s.mode!=='online')return localGet(!useCache);
+ if(restoreDraft)draftAncestor=structuredClone(localGet(true)||empty());
  async function read(){
   var head=await ST.propGet('mi.data.idx'),idx=head.v;
+  if(useCache)editHead=structuredClone(head);
   if(!idx)return null;
   if(useCache&&localData&&head.n===localVersion&&Array.isArray(localParts)&&idx.prods.length===localData.prods.length&&idx.prods.every((p,i)=>p.key===localData.prods[i].key&&Array.isArray(localParts[i])&&localParts[i].length===chunkKeys(p).length)){
    // 다음 편집에서도 변경되지 않은 조각을 그대로 참조할 수 있게 원본 경계를 복원한다.
@@ -395,7 +439,7 @@ async function load(ST,useCache){
   }
   data.prods=idx.prods.map(function(p){return {key:p.key,id:p.id,source:p.source,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,steps:chunkKeys(p).flatMap(k=>pieces.get(k))};});
   migrate(data);
-  if(useCache){
+  if(useCache&&!restoreDraft){
    var parts=idx.prods.map(p=>chunkKeys(p).map(k=>pieces.get(k).length));
    try{localSet(data,head.n,parts);}catch(e){console.warn('제품 캐시를 기기에 보관하지 못했어요',e.name);}
   }
@@ -415,5 +459,5 @@ function mapKey(source){return source==='PKG'?'mi4.impmap.PKG':'mi4.impmap';}
 function mapGet(source){try{var s=localStorage.getItem(mapKey(source));return s?JSON.parse(s):null;}catch(e){return null;}}
 function mapSet(rows,hdr,map,defProd,source){try{localStorage.setItem(mapKey(source),JSON.stringify({sig:sig(rows,hdr),hdr:hdr,map:map,defProd:defProd||''}));}catch(e){}}
 
-return {routeId:routeId,localEdit:localEdit,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
+return {copySteps:copySteps,routeId:routeId,localEdit:localEdit,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
 })();
