@@ -36,10 +36,18 @@ function http(method,url,body,opt){
  if(method!=='GET')h['X-Atlassian-Token']='no-check';
  if(body&&!opt.form)h['Content-Type']='application/json';
  return fetch(ST.s.base+url,{method:method,credentials:'same-origin',cache:'no-store',headers:h,body:body?(opt.form?body:JSON.stringify(body)):undefined,keepalive:!!opt.keepalive}).then(function(r){
+  var write=method==='POST'||method==='PUT';
+  var kind=write&&(/^\/rest\/api\/content\/[^/]+\/property(?:\/|$)/.test(url)?'prop':
+   url==='/rest/api/content'&&body?.type==='page'?'page':'');
+  if(kind&&(r.status===403||r.ok))recordWritePermission(kind,r.status===403);
   if(r.ok)return r.status===204?{}:r.json();
   return r.text().then(function(t){var m=t;try{m=JSON.parse(t).message||t;}catch(_){}
    var e=new Error('HTTP '+r.status+(m?' · '+String(m).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,140):''));e.status=r.status;throw e;});
  });
+}
+function recordWritePermission(kind,denied){
+ var flags=ST.s.writeDenied||(ST.s.writeDenied={});
+ if(!!flags[kind]!==denied){flags[kind]=denied;emit();}
 }
 ST.http=http;
 
@@ -69,7 +77,7 @@ ST.connect=function(){
  return Promise.all([user,page]).then(function(result){var c=result[1];
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
   s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience'];
-  s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
+  s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){s.mode='local';s.err=e.message||String(e);emit();return false;});
 };
 

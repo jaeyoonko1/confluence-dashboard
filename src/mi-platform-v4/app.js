@@ -127,7 +127,7 @@ function stg(n,cls){var h='<span class="stg '+(cls||'')+'">';for(var i=0;i<6;i++
 
 /* ── 지도 계산 ── */
 function ptObj(pid,r){var key=pid+'/'+r[0];var stage=Math.min(5,r[4]+(S.stageAdj[key]||0));var st=r[8]||'';if(key==='HBM4-A/2160'&&S.resolved['C-0057'])st='';
-  if(st==='orange'&&key==='HBM4-A/3150'&&stage>=4)st='';return {pid:pid,uid:r.uid,lot:r.lot,code:r[0],name:r[1],m:r[2],mod:r[3],stage:stage,who:r[5],dd:r[6],ver:r[7],st:st,note:r[9]||'',key:key};}
+  if(st==='orange'&&key==='HBM4-A/3150'&&stage>=4)st='';return {pid:pid,uid:r.uid,ppid:r.ppid,lot:r.lot,code:r[0],name:r[1],m:r[2],mod:r[3],stage:stage,who:r[5],dd:r[6],ver:r[7],st:st,note:r[9]||'',key:key};}
 /* 한 일이 여러 스텝에 걸칠 수 있다(also): 각 스텝에서 같은 일이 보인다 (복제 없이) */
 function issSteps(i){return [[i.p,i.s]].concat(i.also||[]);}
 function issAt(pid,code){return D.issues.filter(function(i){return issSteps(i).some(function(x){return x[0]===pid&&x[1]===code;});});}
@@ -266,9 +266,10 @@ async function saveAudience(){
  finally{input.disabled=false;}
 }
 function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?' warn':' off',t;
- if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.stepCopyError?' · '+esc(m.stepCopyError):'')+(m.copyError?' · '+esc(m.copyError):'');
+ if(m.mode==='online'&&(m.writeDenied?.prop||m.writeDenied?.page)){c=' warn';t=MI_LANDING.status(m,true);}
+ else if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.stepCopyError?' · '+esc(m.stepCopyError):'')+(m.copyError?' · '+esc(m.copyError):'');
  else if(m.mode==='checking')t='연결 확인 중…';
- else t='로컬 모드 · 이 브라우저에만 저장';
+ else t=MI_LANDING.status(m,root.dataset.host==='confluence');
  if(versionLabel())t+=' · '+esc(versionLabel());
  if(m.draftError)t+=' · '+esc(m.draftError);
  if(productError)t+=' · '+esc(productError);
@@ -427,7 +428,7 @@ function wSchedule(){
  return '<div class="card wsch"><div class="h2" style="padding-bottom:0">오늘 일정<span class="t3">· 셋업 슬롯·방문·기한이 한 줄에</span><div class="acts"><button class="btn ghost sm"'+A('toast:개인 일정은 메일 캘린더와 연동됩니다 (3단계)')+'>캘린더 연결</button></div></div>'+tl+'</div>';}
 function wQueue(){var live=qLive();
  var qh='<div class="card flush wq"><div class="h2 fh">내 큐<span class="t3">· 급한 순: 기한 지남 → 오늘 기한 → 위험 스텝 → 상대가 기다림</span></div>';
- qh+=live.length?live.map(rowQ).join(''):'<div style="padding:24px;text-align:center" class="t3">'+(PLAIN?'할 일이 없어요. 오늘 일지에서 한 줄을 Ctrl+Shift+Enter로 할일로 올리면 여기에 보여요':'오늘 큐를 다 비웠어요. 내일 할 일을 미리 볼까요?')+'</div>';
+ qh+=live.length?live.map(rowQ).join(''):'<div style="padding:24px;text-align:center" class="t3">'+(PLAIN?'할 일이 없어요.<span class="landing-guide"> 오늘 일지에서 한 줄을 Ctrl+Shift+Enter로 할일로 올리면 여기에 보여요</span>':'오늘 큐를 다 비웠어요. 내일 할 일을 미리 볼까요?')+'</div>';
  if(!PLAIN)qh+='<button class="rw" style="width:100%"'+A('stall')+'><span class="tile sm t-chg">'+I('clock')+'</span><div class="mn"><div class="tt" style="font-weight:500">3일 넘게 멈춘 것 2</div></div><span class="chev">'+I(S.stallOpen?'down':'chev')+'</span></button>';
  if(S.stallOpen&&!PLAIN)qh+=STALL.map(rowQ).join('');
  return qh+'</div>';}
@@ -442,14 +443,16 @@ function wDigest(){var dg=[['msg','HBM4-A 공정방','정공정: 12/12 LOT-T018�
 function wDaily(){return '<div class="card"><div class="h2" style="padding-bottom:6px">오늘의 한 장<span class="sp"></span>'+chip('3분','c-green')+'</div>'+dfArt(110)+'<div style="font-size:13px;font-weight:650;margin:8px 0 3px">'+term('DF','암시야(DF)')+'는 왜 작은 돌기에 강할까?</div><p class="t2" style="font-size:12.5px">빛을 비스듬히 비추면 평평한 면에서 반사된 빛은 렌즈를 비켜 가고, 튀어나온 곳에서 흩어진 빛만 렌즈로 들어온다. 그래서 배경은 어둡고 작은 돌기는 별처럼 빛난다.</p><div class="row-f" style="margin-top:8px"><button class="btn sm"'+A('go:learn')+'>광학 첫걸음 4단원 이어서</button><button class="btn ghost sm"'+A('step:HBM4-A/3150/his')+'>우리 스텝에서 보기</button></div></div>';}
 function wLots(options){var L=[];D.products.map(function(pp){return pp.id;}).forEach(function(pid){pts(pid).forEach(function(x){if((x.dd!=null||x.lot)&&x.stage<4)L.push(x);});});
  L.sort(function(a,b){return a.lot&&b.lot?a.lot.localeCompare(b.lot):a.dd-b.dd;});
- return '<div class="card flush"><div class="h2 fh">Lot 도착 예정<span class="t3">· 준비 기한 = 첫 Lot 도착 − 2영업일</span></div>'+(L.length?'':'<div class="t3" style="padding:16px;text-align:center;font-size:12.5px">'+(D.products.length?'Lot 날짜가 있는 미완료 스텝이 없어요 · 스텝에 Lot 도착일을 넣으면 여기에 보여요':'제품을 가져오면 Lot 도착 예정이 여기에 보여요')+'</div>')+L.slice(0,options?.rows||6).map(function(x){var c=x.dd<=2?'c-red':x.dd<=5?'c-orange':'c-gray';
+ return '<div class="card flush"><div class="h2 fh">Lot 도착 예정<span class="t3">· 준비 기한 = 첫 Lot 도착 − 2영업일</span></div>'+(L.length?'':'<div class="t3 landing-guide" style="padding:16px;text-align:center;font-size:12.5px">'+(D.products.length?'Lot 날짜가 있는 미완료 스텝이 없어요 · 스텝에 Lot 도착일을 넣으면 여기에 보여요':'제품을 가져오면 Lot 도착 예정이 여기에 보여요')+'</div>')+L.slice(0,options?.rows||6).map(function(x){var c=x.dd<=2?'c-red':x.dd<=5?'c-orange':'c-gray';
   return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'')+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(x.lot?'준비 '+MI_ISSUES.due(x.lot)+' · Lot '+x.lot:ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
 function wCases(){var L=D.cases.slice().sort(function(a,b){return mdv(b.date)-mdv(a.date);}).slice(0,3);
  return '<div class="card"><div class="h2">최근 결함 사례<span class="t3">· 이미지·원인</span><div class="acts"><button class="btn ghost sm"'+A('go:cases')+'>모두</button></div></div><div class="wcs">'+L.map(function(c){return '<button class="wci"'+A('case:'+c.id)+' title="'+esc(c.t)+'"><span class="thm">'+micro(c.img[0][0],c.img[0][2],0,c.doi)+'</span><b class="ell">'+esc(c.doi+' '+doiN(c.doi))+'</b><span class="t3 ell">'+esc(c.p+' '+c.s)+'</span></button>';}).join('')+'</div></div>';}
-function wMyprod(){return '<div class="card"><div class="h2">제품 준비율<span class="t3">· 셋업률 대 계획(세로선)</span></div>'+(D.products.length?'':'<div class="t3" style="padding:12px 0;font-size:12.5px">제품을 가져오면 여기에 보여요</div>')+D.products.map(function(p){var r=rate(p.id),st=pstat(p.id);return '<button class="wpr"'+A('go:product/'+p.id)+'><span class="dot d-'+st+'"></span><b class="ell">'+esc(productLabel(p.id))+'</b>'+bar(r.pct,st,p.plan)+'<span class="num">'+r.pct+'%</span></button>';}).join('')+'</div>';}
+function wMyprod(){return '<div class="card"><div class="h2">제품 준비율<span class="t3">· 셋업률 대 계획(세로선)</span></div>'+(D.products.length?'':'<div class="t3 landing-guide" style="padding:12px 0;font-size:12.5px">제품을 가져오면 여기에 보여요</div>')+D.products.map(function(p){var r=rate(p.id),st=pstat(p.id);return '<button class="wpr"'+A('go:product/'+p.id)+'><span class="dot d-'+st+'"></span><b class="ell">'+esc(productLabel(p.id))+'</b>'+bar(r.pct,st,p.plan)+'<span class="num">'+r.pct+'%</span></button>';}).join('')+'</div>';}
 function wVendor(){var L=D.vendors.slice().sort(function(a,b){return wait(b)-wait(a);}).slice(0,4);
  return '<div class="card flush"><div class="h2 fh">설비사 응답 대기<span class="t3">· 오래된 순</span></div>'+L.map(function(v){var w=wait(v),c=w>10?'c-red':w>5?'c-orange':'c-gray';return '<div class="rw"'+A('item:'+v.id)+'>'+tile('ven',1)+'<div class="mn"><div class="tt"><span class="ell">'+esc(v.t)+'</span></div><div class="mt"><span class="mono">'+v.id+'</span><span class="sep"></span>'+esc(v.v)+'</div></div>'+chip(w?w+'일 대기':'오늘 응답',c)+'</div>';}).join('')+'</div>';}
 var WG={
+ inspections:{t:'내 검사 항목',ic:'layers',d:'내가 담당하는 MI 포인트와 Lot 도착일',col:'main',
+  r:()=>MI_LANDING.inspections({D,pts,productLabel,stg,esc,A,name:MI_STORE.s.name||(PLAIN?'':meOf()[0])})},
  schedule:{t:'오늘 일정',ic:'cal',d:'셋업 슬롯·방문·회의·기한을 한 줄 시간표로',col:'full',r:wSchedule},
  queue:{t:'내 큐',ic:'today',d:'급한 순으로 정렬된 내 일과 바로 처리 버튼',col:'main',r:wQueue},
  journal:{t:'오늘 일지',ic:'note',d:'한 줄씩 적고 표시 · 할일로 올리기 (MI_Planner 일지)',col:'side',r:wJournal},
@@ -488,8 +491,8 @@ function wwrap(id,col,options){var w=WG[id];if(!w)return '';
  return '<div class="wg ed" data-wid="'+id+'" data-col="'+col+'" draggable="true"><div class="wg-bar"><span class="wg-n">'+I('grip')+esc(w.t)+'</span><button class="ib"'+A('wmove:'+id+':-1')+' title="위로">'+I('up')+'</button><button class="ib"'+A('wmove:'+id+':1')+' title="아래로">'+I('down')+'</button><button class="ib"'+A('wcol:'+id)+' title="다른 칸으로 (위 · 왼쪽 · 오른쪽)">'+I('swap')+'</button><button class="ib"'+A('whide:'+id)+' title="숨기기">'+I('eyeoff')+'</button></div>'+w.r(options)+'</div>';}
 function wadd(col){return '<button class="wadd" data-col="'+col+'"'+A('wgallery:'+col)+'>'+I('plus')+'위젯 추가</button>';}
 /* ── 시작 가이드 (사내판 · 비어 있을 때) ── */
-function guideHTML(force){
- if(!PLAIN||(!force&&LS.get('guideoff',0)))return '';
+function guideHTML(){
+ if(!PLAIN||LS.get('reduceGuidance',false)||LS.get('guideoff',0))return '';
  var man=LS.get('guide',{})||{},wrote=Object.keys(S.jr).some(function(d){return (S.jr[d]||[]).some(function(l){return l.t&&String(l.t).trim();});});
  var first=D.products[0];
  var st=[
@@ -529,7 +532,7 @@ function dfArt(hgt){return '<svg viewBox="0 0 320 '+hgt+'" style="width:100%;hei
  '<text x="156" y="'+(hgt-9)+'" style="font-size:9px" text-anchor="middle" fill="var(--purple-t)" stroke="none">돌기에서 흩어진 빛만 렌즈로 들어옴</text><text x="22" y="'+(hgt-29)+'" style="font-size:8.5px" fill="var(--text-4)" stroke="none">웨이퍼 표면</text></svg>';}
 
 VIEWS.overview=function(){
- if(PLAIN)return D.products.length?overviewPlain():hd('개요','제품을 가져오면 준비 현황이 여기에 모여요')+guideHTML(true);
+ if(PLAIN)return D.products.length?overviewPlain():hd('개요','<span class="landing-guide">제품을 가져오면 준비 현황이 여기에 모여요</span>')+guideHTML();
  var ex=exceptions(),nr=ex.filter(function(e){return e.lv==='red';}).length,no=ex.length-nr;
  var allP=0,badP=0;D.products.forEach(function(p){pts(p.id).forEach(function(x){allP++;if(x.st)badP++;});});
  var scopes=['그룹 전체','광학검사','계측','비파괴','분석·리뷰','설비'];
@@ -673,7 +676,7 @@ VIEWS.requests=function(){
  if(S.lens==='req')return VIEWS['mod-requester']();
  var all=S.extraReq.concat(D.requests);
  var h=hd(!PLAIN&&S.lens==='req'?'내 요청':'요청','열림 '+all.filter(function(r){return r.stage<4;}).length+(PLAIN?' · 단계: 접수 → 담당 배정 → 진행 → 회신 → 완료':' · 오늘 기한 1 · 단계: 새 요청 → 담당 배정 → 진행 → 회신 → 완료'),'<button class="btn pri"'+A('ask')+'>'+I('plus')+'문의하기</button>');
- if(PLAIN&&!all.length)return h+'<div class="card t3">접수된 요청이 없어요. 문의하기에서 첫 요청을 작성할 수 있어요.</div>';
+ if(PLAIN&&!all.length)return h+'<div class="card t3">접수된 요청이 없어요.<span class="landing-guide"> 문의하기에서 첫 요청을 작성할 수 있어요.</span></div>';
  h+='<div class="card flush">'+all.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req')+'<div class="mn"><div class="tt"><span class="ell">'+esc(r.t)+'</span></div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(productLabel(r.p))+' '+esc(r.s)+'<span class="sep"></span>'+esc(r.type)+'<span class="sep"></span>'+esc(r.from)+' → '+esc(r.who)+'</div></div><div style="width:200px;flex:none"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=r.stage?(r.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="t3 ell" style="font-size:11.5px;margin-top:4px">'+esc(r.eta)+'</div></div><span style="width:84px;flex:none;display:flex;justify-content:flex-end">'+chip(r.due,r.due.indexOf('오늘')===0?'c-red':'c-gray')+'</span><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';
  return h;
 };
@@ -1094,7 +1097,7 @@ function stepTab(x,rich){
   return '<div class="t3" style="font-size:11.5px;margin:0 0 6px">요청·이슈·PRP·공정 변경·지식을 시간순으로 함께 봐요'+(rich?' · <span style="color:var(--orange-t)">주황 = 원인 후보로 연결된 사건</span>':'')+'</div><div class="his">'+ev.map(function(e){return '<div class="e'+(e[5]?' hl':'')+'"><span class="d">'+esc(e[0])+'</span>'+tile(tm[e[1]]||'req',1)+'<div class="b"><b>'+esc(e[2])+'</b><span>'+esc(e[3])+'</span>'+(e[4]&&e[4].length?'<div class="lk">'+e[4].map(function(l){return '<button class="chip"'+A(/^K-/.test(l)?'kc:'+l:/^[IRVE]-/.test(l)?'item:'+l.split(' ')[0]:'toast:'+l)+'>'+esc(l)+'</button>';}).join('')+'</div>':'')+'</div></div>';}).join('')+'</div>';
  }
  if(t==='prp'){
-  if(!rich)return '<div class="card" style="text-align:center;padding:26px"><div style="font-size:13.5px;font-weight:650">PRP 파라미터가 아직 입력 전이에요</div><p class="t3" style="font-size:12.5px;margin:6px 0 12px">설비에서 레시피를 내보낸 파일을 끌어다 놓거나, 같은 방식의 다른 제품 스텝에서 복사해 시작해요.</p><div class="row-f" style="justify-content:center"><button class="btn"'+A('toast:파일을 끌어다 놓으면 설비 모델별 파서가 파라미터를 채워요 (4단계)')+'>'+I('file')+'설비 파일 올리기</button><button class="btn pri"'+A('toast:HBM3E-B 같은 스텝의 PRP v6을 v1 초안으로 복사했어요')+'>'+I('copy')+'비슷한 스텝에서 복사</button></div></div>';
+  if(!rich)return '<div class="card" style="text-align:center;padding:26px"><div style="font-size:13.5px;font-weight:650">PRP 파라미터가 아직 입력 전이에요</div><p class="t3" style="font-size:12.5px;margin:6px 0 12px"><span class="landing-guide">설비에서 레시피를 내보낸 파일을 끌어다 놓거나, 같은 방식의 다른 제품 스텝에서 복사해 시작해요.</span></p><div class="row-f" style="justify-content:center"><button class="btn"'+A('toast:파일을 끌어다 놓으면 설비 모델별 파서가 파라미터를 채워요 (4단계)')+'>'+I('file')+'설비 파일 올리기</button><button class="btn pri"'+A('toast:HBM3E-B 같은 스텝의 PRP v6을 v1 초안으로 복사했어요')+'>'+I('copy')+'비슷한 스텝에서 복사</button></div></div>';
   var V=D.prp.vers,to=S.prpTo,fr=Math.max(0,to-1);
   var s='<div class="row-f" style="margin-bottom:10px"><span class="t3" style="font-size:12px">버전을 누르면 바로 앞 버전과 비교해요</span><span class="sp"></span><div class="seg"><button'+A('prponly:0')+' aria-pressed="'+(!S.prpOnly)+'">전체</button><button'+A('prponly:1')+' aria-pressed="'+S.prpOnly+'">바뀐 것만</button></div></div>';
   s+='<div class="vers">'+V.map(function(v,i){return '<button class="ver"'+A('prpto:'+i)+' aria-pressed="'+(i===to)+'"><b>'+v.v+(v.st==='사용 중'?chip('사용 중','c-green'):v.st==='초안'?chip('초안','c-purple'):'')+'</b><span>'+v.d+' · '+v.who+'</span></button>';}).join('')+'</div>';
@@ -1474,7 +1477,7 @@ function gridCell(o,field,label){
  if(field==='st')body={red:'위험',orange:'주의'}[v]||'정상';
  if(field==='ppid')body=MI_IMPORT.recipes(v).map(function(x){return chip(x,'c-gray');}).join(' ');
  var attr=' data-grid="'+esc(o.key)+'" data-field="'+field+'" aria-label="'+esc(label)+' 편집"';
- return (url?'<a class="chip c-blue" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">한도견본 ↗</a>':'')+
+ return (url?'<a class="chip c-blue" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">한도견본 ↗</a> '+MI_LANDING.external(url,A):'')+
   '<button class="grid-cell"'+attr+'>'+(field==='link'?(url?'수정':'+ 링크'):body||'—')+'</button>';
 }
 function gridRow(p,s,at,total){
@@ -1702,9 +1705,9 @@ function reqUpdate(id,patch){
 }
 function connModal(){
  var m=MI_STORE.s;
- openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(m.mode==='online'?'연결됨':m.mode==='checking'?'확인 중':'로컬 모드',m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
+ openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(MI_LANDING.status(m,root.dataset.host==='confluence'),m.writeDenied?.prop||m.writeDenied?.page?'c-orange':m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
-  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
 }
 function diagRun(step){
  if(!S.dg)S.dg=[];if(step==='basic')S.dg=[];
@@ -1809,7 +1812,10 @@ function act(a,node){
  case 'pal':var it=palItems[+v];closePal();if(it)act(it.a);break;
  case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+ '<div data-team-lenses>'+screenUI.teamMenu()+'</div><div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');screenUI.fillTeam(el.pop.querySelector('[data-team-lenses]'));break;
  case 'lens':S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
- case 'newmenu':openPop(node,(PLAIN?[['ask','요청 (문의하기)','req'],['imp','엑셀에서 제품·스텝 가져오기','upload']]:[['ask','요청 (문의하기)','req'],['newissue','이슈 기록','iss'],['newven','설비사 건','ven'],['change','공정 변경 알리기','chg'],['capture','딸깍 캡처 (지식)','spark'],['csnew','결함 사례 등록','target'],['imp','엑셀에서 제품·스텝 가져오기','upload'],['newnote','노트 (Confluence 페이지)','note']]).map(function(x){return '<button class="po"'+A(x[0])+'><span class="t3" style="margin-top:1px">'+I(x[2]).replace('<svg','<svg style="width:16px;height:16px"')+'</span><div><b>'+x[1]+'</b></div></button>';}).join(''));break;
+ case 'landingNew':history.pushState(null,'','#/mod-'+v);route();modules.dispatch('mod',v+':new',node);break;
+ case 'landingCopy':copyText(v);toast('복사했어요');break;
+ case 'adminCopy':copyText(MI_LANDING.request(MI_STORE.s));toast('권한 확인 문장을 복사했어요');break;
+ case 'newmenu':openPop(node,MI_LANDING.newRow(A)+(PLAIN?[['ask','요청 (문의하기)','req'],['imp','엑셀에서 제품·스텝 가져오기','upload']]:[['ask','요청 (문의하기)','req'],['newissue','이슈 기록','iss'],['newven','설비사 건','ven'],['change','공정 변경 알리기','chg'],['capture','딸깍 캡처 (지식)','spark'],['csnew','결함 사례 등록','target'],['imp','엑셀에서 제품·스텝 가져오기','upload'],['newnote','노트 (Confluence 페이지)','note']]).map(function(x){return '<button class="po"'+A(x[0])+'><span class="t3" style="margin-top:1px">'+I(x[2]).replace('<svg','<svg style="width:16px;height:16px"')+'</span><div><b>'+x[1]+'</b></div></button>';}).join(''));break;
  case 'snooze':S.snooze[v]=1;render(true);toast(v+' 내일 09:00에 다시 보여요',function(){delete S.snooze[v];render(true);});break;
  case 'pass':openPop(node,['정광학','이검사','홍길동'].map(function(p){return '<button class="po"'+A('passto:'+v+':'+p)+'>'+av(p)+'<div><b>'+p+'</b><span>광학검사 · 이번 주 부하 '+(p==='정광학'?'82':p==='이검사'?'74':'65')+'%</span></div></button>';}).join(''));break;
  case 'passto':var pp=v.split(':');S.done[pp[0]]=1;closePop();render(true);toast(josa(pp[0],'을','를')+' '+pp[1]+'에게 넘겼어요',function(){delete S.done[pp[0]];render(true);});break;

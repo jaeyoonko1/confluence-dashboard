@@ -749,3 +749,12 @@
 #mi .admin-copy,#mi [data-diff]{white-space:pre-wrap;overflow-wrap:anywhere;max-height:36vh;overflow:auto}
 #mi [data-admin-error]{color:var(--red)}
 #mi [data-admin-error]:empty{display:none}
+
+#mi .landing-new,#mi .landing-point{display:flex;align-items:center;gap:4px}
+#mi .landing-new{padding:4px 6px 6px;border-bottom:1px solid var(--sep);color:var(--text-3)}
+#mi .landing-point{padding:3px 0;white-space:nowrap;overflow-x:auto;font-size:12px}
+#mi .landing-point+.landing-point{border-top:1px solid var(--sep)}
+#mi .landing-point>.ell{flex:1 0 9em;min-width:0}
+#mi [data-wid="inspections"]{min-width:0}
+#mi[data-reduce-guidance] :is(.landing-guide,.jhint,button span.kbd,.pi span.kbd,.pf){display:none}
+#mi[data-reduce-guidance] .jt:empty::before{content:none}

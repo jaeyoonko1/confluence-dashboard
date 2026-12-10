@@ -262,7 +262,7 @@ function apply(D,data){
  D.uid={p:{},s:{}};D.byUid={};
  data.prods.forEach(function(p){
   var pid=routeId(p);
-  var rows=p.steps.map(function(s){var r=s.r.slice();r.uid=s.key;r.lot=s.lot;if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
+  var rows=p.steps.map(function(s){var r=s.r.slice();r.uid=s.key;r.ppid=s.ppid;r.lot=s.lot;if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
   D.P[pid]=rows;
   var n=rows.length,ready=rows.filter(function(r){return r[4]>=4;}).length,rate=n?Math.round(ready*100/n):0;
   var risk=rows.filter(function(r){return r[8]==='red'||r[8]==='orange';}).length;

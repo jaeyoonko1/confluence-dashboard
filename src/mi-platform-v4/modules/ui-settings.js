@@ -29,7 +29,7 @@ function miScreenSettings(app){
  }
  function start(){const id=preview?.start||LS.get('start.'+S.lens,null);if(!id)return null;
   return id==='products'?app.firstProduct():schema(S.lens).menu[id]?.route;}
- function paint(){const color={violet:'purple',amber:'orange',teal:'teal'}[preview?.accent||LS.get('accent','blue')];
+ function paint(){root.toggleAttribute('data-reduce-guidance',pref('reduceGuidance',false));const color={violet:'purple',amber:'orange',teal:'teal'}[preview?.accent||LS.get('accent','blue')];
   for(const suffix of ['','-t'])if(color)root.style.setProperty('--blue'+suffix,'var(--'+color+suffix+')');else root.style.removeProperty('--blue'+suffix);}
  function cancel(){
   clearTimeout(timer);dialog++;
@@ -83,11 +83,13 @@ function miScreenSettings(app){
  async function fillTeam(node){try{await refreshTeam();if(node.isConnected)node.innerHTML=teamMenu();}catch(e){if(node.isConnected)node.textContent='팀 렌즈 읽기 실패 · '+e.message;}}
  function open(){
   cancel();app.closePal();const session=dialog;template=prompts.fallback;proposals=[];editor=false;
-  openModal(app.mh('내 화면 만들기','화면 설정')+'<div class="m-b"><label>원하는 화면<textarea id="ui-request" class="ta" rows="2" autofocus></textarea></label>'+
+  openModal(app.mh('내 화면 만들기','화면 설정')+'<div class="m-b"><label><input type="checkbox" id="ui-guidance"> 안내 줄이기</label><label>원하는 화면<textarea id="ui-request" class="ta" rows="2" autofocus></textarea></label>'+
    '<label>추가 지시 (200자)<input id="ui-note" class="ta" maxlength="200"></label><div class="row-f">'+button('prompt','프롬프트 복사')+'<small id="ui-version">기본 틀</small></div>'+
    '<label>JSON 붙여넣기<textarea id="ui-json" class="ta" rows="4" spellcheck="false"></textarea></label>'+
    '<div id="ui-result" role="status" style="white-space:pre-line"></div>'+button('errors','오류 문구 전체 복사')+'<div id="ui-team"></div></div>'+
    '<div class="m-f">'+(pref('ui.hist',[]).length?button('undo','이전 화면으로'):'')+button('propose','팀 렌즈로 제안')+button('preview','미리 보기')+button('apply','나만 적용',true)+'</div>');
+  q('guidance').checked=pref('reduceGuidance',false);
+  q('guidance').onchange=e=>{LS.set('reduceGuidance',e.target.checked);render(true);};
   q('request').value=requestDraft;q('request').oninput=()=>{requestDraft=q('request').value;};
   q('note').value=pref('ui.note','');q('note').oninput=()=>LS.set('ui.note',q('note').value);
   q('json').oninput=()=>{clearTimeout(timer);for(const b of modal.querySelectorAll('[data-ui="apply"],[data-ui="preview"],[data-ui="propose"]'))b.disabled=true;timer=setTimeout(inspect,300);};

@@ -93,6 +93,7 @@
   if(op==='cancel'){conflict='';draft=null;original=null;await load(c);return;}
   if(draft&&op!=='save'){c.toast('편집 중인 평가를 저장하거나 취소해 주세요');return;}
   if(op==='new'||op==='edit'){
+   if(op==='new')trash=false;
    original=row||null;
    draft=row?{...row}:{id:'E-'+Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),title:'',equipment:'',status:states[0],stage:stages[0],result:results[0],board:'',history:[]};
    for(const k of Object.keys(details))draft[k]=draft[k]||'';
