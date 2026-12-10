@@ -161,6 +161,10 @@ ST.createItem=function(o){
   return attempt();
  });
 };
+ST.itemSave=function(pageId,val){
+ return http('GET','/rest/api/content/'+pageId+'/property/mi.item').then(function(j){
+  return http('PUT','/rest/api/content/'+pageId+'/property/mi.item',{key:'mi.item',value:val,version:{number:j.version.number+1}});});
+};
 ST.listItems=function(label){
  var s=ST.s;
  return http('GET','/rest/api/content/'+s.pid+'/child/page?limit=200&expand=metadata.labels,history').then(function(j){

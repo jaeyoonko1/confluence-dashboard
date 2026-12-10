@@ -23,11 +23,11 @@ for name, text in (("style.css", css), ("data.js", data), ("store.js", store), (
     if "</script" in text.lower():
         sys.exit(f"{name} 에 '</script' 가 있어 인라인으로 넣을 수 없습니다")
 
-NOTE = "<!-- MI 플랫폼 v4 목업 · 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->"
+NOTE = "<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->"
 
 
 def body(host):
-    attr = ' data-host="confluence"' if host == "confluence" else ""
+    attr = ' data-host="confluence" data-plain="1"' if host == "confluence" else ""
     return (f'{NOTE}\n<div id="mi"{attr} aria-label="MI 플랫폼">\n'
             f"<style>\n{css}\n</style>\n<script>\n{data}\n</script>\n<script>\n{store}\n</script>\n<script>\n{imp}\n</script>\n<script>\n{app}\n</script>\n</div>")
 
