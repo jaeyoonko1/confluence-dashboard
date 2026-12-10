@@ -2,7 +2,8 @@
 function miModuleStore(id, app, store){
  'use strict';
  const key='mi.module.'+id, local='mi-module:'+location.pathname+':'+(app.plain?'plain:':'demo:');
- let baseline=null, latest=null, queue=Promise.resolve();
+ const entity=app.hosted&&Object.hasOwn(MI_ENTITY.types,id)?MI_ENTITY.open(id,MI_ENTITY.types[id],store,app.toast):null;
+ let baseline=null, baselineEpoch=null, baselineVersion, revisions=new Map(), latest=null, queue=Promise.resolve();
  function ordered(work){
   const result=queue.then(work).catch(error=>{
    app.toast(id+' 저장소 · '+error.message);
@@ -15,7 +16,7 @@ function miModuleStore(id, app, store){
   if(!app.hosted)return JSON.parse(localStorage.getItem(local+k))||{n:0,v:null};
   await app.connection;
   if(store.s.mode!=='online')throw new Error('페이지 저장소에 연결한 뒤 다시 시도해 주세요');
-  return store.propGet(k);
+  return entity?entity.readProperty(k):store.propGet(k);
  }
  async function write(k,v,n){
   if(app.hosted)return store.propCommit(k,v,n);
@@ -40,8 +41,11 @@ function miModuleStore(id, app, store){
  }
  async function snapshot(){
   for(let attempt=0;attempt<4;attempt++){
-   const {v:head,n}=await read(key);
-   if(!n)return {n,keys:[],items:new Map()};
+   let route=await read(key);
+   if(entity&&(route.v?.entity?.tx||route.v?.entity?.needsReport))route=await entity.settled();
+   const {v:head,n}=route;
+   if(entity&&head?.entity)return {n,epoch:head.entity.epoch,...await entity.snapshot(route)};
+   if(!n||head?.empty)return {n,head,keys:[],items:new Map()};
    if(!head||!Number.isSafeInteger(head.count)||head.count<1||!/^\w+$/.test(head.tag))throw new Error('모듈 색인을 읽을 수 없어요');
    const keys=[],bytes=[];
    for(let i=0;i<head.count;i++){
@@ -56,11 +60,18 @@ function miModuleStore(id, app, store){
    }
    const decoder=new TextDecoder('utf-8',{fatal:true});
    const json=bytes.map(b=>decoder.decode(b,{stream:true})).join('')+decoder.decode();
-   return {n,keys,items:index(JSON.parse(json))};
+   return {n,head,keys,items:index(JSON.parse(json))};
   }
   throw new Error('다른 사용자가 저장 중이에요. 다시 불러와 주세요');
  }
  function values(map){return Array.from(map.values(),v=>JSON.parse(v));}
+ function adopt(result){
+  baseline=latest=result.items;
+  baselineEpoch=result.epoch;
+  revisions=result.versions;
+  if(id!=='history')for(const [before,after] of result.audit)MI_HISTORY.moduleItem(id,before&&JSON.parse(before),after&&JSON.parse(after));
+  return values(baseline);
+ }
  async function save(upserts,removed){
   if(!baseline)throw new Error('편집 전에 데이터를 불러와 주세요');
   const changes=index(upserts);
@@ -68,8 +79,15 @@ function miModuleStore(id, app, store){
    if(typeof id!=='string'||!id||changes.has(id))throw new Error('삭제할 항목 ID를 확인해 주세요');
    changes.set(id,undefined);
   }
+  if(baselineEpoch)return adopt(await entity.save(baselineEpoch,baseline,changes,revisions));
   for(let attempt=0;attempt<4;attempt++){
    const current=await snapshot(),items=current.items;
+   if(entity&&baselineVersion===0&&changes.size&&(!current.n||current.epoch==='1')){
+    if(!current.n)await entity.migrate(current,()=>{});
+    baselineEpoch='1';
+    return adopt(await entity.save(baselineEpoch,baseline,changes,revisions));
+   }
+   if(current.epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
    const audit=[];
    let dirty=false;
    for(const [id,value] of changes){
@@ -102,17 +120,32 @@ function miModuleStore(id, app, store){
    }
    baseline=latest=items;
    for(const [before,after] of audit)MI_HISTORY.moduleItem(id,before&&JSON.parse(before),after&&JSON.parse(after));
-   await discard(current.keys);
+   if(!current.head?.retained)await discard(current.keys);
    return values(items);
   }
  }
  return {
-  load:()=>ordered(async()=>{baseline=latest=(await snapshot()).items;return values(baseline);}),
+  load:()=>ordered(async()=>{
+   const current=await snapshot();
+   baselineEpoch=current.epoch;
+   baselineVersion=current.n;
+   revisions=current.versions||new Map();
+   baseline=latest=current.items;
+   return values(baseline);
+  }),
   // 구조 화면의 읽기 전용 조회는 원본 편집기가 충돌 검사에 쓰는 baseline을 바꾸지 않는다.
   inspect:force=>ordered(async()=>{
    if(force||!latest)latest=(await snapshot()).items;
    return values(latest);
   }),
-  save:(items,removed=[])=>ordered(()=>save(items,removed))
+  save:(items,removed=[])=>ordered(()=>save(items,removed)),
+  ...(entity?{migration:{
+   run:(progress=()=>{})=>ordered(async()=>{
+    const current=await snapshot();
+    return current.epoch?entity.resumeReport():entity.migrate(current,progress);
+   }),
+   rollback:()=>ordered(()=>entity.rollback()),
+   restore:key=>ordered(async()=>adopt(await entity.restore(key)))
+  }}:{})
  };
 }

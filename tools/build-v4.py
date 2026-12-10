@@ -16,7 +16,7 @@ stamp = src / "version.txt"
 version = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else "dev"
 if not re.fullmatch(r"dev|\d{4}-\d\d-\d\d \d\d:\d\d", version):
     sys.exit("version.txt 형식 오류")
-scripts = [src / name for name in ("data.js", "note-rich.js", "notefmt.js", "store.js", "import.js", "module-store.js", "module-api.js")]
+scripts = [src / name for name in ("data.js", "note-rich.js", "notefmt.js", "store.js", "import.js", "entity-store.js", "module-store.js", "module-api.js")]
 scripts.extend(sorted((src / "modules").glob("*.js"), key=lambda path: path.name))
 scripts.append(src / "app.js")
 sources = [(path.relative_to(src), path.read_text(encoding="utf-8")) for path in scripts]

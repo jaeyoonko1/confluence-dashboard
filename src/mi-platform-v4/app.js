@@ -1707,7 +1707,35 @@ function connModal(){
  var m=MI_STORE.s;
  openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(MI_LANDING.status(m,root.dataset.host==='confluence'),m.writeDenied?.prop||m.writeDenied?.page?'c-orange':m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
-  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('entitytools')+'>모듈 저장 전환</button><button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+}
+function entityTools(){
+ openModal(mh('모듈 저장 전환')+'<div class="m-b"><label>유형 <select class="in" data-entity-type>'+
+  Object.entries(MI_ENTITY.types).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
+  '</select></label><p>기존 값을 항목 페이지에 복사하고 검증한 뒤 전환합니다. 중단되면 다시 눌러 이어갈 수 있습니다.</p>'+
+  '<button class="btn pri" data-entity-op="run">전환 · 이어서</button> <button class="btn" data-entity-op="rollback">전환 전 원본 사용</button>'+
+  '<p><label>항목 키 <input class="in" data-entity-key></label> <button class="btn" data-entity-op="restore">항목 직전 값 복원</button></p>'+
+  '<output role="status" aria-live="polite"></output></div>',dialog=>{
+   const select=dialog.querySelector("select"),status=dialog.querySelector("output");
+   dialog.querySelectorAll('[data-entity-op]').forEach(button=>button.onclick=async()=>{
+    const op=button.dataset.entityOp,key=dialog.querySelector('[data-entity-key]').value;
+    if(op==='rollback'&&!confirm('전환 당시의 기존 속성을 다시 사용합니다. 전환 후 변경은 항목 페이지에 보관됩니다. 계속할까요?'))return;
+    if(op==='restore'&&(!key||!confirm('이 항목을 직전 값으로 복원할까요?')))return;
+    const controls=dialog.querySelectorAll('input,select,[data-entity-op]');
+    controls.forEach(el=>el.disabled=true);
+    const storage=miModuleStore(select.value,{hosted:true,toast},MI_STORE);
+    status.textContent='저장소 확인 중…';
+    try{
+     if(op==='run'){
+      const count=await storage.migration.run((done,total)=>{status.textContent='값 검증 '+done+' / '+total;});
+      status.textContent='전환 완료 · '+count+'건';
+     }else if(op==='rollback'){await storage.migration.rollback();status.textContent='기존 속성을 사용합니다.';}
+     else {await storage.migration.restore(key);status.textContent='직전 값을 복원했습니다.';}
+     status.textContent+=' 열려 있는 업무 화면은 새로고침해 주세요.';
+    }catch(e){status.textContent=e.message;}
+    finally{controls.forEach(el=>el.disabled=false);}
+   });
+  });
 }
 function diagRun(step){
  if(!S.dg)S.dg=[];if(step==='basic')S.dg=[];
@@ -1894,6 +1922,7 @@ function act(a,node){
  case 'impgo':impGo();break;
  case 'impclear':impClear();break;
  case 'dg':diagRun(v);break;
+ case 'entitytools':entityTools();break;
  case 'dgcopy':copyText(S.dgText||'');toast('결과를 복사했어요 · 그대로 붙여 넣어 주세요');break;
  case 'askdue':S.askDue=v;askModal(3);break;
  case 'shortcuts':shortcutsModal();break;

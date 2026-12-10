@@ -6,6 +6,7 @@ from xml.etree import ElementTree as ET
 from playwright.sync_api import expect
 
 from check_mod_steppages import CopyPages
+from check_mod_entity import fixture_for
 
 
 def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False,
@@ -21,9 +22,10 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
     url = "https://example.com/pages/101/"
 
     copies = copy_pages or CopyPages()
+    entities = fixture_for(browser, props)
 
     def route(r):
-        if copies.route(r):
+        if entities.route(r) or copies.route(r):
             return
         path = urlsplit(r.request.url).path
         method = r.request.method

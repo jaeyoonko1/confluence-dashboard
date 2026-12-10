@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-10 23:18" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-10 23:26" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -2402,11 +2402,443 @@ return {copySteps:copySteps,routeId:routeId,localEdit:localEdit,recipes:recipes,
 
 </script>
 <script>
+/* Confluence 항목 페이지 저장소 */
+const MI_ENTITY = (() => {
+ 'use strict';
+ const types={issues:'이슈',evals:'평가',cases:'결함 사례',vendor:'설비사',knowledge:'지식',learn:'공부',
+  structure:'구조',trends:'추이',requester:'요청자',drafts:'초안',history:'활동 이력'};
+ const fields={id:'항목 키',title:'제목',t:'제목',name:'이름',kind:'분류',type:'유형',owner:'담당',who:'담당',
+  state:'상태',status:'상태',st:'상태',phase:'조치 단계',stage:'단계',severity:'심각도',product:'제품',p:'제품',step:'스텝',
+  vendor:'설비사',equipment:'설비',due:'기한',date:'날짜',reply:'회신',result:'결과',cause:'원인',fix:'조치',
+  ready:'준비',total:'전체',plan:'계획',actor:'변경자',op:'작업',scope:'대상',item:'대상 키',at:'기록 시각',
+  body:'내용',memo:'메모',note:'메모',part:'파트',symptom:'증상',temp:'임시 조치',prevent:'재발 방지',evidence:'근거',
+  conclusion:'결론',next:'다음 행동',need:'요청 내용',last:'마지막 회신일',follow:'다음 확인일',lot:'Lot',doi:'DOI',
+  desc:'설명',tool:'설비',action:'조치',changes:'변경 내용',history:'이력',images:'이미지',links:'연결',steps:'스텝 목록',
+  created:'등록일',updated:'수정일',account:'계정',board:'진행판',dateType:'날짜 유형'};
+ const api='/rest/api/content', wait=ms=>new Promise(done=>setTimeout(done,ms));
+ const conflict=e=>e.status===400||e.status===409;
+ const random=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');
+ const xml=s=>String(s).replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,'')
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+ const compact=s=>Array.from(String(s).replace(/[\u0000-\u001f\\/:*?"<>|#&+%~{}\[\]^@]/g,' ').trim()).slice(0,70).join('');
+ function checksum(s){
+  let h=2166136261;
+  for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);
+  return (h>>>0).toString(36);
+ }
+ function details(item,deleted){
+  const table=rows=>'<table><tbody>'+rows.join('')+'</tbody></table>';
+  const label=k=>Object.hasOwn(fields,k)?fields[k]:k;
+  function cell(v){
+   if(v===null||v===undefined)return '—';
+   if(typeof v!=='object')return xml(v).replace(/\r?\n/g,'<br/>');
+   if(Array.isArray(v))return v.length?'<ol>'+v.map(x=>'<li>'+cell(x)+'</li>').join('')+'</ol>':'[]';
+   const entries=Object.entries(v);
+   return entries.length?table(entries.map(([k,x])=>row(label(k),x))):'{}';
+  }
+  const row=(k,v)=>'<tr><th>'+xml(k)+'</th><td>'+cell(v)+'</td></tr>';
+  const main=[row('저장 상태',deleted?'삭제됨':'사용 중')],extra=[];
+  for(const [key,v] of Object.entries(item)){
+   if(Object.hasOwn(fields,key)&&typeof v!=='object'&&String(v).length<=200)main.push(row(fields[key],v));
+   else extra.push(row(label(key),v));
+  }
+
+  return '<ac:structured-macro ac:name="details"><ac:rich-text-body>'+table(main)+
+   '</ac:rich-text-body></ac:structured-macro>'+(extra.length?table(extra):'');
+ }
+ const waiting=[];
+ const projections=new Map();
+ function flushViews(){
+  for(const {flush} of projections.values())flush();
+ }
+ if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden')flushViews();
+ });
+ let running=0;
+ async function limited(fn){
+  if(running>=4)await new Promise(done=>waiting.push(done));else running++;
+  try{return await fn();}finally{if(waiting.length)waiting.shift()();else running--;}
+ }
+ async function request(store,method,url,body){
+  for(let i=0;;i++){
+   try{return await limited(()=>store.http(method,url,body));}
+   catch(e){if(e.status!==429||i===4)throw e;await wait(100*2**i);}
+  }
+ }
+ function open(type,label,store,notice=console.warn){
+  if(!/^[a-z][a-z0-9-]*$/.test(type))throw Error('저장 유형 오류');
+  const pid=()=>String(store.s.pid),routeKey='mi.module.'+type,tag='mi-entity-'+type;
+  const indexKey=e=>'mi.entity.index.'+type+'.'+e.epoch,headKey=e=>'mi-entity-'+e.epoch;
+  const call=(m,url,body)=>request(store,m,api+url,body);
+  const cache=new Map();
+  async function get(page,key){
+   try{const p=await call('GET','/'+page+'/property/'+key);return {n:p.version.number,v:p.value};}
+   catch(e){if(e.status===404)return {n:0,v:null};throw e;}
+  }
+  function put(page,key,v,n){
+   const path='/'+page+'/property';
+   return n?call('PUT',path+'/'+key,{key,value:v,version:{number:n+1}}):call('POST',path,{key,value:v});
+  }
+  async function pack(page,raw){
+   const bytes=new TextEncoder().encode(raw),token=random(),count=Math.ceil(bytes.length/24573);
+   let written=0;
+   try{
+    for(;written<count;written++)await put(page,'mi.part.'+token+'.'+written,btoa(String.fromCharCode(...bytes.subarray(written*24573,(written+1)*24573))),0);
+   }catch(err){await release(page,{token,count:written});throw err;}
+   return {token,count};
+  }
+  async function unpack(page,ref){
+   if(typeof ref?.json==='string')return ref.json;
+   if(!ref||!Number.isSafeInteger(ref.count)||ref.count<1||!/^\w+$/.test(ref.token))throw Error('저장 조각 색인 오류');
+   const decoder=new TextDecoder('utf-8',{fatal:true}),pieces=[];
+   for(let i=0;i<ref.count;i++){
+    const {v}=await get(page,'mi.part.'+ref.token+'.'+i);
+    if(typeof v!=='string')throw Error('저장 조각 누락 · '+page+' / '+i);
+    pieces.push(decoder.decode(Uint8Array.from(atob(v),c=>c.charCodeAt(0)),{stream:true}));
+   }
+   return pieces.join('')+decoder.decode();
+  }
+  async function itemValue(page,raw){
+   return new Blob([JSON.stringify(raw)]).size<=4096?{json:raw}:pack(page,raw);
+  }
+  async function release(page,ref){
+   if(!ref?.token)return;
+   for(let i=0;i<ref.count;i++){
+    try{await call('DELETE','/'+page+'/property/mi.part.'+ref.token+'.'+i);}
+    catch(err){if(err.status!==404)notice(label+' 이전 조각 정리 실패 · '+err.message);}
+   }
+  }
+  async function pageFor(title,parent,itemKey,body){
+   const query='?type=page&spaceKey='+encodeURIComponent(store.s.space)+'&title='+encodeURIComponent(title)+'&expand=ancestors,version,body.storage';
+   const owner={dashboard:pid(),type,itemKey};
+   for(let i=0;;i++){
+    try{
+     let page=(await call('GET',query)).results[0];
+     const creating=!page;
+     if(creating)page=await call('POST','',{type:'page',title,space:{key:store.s.space},ancestors:[{id:parent}],body:{storage:{representation:'storage',value:body}}});
+     else if(String(page.ancestors?.at(-1)?.id)!==String(parent))throw Error('같은 제목의 페이지가 다른 위치에 있어요 · '+title);
+     const {v}=await get(page.id,'mi-entity-owner');
+     if(!v&&(creating||page.body?.storage?.value===body))await put(page.id,'mi-entity-owner',owner,0);
+     else if(v?.dashboard!==owner.dashboard||v?.type!==type||v?.itemKey!==itemKey)throw Error('다른 페이지가 이 제목을 사용 중이에요 · '+title);
+     return page;
+    }catch(e){if(!conflict(e)||i===4)throw e;await wait(40*2**i);}
+   }
+  }
+  function updateBody(p,value){
+   return call('PUT','/'+p.id,{type:'page',title:p.title,body:{storage:{representation:'storage',value}},version:{number:p.version.number+1,minorEdit:true}});
+  }
+  async function report(e){
+   const cql='label = "'+tag+'" AND label = "'+tag+'-v'+e.epoch+'" AND ancestor = '+e.list;
+   const body='<ac:structured-macro ac:name="detailssummary"><ac:parameter ac:name="cql">'+xml(cql)+'</ac:parameter></ac:structured-macro>';
+   for(let i=0;;i++){
+    const page=await call('GET','/'+e.list+'?expand=version,body.storage');
+    if(page.body.storage.value===body)return;
+    if((await get(pid(),routeKey)).v?.entity?.epoch!==e.epoch)return;
+    try{await updateBody(page,body);return;}
+    catch(err){if(!conflict(err)||i===4)throw err;}
+   }
+  }
+  function itemPage(e,id){
+   return pageFor('MI '+label+' · '+(compact(id)||'항목')+' · '+checksum(id)+' · '+pid(),e.list,id,'<p>항목 저장 중</p>');
+  }
+  // [항목 키, 페이지 ID, 개정 키, 한 줄 제목, 생성 순번, 일괄 저장 안의 순서, 삭제 여부]
+  function entry(page,h){return [h.id,String(page),h.rev,h.title,h.order,h.pos,h.deleted];}
+  async function children(e,heads=new Map()){
+   const rows=[],key=headKey(e);
+   for(let start=0;;){
+    const result=await call('GET','/'+e.list+'/child/page?expand=metadata.properties.'+key+'&limit=100&start='+start);
+    for(const page of result.results){
+     const h=page.metadata?.properties?.[key]?.value||(await get(page.id,key)).v;
+     if(h){rows.push(entry(page.id,h));heads.set(String(page.id),h);}
+    }
+    start+=result.results.length;
+    if(!result.results.length||!result._links?.next)break;
+   }
+   return rows.sort((a,b)=>a[4]-b[4]||a[5]-b[5]);
+  }
+  const signature=rows=>checksum(JSON.stringify(rows));
+  async function writeIndex(e,rows,seq){
+   const key=indexKey(e),raw=JSON.stringify(rows);
+   const data=new Blob([raw]).size<30000?{rows}:{parts:await pack(pid(),raw)};
+   for(let i=0;;i++){
+    const old=await get(pid(),key);
+    if(old.v?.seq>seq){
+     const active=(await get(pid(),routeKey)).v?.entity;
+     if(active?.epoch!==e.epoch||active.seq>seq)return;
+    }
+    try{await put(pid(),key,{seq,...data},old.n);await release(pid(),old.v?.parts);return;}
+    catch(err){if(!conflict(err)||i===5)throw err;}
+   }
+  }
+  async function index(e){
+   const {v}=await get(pid(),indexKey(e));
+   if(v?.seq===e.seq){
+    let rows=v.rows;
+    if(!rows&&v.parts){
+     try{rows=JSON.parse(await unpack(pid(),v.parts));}
+     catch(err){if(err.status)throw err;}
+    }
+    if(Array.isArray(rows)&&signature(rows)===e.sum)return rows;
+   }
+   const rows=await children(e);
+   if(signature(rows)!==e.sum)throw Error('항목 목록과 저장 버전이 달라요. 다시 불러와 주세요');
+   try{await writeIndex(e,rows,e.seq);}
+   catch(err){
+    if(err.status!==403)throw err;
+    notice(label+' 목록을 복구해 표시했습니다. 색인 저장에는 페이지 편집 권한이 필요합니다.');
+   }
+   return rows;
+  }
+  async function project(e,page){
+   for(let i=0;;i++){
+    const p=await call('GET','/'+page+'?expand=version,body.storage,metadata.labels');
+    const head=await get(page,headKey(e)),h=head.v;
+    if(!h||(!i&&h.drawn===h.rev))return;
+    const route=await get(pid(),routeKey);
+    if(route.v?.entity?.epoch!==e.epoch)return;
+    const item=JSON.parse(await unpack(page,h.current||h.previous));
+    const body=details(item,h.deleted),wanted=h.deleted?tag+'-deleted':tag,other=h.deleted?tag:tag+'-deleted';
+    try{
+     if(p.body.storage.value!==body)await updateBody(p,body);
+     const names=p.metadata?.labels?.results?.map(l=>l.name)||[];
+     const add=[wanted,tag+'-v'+e.epoch].filter(name=>!names.includes(name));
+     if(add.length)await call('POST','/'+page+'/label',add.map(name=>({prefix:'global',name})));
+     if(names.includes(other))await call('DELETE','/'+page+'/label?name='+encodeURIComponent(other));
+     await put(page,headKey(e),{...h,drawn:h.rev},head.n);
+     return;
+    }catch(err){if(!conflict(err)||i===4)throw err;}
+   }
+  }
+  function schedule(e,page){
+   const key=pid()+'/'+type+'/'+page;
+   clearTimeout(projections.get(key)?.timer);
+   const flush=()=>{
+    clearTimeout(projections.get(key)?.timer);
+    projections.delete(key);
+    project(e,page).catch(err=>{cache.delete(page);notice(label+' 본문 반영 대기 · '+err.message);});
+   };
+   projections.set(key,{timer:setTimeout(flush,350),flush});
+  }
+  async function readItems(e,rows){
+   const heads=new Map();
+   if(rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
+   const pairs=await Promise.all(rows.map(async row=>{
+    const [id,page,rev]=row,saved=cache.get(page);
+    if(saved?.rev===rev)return [id,saved.value];
+    const h=heads.get(page)||(await get(page,headKey(e))).v;
+    if(!h||h.rev!==rev||h.id!==id||h.deleted!==row[6])throw Error('항목 버전이 달라요 · '+id);
+    const value=h.deleted?undefined:await unpack(page,h.current);
+    if(value!==undefined&&JSON.parse(value).id!==id)throw Error('항목 키 오류 · '+id);
+    cache.set(page,{rev,value});
+    if(h.drawn!==rev)schedule(e,page);
+    return [id,value];
+   }));
+   return new Map(pairs.filter(pair=>pair[1]!==undefined));
+  }
+  // CAS로 선점한 일괄 변경만 공개한다. 작성 탭이 닫히면 다음 독자가 같은 작업을 마친다.
+  async function finish(route){
+   const e=route.v.entity,tx=JSON.parse(await unpack(e.list,e.tx));
+   for(const [page,h,base] of tx.changes){
+    for(let i=0;;i++){
+     const old=await get(page,headKey(e));
+     if(old.v?.rev===h.rev)break;
+     if((old.v?.rev||null)!==base){
+      if((await get(pid(),routeKey)).n!==route.n)return;
+      throw Error('항목 개정 충돌 · '+h.id);
+     }
+     try{await put(page,headKey(e),h,old.n);break;}
+     catch(err){if(!conflict(err)||i===5)throw err;}
+    }
+    schedule(e,page);
+   }
+   await writeIndex(e,tx.rows,e.seq);
+   const settledEntity={...e,sum:signature(tx.rows)};
+   delete settledEntity.tx;
+   try{
+    await put(pid(),routeKey,{...route.v,entity:settledEntity},route.n);
+    await release(e.list,e.tx);
+    for(const [page,,,obsolete] of tx.changes)await release(page,obsolete);
+   }
+   catch(err){if(!conflict(err))throw err;}
+  }
+  async function settled(){
+   for(let i=0;i<16;i++){
+    const route=await get(pid(),routeKey);
+    const e=route.v?.entity;
+    if(!e?.tx&&!e?.needsReport)return route;
+    try{
+     if(e.tx)await finish(route);
+     else {
+      await report(e);
+      const ready={...e};delete ready.needsReport;
+      await put(pid(),routeKey,{...route.v,entity:ready},route.n);
+     }
+    }catch(err){if((await get(pid(),routeKey)).n===route.n&&!conflict(err))throw err;}
+   }
+   throw Error('다른 사용자가 저장 중이에요. 다시 시도해 주세요');
+  }
+  async function snapshot(route){
+   for(let i=0;;i++){
+    const e=route.v.entity;
+    try{
+     const rows=await index(e);
+     return {epoch:e.epoch,items:await readItems(e,rows),versions:new Map(rows.map(r=>[r[0],r[2]]))};
+    }
+    catch(err){
+     const now=await settled();
+     if(i===4||route.n===now.n||now.v?.entity?.epoch!==e.epoch)throw err;
+     route=now;
+    }
+   }
+  }
+  async function prepare(e,row,id,raw,seq,pos){
+   const page=row?row[1]:String((await itemPage(e,id)).id);
+   const old=(await get(page,headKey(e))).v;
+   if(old&&old.id!==id)throw Error('항목 제목 충돌 · '+id);
+   if((old?.rev||null)!==(row?.[2]||null))throw Object.assign(Error('항목 개정이 변경됐어요'),{status:409});
+   const current=raw===undefined?null:await itemValue(page,raw);
+   const item=current?JSON.parse(raw):{};
+   const h={id,rev:random(),current,previous:old?.current||null,canRestore:true,deleted:!current,
+    title:compact(item.title||item.t||item.name||old?.title||id),order:old?.order??seq,pos:old?.pos??pos};
+   return [page,h,old?.rev||null,old?.previous||null];
+  }
+  async function save(epoch,baseline,edits,versions){
+   for(const [id,raw] of edits){
+    if(typeof id!=='string'||!id||(raw!==undefined&&JSON.parse(raw)?.id!==id))throw Error('저장할 항목 키를 확인해 주세요');
+   }
+   for(let attempt=0;attempt<10;attempt++){
+    const route=await settled(),e=route.v?.entity;
+    if(e?.epoch!==epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
+    try{
+     const rows=await index(e),items=await readItems(e,rows),changes=new Map(edits),audit=[];
+     if(type==='history'){
+      const kept=new Map(items);
+      for(const [id,raw] of changes){if(raw===undefined)kept.delete(id);else kept.set(id,raw);}
+      MI_HISTORY.prune(kept);
+      for(const id of [...items.keys(),...changes.keys()])if(!kept.has(id))changes.set(id,undefined);
+     }
+     const byId=new Map(rows.map(r=>[r[0],r])),pending=[];
+     for(const [id,raw] of changes){
+      if(items.get(id)===raw)continue;
+      if(edits.has(id)&&(items.get(id)!==baseline.get(id)||byId.get(id)?.[2]!==versions.get(id)))throw Error(id+' 항목이 변경됐어요. 다시 불러와 주세요');
+      audit.push([items.get(id),raw]);
+      pending.push([id,raw]);
+     }
+     if(!pending.length)return {epoch,items,versions:new Map(rows.map(r=>[r[0],r[2]])),audit};
+     const results=await Promise.allSettled(pending.map(([id,raw],i)=>prepare(e,byId.get(id),id,raw,e.seq+1,i)));
+     const staged=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+     const discard=()=>Promise.all(staged.map(([page,h])=>release(page,h.current)));
+     const failed=results.find(r=>r.status==='rejected');
+     if(failed){await discard();throw failed.reason;}
+     for(const [page,h] of staged)byId.set(h.id,entry(page,h));
+     let tx;
+     try{
+      tx=await pack(e.list,JSON.stringify({rows:[...byId.values()],changes:staged}));
+      await put(pid(),routeKey,{...route.v,entity:{...e,seq:e.seq+1,tx}},route.n);
+     }catch(err){
+      // 응답만 유실된 경우에는 다른 탭이 이 조각으로 확정 작업을 이어갈 수 있다.
+      if(!tx||conflict(err)){await discard();await release(e.list,tx);}
+      throw err;
+     }
+     const done=await settled();
+     if(done.v?.entity?.epoch!==epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
+     return {...await snapshot(done),audit};
+    }catch(err){
+     if(attempt===9||(!conflict(err)&&(await get(pid(),routeKey)).n===route.n))throw err;
+    }
+   }
+  }
+  async function copyLegacy(source,progress){
+   const {n,head,items}=source,epoch=String(n+1);
+   const list=String((await pageFor('MI '+label+' 목록 · '+pid(),pid(),null,'<p>목록 준비 중</p>')).id);
+   const e={epoch,list,seq:0,needsReport:true},rows=[];
+   progress(0,items.size);
+   for(const [id,raw] of items){
+    const item=JSON.parse(raw);
+    if(typeof id!=='string'||!id||item?.id!==id)throw Error('이전할 항목 키를 확인해 주세요');
+    const page=String((await itemPage(e,id)).id),key=headKey(e);
+    let saved=await get(page,key);
+    if(!saved.n){
+     const h={id,rev:random(),current:await itemValue(page,raw),previous:null,canRestore:false,deleted:false,
+      title:compact(item.title||item.t||item.name||id),order:0,pos:rows.length};
+     try{await put(page,key,h,0);}
+     catch(err){if(!conflict(err))throw err;await release(page,h.current);}
+     saved=await get(page,key);
+    }
+    if(saved.v.id!==id||await unpack(page,saved.v.current)!==raw)throw Error('이전 값 검증 실패 · '+id);
+    rows.push(entry(page,saved.v));
+    progress(rows.length,items.size);
+   }
+   if(JSON.stringify(await children(e))!==JSON.stringify(rows))throw Error('이전 목록 검증 실패');
+   e.sum=signature(rows);
+   await writeIndex(e,rows,0);
+   if(head){
+    const archive='mi.entity.legacy.'+type+'.'+epoch;
+    try{await put(pid(),archive,head,0);}
+    catch(err){
+     if(!conflict(err)||JSON.stringify((await get(pid(),archive)).v)!==JSON.stringify(head))throw err;
+    }
+   }
+   // 구버전 탭도 전환 후에는 이 값을 레거시 색인으로 읽거나 조각을 지울 수 없다.
+   try{await put(pid(),routeKey,{legacy:head||null,entity:e},n);}
+   catch(err){
+    const current=await settled();
+    if(current.v?.entity?.epoch!==epoch)throw err;
+   }
+   await settled();
+   await Promise.all(rows.map(row=>project(e,row[1])));
+   return rows.length;
+  }
+  async function migrate(source,progress=()=>{}){
+   try{return await copyLegacy(source,progress);}
+   catch(err){
+    const current=await settled();
+    if(current.v?.entity?.epoch===String(source.n+1))return resumeReport();
+    if(current.n!==source.n)throw Error('이전 중 기존 원본이 변경됐어요. 이어서를 다시 눌러 주세요');
+    throw err;
+   }
+  }
+  async function resumeReport(){
+   const route=await settled(),e=route.v.entity,rows=await index(e);
+   await Promise.all(rows.map(row=>project(e,row[1])));
+   return rows.filter(row=>!row[6]).length;
+  }
+  async function rollback(){
+   const route=await settled();
+   if(!route.v?.entity)return;
+   const head=route.v.legacy;
+   await put(pid(),routeKey,{...(head?.count?head:{empty:true}),retained:true},route.n);
+  }
+  async function restore(id){
+   const route=await settled(),e=route.v?.entity;
+   if(!e)throw Error('항목 페이지 전환 후 사용할 수 있어요');
+   const rows=await index(e),row=rows.find(r=>r[0]===id);
+   if(!row)throw Error('항목 키를 찾지 못했어요');
+   const h=(await get(row[1],headKey(e))).v;
+   if(h.rev!==row[2])throw Error('항목이 변경됐어요. 다시 불러와 주세요');
+   if(!h.canRestore)throw Error('전환 후 변경이 없어 복원할 직전 값이 없습니다.');
+   const raw=h.previous?await unpack(row[1],h.previous):undefined;
+   const baseline=new Map([[id,h.current?await unpack(row[1],h.current):undefined]]);
+   return save(e.epoch,baseline,new Map([[id,raw]]),new Map([[id,h.rev]]));
+  }
+  async function summary(){
+   const e=(await settled()).v?.entity;
+   if(!e)return [];
+   return (await index(e)).filter(row=>!row[6]).map(([id,page,revision,title])=>({id,page,revision,title}));
+  }
+  return {settled,snapshot,save,migrate,resumeReport,rollback,restore,summary,readProperty:key=>get(pid(),key)};
+ }
+ return {open,types};
+})();
+
+</script>
+<script>
 ﻿/* 모듈 하나의 항목 목록. 조각을 먼저 쓰고 버전이 일치하는 색인만 공개한다. */
 function miModuleStore(id, app, store){
  'use strict';
  const key='mi.module.'+id, local='mi-module:'+location.pathname+':'+(app.plain?'plain:':'demo:');
- let baseline=null, latest=null, queue=Promise.resolve();
+ const entity=app.hosted&&Object.hasOwn(MI_ENTITY.types,id)?MI_ENTITY.open(id,MI_ENTITY.types[id],store,app.toast):null;
+ let baseline=null, baselineEpoch=null, baselineVersion, revisions=new Map(), latest=null, queue=Promise.resolve();
  function ordered(work){
   const result=queue.then(work).catch(error=>{
    app.toast(id+' 저장소 · '+error.message);
@@ -2419,7 +2851,7 @@ function miModuleStore(id, app, store){
   if(!app.hosted)return JSON.parse(localStorage.getItem(local+k))||{n:0,v:null};
   await app.connection;
   if(store.s.mode!=='online')throw new Error('페이지 저장소에 연결한 뒤 다시 시도해 주세요');
-  return store.propGet(k);
+  return entity?entity.readProperty(k):store.propGet(k);
  }
  async function write(k,v,n){
   if(app.hosted)return store.propCommit(k,v,n);
@@ -2444,8 +2876,11 @@ function miModuleStore(id, app, store){
  }
  async function snapshot(){
   for(let attempt=0;attempt<4;attempt++){
-   const {v:head,n}=await read(key);
-   if(!n)return {n,keys:[],items:new Map()};
+   let route=await read(key);
+   if(entity&&(route.v?.entity?.tx||route.v?.entity?.needsReport))route=await entity.settled();
+   const {v:head,n}=route;
+   if(entity&&head?.entity)return {n,epoch:head.entity.epoch,...await entity.snapshot(route)};
+   if(!n||head?.empty)return {n,head,keys:[],items:new Map()};
    if(!head||!Number.isSafeInteger(head.count)||head.count<1||!/^\w+$/.test(head.tag))throw new Error('모듈 색인을 읽을 수 없어요');
    const keys=[],bytes=[];
    for(let i=0;i<head.count;i++){
@@ -2460,11 +2895,18 @@ function miModuleStore(id, app, store){
    }
    const decoder=new TextDecoder('utf-8',{fatal:true});
    const json=bytes.map(b=>decoder.decode(b,{stream:true})).join('')+decoder.decode();
-   return {n,keys,items:index(JSON.parse(json))};
+   return {n,head,keys,items:index(JSON.parse(json))};
   }
   throw new Error('다른 사용자가 저장 중이에요. 다시 불러와 주세요');
  }
  function values(map){return Array.from(map.values(),v=>JSON.parse(v));}
+ function adopt(result){
+  baseline=latest=result.items;
+  baselineEpoch=result.epoch;
+  revisions=result.versions;
+  if(id!=='history')for(const [before,after] of result.audit)MI_HISTORY.moduleItem(id,before&&JSON.parse(before),after&&JSON.parse(after));
+  return values(baseline);
+ }
  async function save(upserts,removed){
   if(!baseline)throw new Error('편집 전에 데이터를 불러와 주세요');
   const changes=index(upserts);
@@ -2472,8 +2914,15 @@ function miModuleStore(id, app, store){
    if(typeof id!=='string'||!id||changes.has(id))throw new Error('삭제할 항목 ID를 확인해 주세요');
    changes.set(id,undefined);
   }
+  if(baselineEpoch)return adopt(await entity.save(baselineEpoch,baseline,changes,revisions));
   for(let attempt=0;attempt<4;attempt++){
    const current=await snapshot(),items=current.items;
+   if(entity&&baselineVersion===0&&changes.size&&(!current.n||current.epoch==='1')){
+    if(!current.n)await entity.migrate(current,()=>{});
+    baselineEpoch='1';
+    return adopt(await entity.save(baselineEpoch,baseline,changes,revisions));
+   }
+   if(current.epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
    const audit=[];
    let dirty=false;
    for(const [id,value] of changes){
@@ -2506,18 +2955,33 @@ function miModuleStore(id, app, store){
    }
    baseline=latest=items;
    for(const [before,after] of audit)MI_HISTORY.moduleItem(id,before&&JSON.parse(before),after&&JSON.parse(after));
-   await discard(current.keys);
+   if(!current.head?.retained)await discard(current.keys);
    return values(items);
   }
  }
  return {
-  load:()=>ordered(async()=>{baseline=latest=(await snapshot()).items;return values(baseline);}),
+  load:()=>ordered(async()=>{
+   const current=await snapshot();
+   baselineEpoch=current.epoch;
+   baselineVersion=current.n;
+   revisions=current.versions||new Map();
+   baseline=latest=current.items;
+   return values(baseline);
+  }),
   // 구조 화면의 읽기 전용 조회는 원본 편집기가 충돌 검사에 쓰는 baseline을 바꾸지 않는다.
   inspect:force=>ordered(async()=>{
    if(force||!latest)latest=(await snapshot()).items;
    return values(latest);
   }),
-  save:(items,removed=[])=>ordered(()=>save(items,removed))
+  save:(items,removed=[])=>ordered(()=>save(items,removed)),
+  ...(entity?{migration:{
+   run:(progress=()=>{})=>ordered(async()=>{
+    const current=await snapshot();
+    return current.epoch?entity.resumeReport():entity.migrate(current,progress);
+   }),
+   rollback:()=>ordered(()=>entity.rollback()),
+   restore:key=>ordered(async()=>adopt(await entity.restore(key)))
+  }}:{})
  };
 }
 
@@ -5849,7 +6313,7 @@ return {enqueue,resume,merge,fillMissing};
   if(!foldTouched)collapse=all.length>1000;
   paths=[];
   const ready=phase==='ready'&&!busy;
-  const choose=(arr,i)=>btn(title(arr),'preset:'+i,'aria-pressed="'+(key(fields)===key(arr))+'"');
+  const choose=(arr,i)=>btn(title(arr),'preset:'+i,'aria-pressed="'+(key(fields)===key(arr))+'"'+(draft||busy?' disabled':''));
   const form=draft?'<div class="sbar">'+(draft.new?'<label>일 이름 <input class="in" data-editor aria-label="새 일 이름" value="'+esc(draft.value)+'"></label>':'<span>'+names[draft.f]+' 편집</span>')+btn('저장','commit')+btn('취소','cancel')+'</div>':'';
   const bar=fields.map((f,i)=>btn(names[f],'chip:'+f,'draggable="true" data-chip="'+f+'" title="끌어서 순서 바꾸기"')).join(' › ');
   const message=phase==='loading'?'업무 불러오는 중…':trouble;
@@ -8363,7 +8827,35 @@ function connModal(){
  var m=MI_STORE.s;
  openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(MI_LANDING.status(m,root.dataset.host==='confluence'),m.writeDenied?.prop||m.writeDenied?.page?'c-orange':m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
-  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('entitytools')+'>모듈 저장 전환</button><button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+}
+function entityTools(){
+ openModal(mh('모듈 저장 전환')+'<div class="m-b"><label>유형 <select class="in" data-entity-type>'+
+  Object.entries(MI_ENTITY.types).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
+  '</select></label><p>기존 값을 항목 페이지에 복사하고 검증한 뒤 전환합니다. 중단되면 다시 눌러 이어갈 수 있습니다.</p>'+
+  '<button class="btn pri" data-entity-op="run">전환 · 이어서</button> <button class="btn" data-entity-op="rollback">전환 전 원본 사용</button>'+
+  '<p><label>항목 키 <input class="in" data-entity-key></label> <button class="btn" data-entity-op="restore">항목 직전 값 복원</button></p>'+
+  '<output role="status" aria-live="polite"></output></div>',dialog=>{
+   const select=dialog.querySelector("select"),status=dialog.querySelector("output");
+   dialog.querySelectorAll('[data-entity-op]').forEach(button=>button.onclick=async()=>{
+    const op=button.dataset.entityOp,key=dialog.querySelector('[data-entity-key]').value;
+    if(op==='rollback'&&!confirm('전환 당시의 기존 속성을 다시 사용합니다. 전환 후 변경은 항목 페이지에 보관됩니다. 계속할까요?'))return;
+    if(op==='restore'&&(!key||!confirm('이 항목을 직전 값으로 복원할까요?')))return;
+    const controls=dialog.querySelectorAll('input,select,[data-entity-op]');
+    controls.forEach(el=>el.disabled=true);
+    const storage=miModuleStore(select.value,{hosted:true,toast},MI_STORE);
+    status.textContent='저장소 확인 중…';
+    try{
+     if(op==='run'){
+      const count=await storage.migration.run((done,total)=>{status.textContent='값 검증 '+done+' / '+total;});
+      status.textContent='전환 완료 · '+count+'건';
+     }else if(op==='rollback'){await storage.migration.rollback();status.textContent='기존 속성을 사용합니다.';}
+     else {await storage.migration.restore(key);status.textContent='직전 값을 복원했습니다.';}
+     status.textContent+=' 열려 있는 업무 화면은 새로고침해 주세요.';
+    }catch(e){status.textContent=e.message;}
+    finally{controls.forEach(el=>el.disabled=false);}
+   });
+  });
 }
 function diagRun(step){
  if(!S.dg)S.dg=[];if(step==='basic')S.dg=[];
@@ -8550,6 +9042,7 @@ function act(a,node){
  case 'impgo':impGo();break;
  case 'impclear':impClear();break;
  case 'dg':diagRun(v);break;
+ case 'entitytools':entityTools();break;
  case 'dgcopy':copyText(S.dgText||'');toast('결과를 복사했어요 · 그대로 붙여 넣어 주세요');break;
  case 'askdue':S.askDue=v;askModal(3);break;
  case 'shortcuts':shortcutsModal();break;

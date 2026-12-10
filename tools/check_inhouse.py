@@ -32,6 +32,7 @@ def import_samples(page):
         for index, field in enumerate(("prod", "detail", "code", "name", "eqp", "ppid")):
             expect(page.locator(f'select[data-col="{index}"]')).to_have_value(field)
         with page.expect_response(lambda r: r.request.method in ("POST", "PUT")
+                                  and r.url.endswith(("/101/property", "/101/property/mi.data.idx"))
                                   and (r.request.post_data_json or {}).get("key") == "mi.data.idx"):
             page.locator("#mi-imp-go").click()
     expect(page.locator('.nav [data-a^="go:product/"]')).to_have_count(3)

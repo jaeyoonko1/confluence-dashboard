@@ -103,7 +103,7 @@
   if(!foldTouched)collapse=all.length>1000;
   paths=[];
   const ready=phase==='ready'&&!busy;
-  const choose=(arr,i)=>btn(title(arr),'preset:'+i,'aria-pressed="'+(key(fields)===key(arr))+'"');
+  const choose=(arr,i)=>btn(title(arr),'preset:'+i,'aria-pressed="'+(key(fields)===key(arr))+'"'+(draft||busy?' disabled':''));
   const form=draft?'<div class="sbar">'+(draft.new?'<label>일 이름 <input class="in" data-editor aria-label="새 일 이름" value="'+esc(draft.value)+'"></label>':'<span>'+names[draft.f]+' 편집</span>')+btn('저장','commit')+btn('취소','cancel')+'</div>':'';
   const bar=fields.map((f,i)=>btn(names[f],'chip:'+f,'draggable="true" data-chip="'+f+'" title="끌어서 순서 바꾸기"')).join(' › ');
   const message=phase==='loading'?'업무 불러오는 중…':trouble;
