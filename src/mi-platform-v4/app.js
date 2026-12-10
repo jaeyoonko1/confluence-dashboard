@@ -126,7 +126,7 @@ function stg(n,cls){var h='<span class="stg '+(cls||'')+'">';for(var i=0;i<6;i++
 
 /* ── 지도 계산 ── */
 function ptObj(pid,r){var key=pid+'/'+r[0];var stage=Math.min(5,r[4]+(S.stageAdj[key]||0));var st=r[8]||'';if(key==='HBM4-A/2160'&&S.resolved['C-0057'])st='';
-  if(st==='orange'&&key==='HBM4-A/3150'&&stage>=4)st='';return {pid:pid,uid:r.uid,code:r[0],name:r[1],m:r[2],mod:r[3],stage:stage,who:r[5],dd:r[6],ver:r[7],st:st,note:r[9]||'',key:key};}
+  if(st==='orange'&&key==='HBM4-A/3150'&&stage>=4)st='';return {pid:pid,uid:r.uid,lot:r.lot,code:r[0],name:r[1],m:r[2],mod:r[3],stage:stage,who:r[5],dd:r[6],ver:r[7],st:st,note:r[9]||'',key:key};}
 /* 한 일이 여러 스텝에 걸칠 수 있다(also): 각 스텝에서 같은 일이 보인다 (복제 없이) */
 function issSteps(i){return [[i.p,i.s]].concat(i.also||[]);}
 function issAt(pid,code){return D.issues.filter(function(i){return issSteps(i).some(function(x){return x[0]===pid&&x[1]===code;});});}
@@ -294,6 +294,7 @@ el.content.addEventListener('scroll',function(){el.tb.classList.toggle('scrolled
 function go(path){var h='#/'+path;if(location.hash===new URL(h,location.href).hash)route();else location.hash=h;}
 function route(){
  var h=decodeURIComponent((location.hash||'').replace(/^#\/?/,'')).split('/');var v=h[0];
+ if(PLAIN&&v==='issues')v='mod-issues';
  if(modules.has(v)){S.view=v;S.arg=h.slice(1).join('/')||null;}
  else if(PLAIN&&(v==='case'||((v==='k'||v==='item')&&!/^R-/.test(h[1])))){S.view='today';S.arg=null;}
  else if(v==='product'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];}
@@ -343,10 +344,10 @@ function wDigest(){var dg=[['msg','HBM4-A 공정방','정공정: 12/12 LOT-T018�
  return '<div class="aib"><div class="ai-t">'+I('spark')+'소식 요약<span class="sp"></span><span class="t3" style="font-weight:500">단톡방 4 · 메일 12</span></div><p style="font-size:12.5px;margin:4px 0 6px;color:var(--text-2)">57건을 일 1 · 공정 변경 1 · 지식 1로 정리했어요. 나머지 54건은 공유·인사라 뺐어요.</p>'+
   dg.map(function(d){var done=S.digest[d[4]];return '<div class="row-f" style="padding:5px 0;border-top:1px solid var(--sep)"><span class="t3">'+I(d[0]).replace('<svg','<svg style="width:14px;height:14px"')+'</span><div style="flex:1;min-width:0"><div class="t3" style="font-size:11px">'+esc(d[1])+'</div><div class="ell" style="font-size:12.5px">'+esc(done&&d[5]?d[5]:d[2])+'</div></div>'+(done&&d[5]?'':'<button class="btn sm"'+A('digest:'+d[4])+'>'+esc(d[3])+'</button>')+'</div>';}).join('')+'</div>';}
 function wDaily(){return '<div class="card"><div class="h2" style="padding-bottom:6px">오늘의 한 장<span class="sp"></span>'+chip('3분','c-green')+'</div>'+dfArt(110)+'<div style="font-size:13px;font-weight:650;margin:8px 0 3px">'+term('DF','암시야(DF)')+'는 왜 작은 돌기에 강할까?</div><p class="t2" style="font-size:12.5px">빛을 비스듬히 비추면 평평한 면에서 반사된 빛은 렌즈를 비켜 가고, 튀어나온 곳에서 흩어진 빛만 렌즈로 들어온다. 그래서 배경은 어둡고 작은 돌기는 별처럼 빛난다.</p><div class="row-f" style="margin-top:8px"><button class="btn sm"'+A('go:learn')+'>광학 첫걸음 4단원 이어서</button><button class="btn ghost sm"'+A('step:HBM4-A/3150/his')+'>우리 스텝에서 보기</button></div></div>';}
-function wLots(){var L=[];D.products.map(function(pp){return pp.id;}).forEach(function(pid){pts(pid).forEach(function(x){if(x.dd!=null&&x.stage<4)L.push(x);});});
- L.sort(function(a,b){return a.dd-b.dd;});
+function wLots(){var L=[];D.products.map(function(pp){return pp.id;}).forEach(function(pid){pts(pid).forEach(function(x){if((x.dd!=null||x.lot)&&x.stage<4)L.push(x);});});
+ L.sort(function(a,b){return a.lot&&b.lot?a.lot.localeCompare(b.lot):a.dd-b.dd;});
  return '<div class="card flush"><div class="h2 fh">Lot 도착 예정<span class="t3">· 준비 기한 = 첫 Lot 도착 − 2영업일</span></div>'+(L.length?'':'<div class="t3" style="padding:16px;text-align:center;font-size:12.5px">'+(D.products.length?'Lot 날짜가 있는 미완료 스텝이 없어요 · 스텝에 Lot 도착일을 넣으면 여기에 보여요':'제품을 가져오면 Lot 도착 예정이 여기에 보여요')+'</div>')+L.slice(0,6).map(function(x){var c=x.dd<=2?'c-red':x.dd<=5?'c-orange':'c-gray';
-  return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'')+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
+  return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'')+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(x.lot?'준비 '+MI_ISSUES.due(x.lot)+' · Lot '+x.lot:ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
 function wCases(){var L=D.cases.slice().sort(function(a,b){return mdv(b.date)-mdv(a.date);}).slice(0,3);
  return '<div class="card"><div class="h2">최근 결함 사례<span class="t3">· 이미지·원인</span><div class="acts"><button class="btn ghost sm"'+A('go:cases')+'>모두</button></div></div><div class="wcs">'+L.map(function(c){return '<button class="wci"'+A('case:'+c.id)+' title="'+esc(c.t)+'"><span class="thm">'+micro(c.img[0][0],c.img[0][2],0,c.doi)+'</span><b class="ell">'+esc(c.doi+' '+doiN(c.doi))+'</b><span class="t3 ell">'+esc(c.p+' '+c.s)+'</span></button>';}).join('')+'</div></div>';}
 function wMyprod(){return '<div class="card"><div class="h2">제품 준비율<span class="t3">· 셋업률 대 계획(세로선)</span></div>'+(D.products.length?'':'<div class="t3" style="padding:12px 0;font-size:12.5px">제품을 가져오면 여기에 보여요</div>')+D.products.map(function(p){var r=rate(p.id),st=pstat(p.id);return '<button class="wpr"'+A('go:product/'+p.id)+'><span class="dot d-'+st+'"></span><b class="ell">'+esc(productLabel(p.id))+'</b>'+bar(r.pct,st,p.plan)+'<span class="num">'+r.pct+'%</span></button>';}).join('')+'</div>';}
@@ -968,6 +969,7 @@ function openStep(pid,code,tab){
  var h='<div class="sh-h">'+shTop(esc(pid)+' › '+esc(x.mod)+' › '+esc(code),'step/'+pid+'/'+code,'step/'+pid+'/'+code+'/'+S.stepTab);
  h+='<div class="sh-t">'+esc(x.name)+' · '+esc(x.m)+'</div><div class="sh-m">'+av(x.who)+' '+esc(x.who)+'(정)'+(rich?' · '+av('정광학')+' 정광학(부) · 공정 정공정 · 설비 DF-03':' · 설비 그룹 '+esc(x.m))+'</div>';
  h+='<div class="steps">'+D.STAGES.map(function(s,i){return (i?'<span class="ln'+(i<=x.stage?' done':'')+'"></span>':'')+'<div class="s'+(i<x.stage?' done':i===x.stage?' cur':'')+'"><i>'+(i<x.stage?I('check').replace('<svg','<svg style="width:12px;height:12px;stroke-width:2.6"'):i)+'</i>'+s+'</div>';}).join('')+'</div>';
+ h+='<button class="btn sm"'+A('go:mod-issues/'+MI_ISSUES.stepKey(x))+'>스텝 이슈 보기</button>';
  var openIss=issAt(pid,code).filter(function(i){return (S.issSt[i.id]||i.st)!=='종결';});
  h+='<div class="row-f" style="flex-wrap:wrap;gap:6px;margin:12px 0 4px">'+chip('Lot '+ddTxt(x.dd)+(rich?' · 12/13':''),x.st?(x.st==='red'?'c-red':'c-orange'):'c-gray')+(openIss.length?chip('열린 이슈 '+openIss.length,'c-orange'):chip('열린 이슈 없음','c-green'))+chip(rich?'PRP v3 사용 중 · v4 초안':'PRP '+x.ver,'c-blue')+(x.note&&!openIss.length?chip(x.note,'c-orange'):'')+'</div></div>';
  h+='<div class="sh-b"><div class="card" style="margin:10px 0 14px;background:var(--surface-2)"><div class="h2" style="padding-bottom:6px">'+I('bulb').replace('<svg','<svg style="width:15px;height:15px;color:var(--yellow-t)"')+'이 스텝이 하는 일<span class="t3">· 쉽게</span></div>'+(EASY[x.key]?'<p style="font-size:13px;line-height:1.7">'+EASY[x.key]+'</p><div class="t3" style="font-size:11px;margin-top:6px">AI 초안 → '+esc(x.who)+' 승인 · 12/01</div>':'<p class="t2" style="font-size:12.5px">이 스텝을 지난 웨이퍼를 '+esc(josa(x.m,'으로','로'))+' 확인해, 다음 공정으로 넘어가기 전에 이상을 걸러 내요. 쉬운 설명은 아직 승인 전이에요.</p><button class="btn sm ai" style="margin-top:8px"'+A('toast:AI가 스텝 이름·방식·연결된 지식으로 설명 초안을 만들어 담당에게 보냈어요')+'>'+I('spark')+'AI 초안 만들기</button>')+'</div>';
@@ -1381,7 +1383,7 @@ function gridRow(p,s,at,total){
  return '<tr>'+gridFields.map(function(f){return '<td>'+gridCell(s,f[0],f[1])+'</td>';}).join('')+
   '<td><button title="단계 올리기"'+A('rowstage:'+s.key)+(s.r[4]>=5?' disabled':'')+'>단계 ↑</button><button title="행 위로"'+A('rowup:'+s.key)+(at<=0?' disabled':'')+'>↑</button><button title="행 아래로"'+A('rowdown:'+s.key)+(at>=total-1?' disabled':'')+'>↓</button>'+
   '<select aria-label="다른 상세로 이동" data-move="'+esc(s.key)+'"><option value="">상세 이동</option>'+p.details.filter(function(d){return d.key!==s.detail;}).map(function(d){return '<option value="'+esc(d.key)+'">'+esc(d.name)+'</option>';}).join('')+'</select>'+
-  '<button title="행 삭제"'+A('rowdel:'+s.key)+'>삭제</button></td></tr>';
+  '<button title="스텝 이슈 보기"'+A('go:mod-issues/'+s.key)+'>이슈</button><button title="행 삭제"'+A('rowdel:'+s.key)+'>삭제</button></td></tr>';
 }
 function detailTable(p,d,me){
  var rows=p.steps.filter(function(s){return s.detail===d.key;});
