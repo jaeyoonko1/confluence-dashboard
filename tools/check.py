@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import Error, sync_playwright
+from check_journal import check_journal
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = Path("src/mi-platform-v4")
@@ -62,6 +63,7 @@ def check_preview():
             page.close()
             if errors:
                 raise RuntimeError(f"{url}\n" + "\n".join(errors))
+        check_journal(browser, ROOT / OUTPUTS[0], ROOT / PREVIEW)
         browser.close()
 
 
