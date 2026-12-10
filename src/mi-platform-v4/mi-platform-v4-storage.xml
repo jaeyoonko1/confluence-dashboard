@@ -1115,9 +1115,12 @@ ST.push=function(){
 };
 
 /* ── 일지 이미지: 페이지 첨부파일 (일지 속성 32KB 한도 밖) ── */
+/* 업로드가 끝나면 서버가 돌려준 실제 파일 이름을 돌려줌. 주소는 연결 확인이 끝나기 전에도 페이지에서 바로 계산 */
 ST.attach=function(blob,name){var f=new FormData();f.append('file',blob,name);f.append('minorEdit','true');
- return http('POST','/rest/api/content/'+ST.s.pid+'/child/attachment',f,{form:true});};
-ST.attUrl=function(name){return ST.s.mode==='online'?ST.s.base+'/download/attachments/'+ST.s.pid+'/'+encodeURIComponent(name):'';};
+ var pid=ST.s.pid||detectPid();
+ return http('POST','/rest/api/content/'+pid+'/child/attachment',f,{form:true}).then(function(r){
+  var t=r&&r.results&&r.results[0]&&r.results[0].title;if(!t)throw new Error('업로드 응답에 파일 이름이 없어요');return t;});};
+ST.attUrl=function(name){var pid=ST.s.pid||detectPid();if(!pid)return '';return (ST.s.pid?ST.s.base:detectBase())+'/download/attachments/'+pid+'/'+encodeURIComponent(name);};
 
 /* ── 댓글 (의견 남기기) ── */
 function escH(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -1755,7 +1758,7 @@ function jFmt(t,mode){var out='',re=/\[\[([^\]]+)\]\]/g,last=0,m;t=String(t||'')
  while((m=re.exec(t))){out+=jInline(t.slice(last,m.index),mode);out+=(mode?'<a class="wl"'+A('wl:'+m[1])+'>':'<a class="wl" data-j="link" data-v="'+esc(m[1])+'">')+'[['+esc(m[1])+']]</a>';last=re.lastIndex;}
  return out+jInline(t.slice(last),mode);}
 function jBlock(l){if(l.tb)return '<div class="jx" tabindex="-1" contenteditable="false"><table class="jtab">'+l.tb.map(function(r,ri){return '<tr>'+r.map(function(c){return (ri?'<td>':'<th>')+esc(c)+(ri?'</td>':'</th>');}).join('')+'</tr>';}).join('')+'</table></div>';
- if(l.img){var src=l.img.u||(l.img.k&&localStorage.getItem('mi4img.'+l.img.k))||(l.img.n&&MI_STORE.attUrl(l.img.n));return '<div class="jx" tabindex="-1" contenteditable="false">'+(src?'<img class="jimg" alt="붙여넣은 이미지" src="'+esc(src)+'">':'<span class="t3">이미지를 찾지 못했어요</span>')+'</div>';}return null;}
+ if(l.img){var src=l.img.u||(l.img.k&&localStorage.getItem('mi4img.'+l.img.k))||(l.img.n&&MI_STORE.attUrl(l.img.n));return '<div class="jx" tabindex="-1" contenteditable="false">'+(src?'<img class="jimg" alt="붙여넣은 이미지" data-n="'+esc(l.img.n||'')+'" src="'+esc(src)+'">':'<span class="t3">이미지를 찾지 못했어요</span>')+(l.img.k&&!l.img.n?'<div class="t3" style="font-size:11px;margin-top:3px">서버에 아직 못 올렸어요'+(l.img.err?' ('+esc(l.img.err)+')':'')+' · 이 브라우저에만 있어요 · 연결되면 자동으로 다시 올려요</div>':'')+'</div>';}return null;}
 function jLine(l,i){var tk=/T-\d{4}/.test(l.t),bk=jBlock(l);
  return '<div class="jl'+(l.h?' hd':'')+(bk?' bk':'')+(l.m?' m-'+l.m:'')+(S.jHL&&l.t.indexOf(S.jHL)>=0?' hl':'')+'" data-i="'+i+'" style="--d:'+l.d+'"><button class="jm" tabindex="-1" data-j="mark" title="표시 바꾸기 (Ctrl+1)">'+jMark(l)+'</button>'+
   (bk||'<div class="jt" contenteditable="plaintext-only" spellcheck="false"'+(i===0&&!l.t?' data-ph="한 줄 적고 Enter · # 제목 · 엑셀 표·이미지 붙여넣기"':'')+'>'+jFmt(l.t)+'</div>')+
@@ -2417,8 +2420,8 @@ function jxKey(e,jx){var jl=jx.closest('.jl'),jr=jx.closest('.jr'),L=S.jr[jr.get
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();var n=host.querySelector('.jl[data-i="'+(i+(e.key==='ArrowUp'?-1:1))+'"] .jt');if(n)setCaret(n,e.key==='ArrowUp'?99999:0);}}
 function jImgPaste(jr,i,file){var im=new Image(),u=URL.createObjectURL(file);im.onload=function(){var w=Math.min(720,im.width),h=Math.round(im.height*w/im.width),c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(im,0,0,w,h);URL.revokeObjectURL(u);
   var url=c.toDataURL('image/jpeg',.78),name='jr-'+Date.now()+'.jpg';
-  var local=function(){var k=String(Date.now());try{localStorage.setItem('mi4img.'+k,url);}catch(x){toast('이 브라우저 저장 공간이 부족해 이미지를 못 넣었어요');return;}jInsert(jr,i,{img:{k:k}});};
-  if(MI_STORE.s.mode==='online'&&c.toBlob)c.toBlob(function(b){MI_STORE.attach(b,name).then(function(){jInsert(jr,i,{img:{n:name}});toast('이미지를 페이지 첨부파일로 올렸어요');}).catch(function(er){toast('첨부 실패('+er.message+') · 이 브라우저에만 넣었어요');local();});},'image/jpeg',.78);
+  var local=function(err){var k=String(Date.now());try{localStorage.setItem('mi4img.'+k,url);}catch(x){toast('이 브라우저 저장 공간이 부족해 이미지를 못 넣었어요');return;}jInsert(jr,i,{img:err?{k:k,err:String(err).slice(0,120)}:{k:k}});};
+  if(MI_STORE.s.mode==='online'&&c.toBlob)c.toBlob(function(b){MI_STORE.attach(b,name).then(function(real){jInsert(jr,i,{img:{n:real}});toast('이미지를 페이지 첨부파일로 올렸어요 · '+real);}).catch(function(er){toast('첨부 실패('+er.message+') · 이 브라우저에만 넣었어요 · 연결되면 다시 올려요');local(er.message);});},'image/jpeg',.78);
   else local();};im.onerror=function(){URL.revokeObjectURL(u);toast('이미지를 읽지 못했어요');};im.src=u;}
 host.addEventListener('paste',function(e){var jt=e.target.closest&&e.target.closest('.jt');if(!jt)return;var cd=e.clipboardData||window.clipboardData;
  var fl=Array.prototype.filter.call(cd.files||[],function(f){return /^image\//.test(f.type);})[0];
@@ -2431,6 +2434,12 @@ host.addEventListener('paste',function(e){var jt=e.target.closest&&e.target.clos
  var parts=tx.replace(/\r/g,'').split('\n'),tail=l.t.slice(off);l.t=l.t.slice(0,off)+parts[0];
  var add=parts.slice(1).map(function(p){var m=p.match(/^(\s*)([-*•]\s+)?(.*)$/);return {d:Math.min(4,l.d+Math.floor(m[1].replace(/\t/g,'  ').length/2)),b:m[2]?1:l.b,m:'',t:m[3]};});
  add[add.length-1].t+=tail;Array.prototype.splice.apply(L,[i+1,0].concat(add));jRefresh(jr,i+add.length,add[add.length-1].t.length-tail.length);});
+/* 서버에 못 올린 이미지는 연결되면 다시 올리고, 올라가면 일지 줄을 첨부 참조로 바꿈 */
+function jImgSync(){if(MI_STORE.s.mode!=='online')return;var jobs=[];
+ Object.keys(S.jr).forEach(function(d){S.jr[d].forEach(function(l){if(l.img&&l.img.k&&!l.img.n)jobs.push(l);});});
+ jobs.reduce(function(p,l){return p.then(function(){var u=localStorage.getItem('mi4img.'+l.img.k);if(!u)return;
+  return fetch(u).then(function(r){return r.blob();}).then(function(b){return MI_STORE.attach(b,'jr-'+l.img.k+'.jpg');}).then(function(real){var k=l.img.k;l.img={n:real};try{localStorage.removeItem('mi4img.'+k);}catch(e){}jSave();render(true);}).catch(function(er){l.img.err=String(er.message||er).slice(0,120);});});},Promise.resolve());}
+host.addEventListener('error',function(e){var im=e.target;if(!im||im.tagName!=='IMG'||!im.classList.contains('jimg'))return;var sp=document.createElement('span');sp.className='t3';sp.textContent='첨부 이미지를 불러오지 못했어요 · '+(im.getAttribute('data-n')||'');im.replaceWith(sp);},true);
 /* ── 끌어 놓기: 위젯 배치 · 구조의 일 · 묶기 칩 ── */
 var dragK=null,dragV=null;
 function dClear(){var xs=host.querySelectorAll('.drop-b,.drop-a,.drop-in,.drop-bad,.dragging');for(var i=0;i<xs.length;i++)xs[i].classList.remove('drop-b','drop-a','drop-in','drop-bad','dragging');}
@@ -2495,7 +2504,7 @@ route();
     var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});
     var ids={};rows.forEach(function(r){ids[r.id]=1;});
     S.extraReq=rows.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));}).concat(S.extraReq.filter(function(r){return !ids[r.id]&&/^R-L/.test(r.id);}));
-    render(true);
+    render(true);jImgSync();
    });
   });
  }).catch(function(e){});

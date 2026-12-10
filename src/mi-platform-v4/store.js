@@ -120,9 +120,12 @@ ST.push=function(){
 };
 
 /* ── 일지 이미지: 페이지 첨부파일 (일지 속성 32KB 한도 밖) ── */
+/* 업로드가 끝나면 서버가 돌려준 실제 파일 이름을 돌려줌. 주소는 연결 확인이 끝나기 전에도 페이지에서 바로 계산 */
 ST.attach=function(blob,name){var f=new FormData();f.append('file',blob,name);f.append('minorEdit','true');
- return http('POST','/rest/api/content/'+ST.s.pid+'/child/attachment',f,{form:true});};
-ST.attUrl=function(name){return ST.s.mode==='online'?ST.s.base+'/download/attachments/'+ST.s.pid+'/'+encodeURIComponent(name):'';};
+ var pid=ST.s.pid||detectPid();
+ return http('POST','/rest/api/content/'+pid+'/child/attachment',f,{form:true}).then(function(r){
+  var t=r&&r.results&&r.results[0]&&r.results[0].title;if(!t)throw new Error('업로드 응답에 파일 이름이 없어요');return t;});};
+ST.attUrl=function(name){var pid=ST.s.pid||detectPid();if(!pid)return '';return (ST.s.pid?ST.s.base:detectBase())+'/download/attachments/'+pid+'/'+encodeURIComponent(name);};
 
 /* ── 댓글 (의견 남기기) ── */
 function escH(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
