@@ -213,7 +213,7 @@ root.appendChild(host);
 var $=function(s){return host.querySelector(s);};
 var el={side:$('.side'),tb:$('.tb'),content:$('.content'),scrim:$('.scrim'),sheet:$('.sheet'),mscrim:$('.mscrim'),modal:$('.modal'),pal:$('.pal'),toast:$('.toast'),tip:$('.tip'),pop:$('.pop'),lb:$('.lbox')};
 
-function navItem(view,label,icon,cnt,hot){var cur=(S.view===view&&(!S.arg||view==='notes'))||(view.indexOf('/')>0&&S.view+'/'+S.arg===view);
+function navItem(view,label,icon,cnt,hot){if(view==='learn')view='mod-learn';var cur=(S.view===view&&(!S.arg||view==='notes'))||(view.indexOf('/')>0&&S.view+'/'+S.arg===view);
   return '<button class="ni"'+A('go:'+view)+(cur?' aria-current="page"':'')+' title="'+esc(label)+'"><span class="ic">'+I(icon)+'</span><span class="lb ell">'+esc(label)+'</span>'+(cnt!==''&&cnt!=null?'<span class="cn'+(hot?' hot':'')+'">'+esc(cnt)+'</span>':'')+'</button>';}
 function meOf(){if(PLAIN)return [MI_STORE.s.name||MI_STORE.s.user||'나',LENS[S.lens].n+' 렌즈'];return {learn:['박계측','계측 파트 · 3주차'],req:['최TD','HBM4-A TD'],lead:['이파트장','광학검사 파트장'],pl:['홍길동','HBM4-A MI PL']}[S.lens]||['김MI','광학검사 파트'];}
 function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?' warn':' off',t;
@@ -251,7 +251,7 @@ function sideHTML(){
   h+=productsMenu();
   h+=sec('일',work)+(mem.length?sec('기억',mem):'');
  }
- h+=modules.sidebar(navItem);
+ h+=modules.sidebar(function(view,label,icon){return !PLAIN&&view==='mod-learn'?'':navItem(view,label,icon);});
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
   '<button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
@@ -296,6 +296,7 @@ function route(){
  var h=decodeURIComponent((location.hash||'').replace(/^#\/?/,'')).split('/');var v=h[0];
  if(PLAIN&&v==='issues')v='mod-issues';
  if(PLAIN&&v==='vendor')v='mod-vendor';
+ if(v==='learn')v='mod-learn';
  if(modules.has(v)){S.view=v;S.arg=h.slice(1).join('/')||null;}
  else if(PLAIN&&(v==='case'||((v==='k'||v==='item')&&!/^R-/.test(h[1])))){S.view='today';S.arg=null;}
  else if(v==='product'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];}
@@ -306,7 +307,7 @@ function route(){
   if(ik){S.view=ik;S.arg=null;render();if(ik==='know'){if(D.know.concat(S.extraKnow).some(function(k){return k.id===h[1];}))openKnow(h[1]);}else if(ik==='cases')openCase(h[1]);else if(findItem(h[1]))openItem(h[1]);return;}
   var st0=lensStart().split('/');S.view=st0[0];S.arg=st0[1]||null;}
  else if(Object.hasOwn(VIEWS,v)&&v!=='product'&&!v.startsWith('mod-')){S.view=v;S.arg=null;}
- else {var st=lensStart().split('/');S.view=st[0];S.arg=st[1]||null;}
+ else {var st=lensStart().split('/');S.view=st[0]==='learn'?'mod-learn':st[0];S.arg=st[1]||null;}
  if(PLAIN&&PLAIN_ALLOWED.indexOf(S.view)<0&&!modules.has(S.view)){S.view='today';S.arg=null;}
  closeSheet(true);render();
 }
