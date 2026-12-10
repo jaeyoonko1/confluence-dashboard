@@ -1,0 +1,4 @@
+{
+  "scripts": ["mi-engine.js", "adapter.js"],
+  "styles": ["mi-engine.css", "adapter.css"]
+}
