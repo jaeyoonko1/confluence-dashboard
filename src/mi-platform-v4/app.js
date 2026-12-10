@@ -2011,6 +2011,7 @@ host.addEventListener('focusout',function(e){var jt=e.target.closest&&e.target.c
 host.addEventListener('input',function(e){var t=e.target;if(t.classList&&t.classList.contains('jt')){if(!e.isComposing&&!composingNote&&/^#\s/.test(t.textContent)&&!t.closest('.jl').classList.contains('hd')){var hl=t.closest('.jl'),HL=S.jr[t.closest('.jr').getAttribute('data-day')],hh=HL&&HL[+hl.getAttribute('data-i')];if(hh){hh.h=1;hl.classList.add('hd');t.textContent=t.textContent.replace(/^#\s+/,'');setCaret(t,0);}}var jl=t.closest('.jl'),L=S.jr[t.closest('.jr').getAttribute('data-day')];if(L&&L[+jl.getAttribute('data-i')])readEditable(L[+jl.getAttribute('data-i')],t);jSave();return;}
  if(t.id==='mi-csq'){S.cs.q=t.value;var pos=t.selectionStart;render(true);var q=host.querySelector('#mi-csq');if(q){q.focus();try{q.setSelectionRange(pos,pos);}catch(x){}}}});
 host.addEventListener('keydown',function(e){var jx=e.target.closest&&e.target.closest('.jx');if(jx){jxKey(e,jx);return;}var jt=e.target.closest&&e.target.closest('.jt');if(jt){if(S.jFocus)S.jFocus.off=caretOff(jt);jKey(e,jt);}});
+installContextMenu(host,noteTools.contextItems,toast,()=>composingNote);
 host.addEventListener('keyup',function(e){var jt=e.target.closest&&e.target.closest('.jt');if(jt&&S.jFocus)S.jFocus.off=caretOff(jt);});
 /* 일지 블록: 엑셀 표(탭 구분) · 이미지 붙여넣기. 블록 줄은 {tb:[[셀]]} 또는 {img:{...}} 로 같은 줄 목록에 들어가요 */
 function jInsert(jr,i,obj){var L=S.jr[jr.getAttribute('data-day')],l=L[i],at=(l.t||l.tb||l.img)?i+1:i;if(at===i)L.splice(i,1);L.splice(at,0,Object.assign({d:l.d,b:0,m:'',t:''},obj));if(!L[at+1]||L[at+1].tb||L[at+1].img)L.splice(at+1,0,{d:l.d,b:0,m:'',t:''});jSave();jRefresh(jr,at+1,0);}
@@ -2116,6 +2117,7 @@ host.addEventListener('dragend',function(){dragK=dragV=null;dClear();});
 if(qs.get('mih')==='app'){document.documentElement.style.overflow='hidden';root.classList.add('appwin');}
 /* 단축키: 처리했으면 true. Confluence 안에서는 앱 영역에 포커스가 있을 때만 받고 Confluence 단축키(/, ? 등)로 새지 않게 막는다 */
 function onKey(e){
+ if(e.target.closest?.('.mi-context'))return false;
  if(e.isComposing||e.keyCode===229||composingNote)return false;
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'){
   if(!searchSession){e.preventDefault();openSearch();}

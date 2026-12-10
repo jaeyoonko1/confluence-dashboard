@@ -60,11 +60,11 @@ def editor_checks(browser):
     assert abs(cols.first.bounding_box()["width"] - before) < 2
     page.keyboard.press("Control+y")
     assert cols.first.bounding_box()["width"] > before + 45
-    line.first.click(button="right")
-    page.get_by_role("button", name="열을 오른쪽으로").click()
+    page.locator(".jl .jm").first.click(button="right")
+    page.get_by_role("menuitem", name="열을 오른쪽으로").click()
     expect(cols.last.locator(".jt").first).to_have_text("alpha")
-    cols.first.locator(".jt").first.click(button="right")
-    page.get_by_role("button", name="줄을 오른쪽 열로").click()
+    cols.first.locator(".jm").first.click(button="right")
+    page.get_by_role("menuitem", name="줄을 오른쪽 열로").click()
     expect(cols.last.locator(".jt").last).to_have_text("bravo")
     page.locator(".jimg").click()
     dialog = page.locator(".note-photo")
@@ -78,8 +78,8 @@ def editor_checks(browser):
     expect(cols).to_have_count(2)
     expect(page.locator(".jimg")).to_have_attribute("alt", "합성 사진")
     assert page.locator(".jimg").evaluate("el=>el.style.width") == "125px"
-    cols.last.locator(".jt").first.click(button="right")
-    page.get_by_role("button", name="인접 열 병합").click()
+    cols.last.locator(".jm").first.click(button="right")
+    page.get_by_role("menuitem", name="인접 열 병합").click()
     expect(cols).to_have_count(0)
     page.keyboard.press("Control+z")
     expect(cols).to_have_count(2)

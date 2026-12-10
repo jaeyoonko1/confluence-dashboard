@@ -170,6 +170,7 @@ var MI_TABLE = (function(){
     el.classList.toggle('jtable-selected',r>=Math.min(a[0],b[0])&&r<=Math.max(a[0],b[0])&&c>=Math.min(a[1],b[1])&&c<=Math.max(a[1],b[1]));}
   }
   host.addEventListener('mousedown',e=>{
+   if(e.button!==0)return;
    const cell=e.target.closest(selector);if(!cell)return;
    const p=point(cell),prior=state.get(cell.closest('.jx'));
    if(e.shiftKey&&prior){e.preventDefault();select(cell,prior.a,p);}else select(cell,p,p);

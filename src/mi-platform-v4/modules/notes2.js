@@ -67,7 +67,7 @@ var MI_NOTE = (function () {
 })();
 
 function installNoteTools(host,S,api){
- var histories=new Map(),attachments=new Map(),selection=null,anchor=null,drag=null,busy=false,menu=null,copied=null;
+ var histories=new Map(),attachments=new Map(),selection=null,anchor=null,drag=null,busy=false,copied=null;
  function open(day){
   if(!histories.has(day))histories.set(day,{past:[],now:JSON.stringify(S.jr[day]),future:[]});
  }
@@ -279,7 +279,6 @@ function installNoteTools(host,S,api){
   e.preventDefault();e.stopImmediatePropagation();busy=true;
   try{replace(jr,[]);document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:e.clipboardData,bubbles:true,cancelable:true}));}finally{busy=false;record();}
  },true);
- function closeMenu(){if(menu){menu.remove();menu=null;}}
  function imageDialog(jr,i){
   var line=S.jr[jr.dataset.day][i],img=jr.querySelector('.jl[data-i="'+i+'"] img');if(!img)return;
   var dialog=document.createElement('dialog');dialog.className='note-photo';
@@ -306,24 +305,16 @@ function installNoteTools(host,S,api){
   };dialog.onclose=()=>dialog.remove();dialog.showModal();
  }
  host.addEventListener('click',e=>{var img=e.target.closest('.jimg');if(img)imageDialog(img.closest('.jr'),+img.closest('.jl').dataset.i);});
- host.addEventListener('contextmenu',e=>{
-  var row=e.target.closest('.jl');if(!row)return;e.preventDefault();closeMenu();
-  var jr=row.closest('.jr'),i=+row.dataset.i;
-  menu=document.createElement('div');menu.className='note-popup';menu.setAttribute('role','menu');
-  var link=e.target.closest('.jt a[href]'),ops=[['굵게','bold'],['제목','heading'],['들여쓰기','indent'],['열 추가','column']];
-  if(link)ops.push(['링크 주소 복사','copyLink'],['링크 해제','unlink']);
+ function contextItems(target,add){
+  const row=target.closest('.jl'),jr=row?.closest('.jr');if(!jr)return;
+  const i=+row.dataset.i,link=target.closest('.jt a[href]'),photo=row.querySelector('.jimg');
+  if(photo)add('사진 확대·편집',()=>imageDialog(jr,i));
+  if(link)add('링크 해제',()=>{link.replaceWith(...link.childNodes);api.read(S.jr[jr.dataset.day][i],editor(jr,i));api.refresh(jr,i,0);});
+  const ops=row.querySelector('.jt')?[['굵게','bold'],['제목','heading'],['글머리 전환','bullet'],['표시 바꾸기','mark'],['들여쓰기','indent'],['내어쓰기','outdent']]:[];
+  ops.push(['열 추가','column']);
   if(jr.querySelector('.note-columns'))ops.push(['열을 왼쪽으로','columnLeft'],['열을 오른쪽으로','columnRight'],['줄을 왼쪽 열로','lineLeft'],['줄을 오른쪽 열로','lineRight'],['인접 열 병합','mergeColumn']);
-  if(row.querySelector('.jimg'))ops.push(['사진 확대·편집','photo']);
-  for(let [label,op] of ops){var btn=document.createElement('button');btn.textContent=label;btn.onmousedown=ev=>ev.preventDefault();btn.onclick=async ()=>{
-   closeMenu();
-   if(op==='photo')imageDialog(jr,i);
-   else if(op==='copyLink'){try{await navigator.clipboard.writeText(link.href);}catch(error){api.toast('주소 복사 실패 · '+error.message);}}
-   else if(op==='unlink'){link.replaceWith(...link.childNodes);api.read(S.jr[jr.dataset.day][i],editor(jr,i));api.refresh(jr,i,0);}
-   else api.op(jr,i,op,0);
-  };menu.append(btn);}
-  host.append(menu);menu.style.left=Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth))+'px';menu.style.top=Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight))+'px';
- });
- document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))closeMenu();},true);
- document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();clear();}});
- return {forget:days=>days.forEach(day=>histories.delete(day)),record,open,selected,format,command,endComposition,uploaded:(k,n)=>attachments.set(k,n),reset:()=>{clear();histories.clear();}};
+  for(const [label,op] of ops)add(label,()=>api.op(jr,i,op,0));
+ }
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')clear();});
+ return {contextItems,forget:days=>days.forEach(day=>histories.delete(day)),record,open,selected,format,command,endComposition,uploaded:(k,n)=>attachments.set(k,n),reset:()=>{clear();histories.clear();}};
 }
