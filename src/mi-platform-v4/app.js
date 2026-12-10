@@ -875,12 +875,12 @@ function noteNameDialog(node){
 }
 VIEWS.notes=function(arg){
  var named=noteTree.find(n=>n.id===arg&&!n.id.includes('/'));
- var day=named?named.id:arg&&/^\d{1,2}-\d{1,2}$/.test(arg)?arg.replace('-','/'):null;
+ var day=named?named.id:arg&&/^(?:\d{4}-)?\d{1,2}-\d{1,2}$/.test(arg)?arg.replace(/-(\d+)$/,'/$1'):null;
  var note=arg&&!day?D.notes.find(n=>n.id===arg):null;if(!day&&!note)day=TD;
  var h=hd('노트','', '<button class="btn"'+A('go:notes')+'>'+I('cal')+'오늘 일지</button><button class="btn pri"'+A('newnote')+'>'+I('plus')+'새 노트</button>');
  var main,side;
  if(day){var dl=day.split('/');
-  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):(+dl[0])+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span>'+(named?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
+  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-nf="import">노트 가져오기</button><button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
    '<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>'+
    jRender(day)+'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div></div>';
   side='<div class="card"><div class="h2">이 일지가 가리키는 것</div><div id="mi-jrefs">'+jRefs(day)+'</div></div><div class="card"><div class="h2">저장 방식<span class="t3">· 설계</span></div><p class="t2" style="font-size:12px;line-height:1.6">개인 속성에 저장하고, 큰 일지는 여러 조각으로 나누어요. 페이지 본문은 검색·읽기용으로 함께 써요. 할일로 올린 줄은 일 항목과 번호 하나로 이어져요.</p></div>';
@@ -1775,6 +1775,11 @@ MI_STORE.applyNotes=function(data){
   if(jr?.dataset.day===day)setCaret(jr.querySelector('.jl[data-i="'+(pos<0?Math.min(index,S.jr[day].length-1):pos)+'"] .jt'),off);
  }
 };
+MI_NOTEFMT.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,
+ modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
+ saved:key=>{jSave();closeModal();render(true);if(key)go('notes/'+key.replace('/','-'));},
+ pasted:(jr,i)=>{jSave();if(jr.isConnected)jRefresh(jr,i,0);}
+});
 host.addEventListener('compositionstart',function(e){if(e.target.closest('.jr'))composingNote=true;});
 host.addEventListener('compositionend',function(e){composingNote=false;noteTools.endComposition(e);});
 host.addEventListener('click',function(e){
@@ -1828,12 +1833,15 @@ host.addEventListener('paste',function(e){var jt=e.target.closest&&e.target.clos
 var imageUploads=new Set();
 async function jImgSync(){
  if(MI_STORE.s.mode!=='online')return;
- var keys=new Set(Object.values(S.jr).flat().map(l=>l.img&&!l.img.n&&l.img.k).filter(Boolean));
- for(var k of keys){
+ var files=new Map();
+ for(var line of Object.values(S.jr).flat()){
+  var img=line.img;if(img?.k&&!img.n)files.set(img.k,img.name||files.get(img.k));
+ }
+ for(var [k,fileName] of files){
   if(imageUploads.has(k))continue;
   var u=localStorage.getItem('mi4img.'+k);if(!u)continue;imageUploads.add(k);
   try{
-   var blob=await (await fetch(u)).blob(),name=await MI_STORE.attach(blob,'jr-'+k+'.jpg');
+   var blob=await (await fetch(u)).blob(),name=await MI_STORE.attach(blob,fileName||'jr-'+k+'.jpg');
    noteTools.uploaded(k,name);
    for(var l of Object.values(S.jr).flat())if(l.img?.k===k){l.img.n=name;delete l.img.k;delete l.img.err;}
    jSave();if(!MI_STORE.s.draftError)localStorage.removeItem('mi4img.'+k);

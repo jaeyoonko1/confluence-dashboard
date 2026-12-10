@@ -12,7 +12,7 @@ import pathlib, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 src = root / "src/mi-platform-v4"
 css = (src / "style.css").read_text(encoding="utf-8")
-scripts = [src / name for name in ("data.js", "note-rich.js", "store.js", "import.js", "module-store.js", "module-api.js")]
+scripts = [src / name for name in ("data.js", "note-rich.js", "notefmt.js", "store.js", "import.js", "module-store.js", "module-api.js")]
 scripts.extend(sorted((src / "modules").glob("*.js"), key=lambda path: path.name))
 scripts.append(src / "app.js")
 sources = [(path.relative_to(src), path.read_text(encoding="utf-8")) for path in scripts]
