@@ -2189,6 +2189,128 @@ var MI_MODULES=(function(){
 
 </script>
 <script>
+/* 명시적으로 확인한 필드만 페이지 속성에 저장한다. */
+(function(){
+ 'use strict';
+ const fields={
+  '지식':[['symptom','증상'],['cause','원인'],['next','조치'],['result','결과']],
+  '요청':[['need','요청 내용'],['due','희망 기한'],['next','다음 행동']]
+ };
+ let rows=null, loading=null, failed=false, busy=false, undo=null;
+ function button(c,text,action,primary=false){
+  return '<button class="btn sm'+(primary?' pri':'')+'"'+c.A(c.action(action))+'>'+c.esc(text)+'</button>';
+ }
+ function field(c,label,key,value,multi=false){
+  const attr=' class="'+(multi?'ta':'in')+'" name="'+key+'" aria-label="'+label+'" style="width:100%;box-sizing:border-box;min-height:0"';
+  return '<label style="display:grid;gap:2px;margin-bottom:5px">'+label+
+   (multi?'<textarea rows="2"'+attr+'>'+c.esc(value)+'</textarea>':'<input'+attr+' value="'+c.esc(value)+'">')+'</label>';
+ }
+ function modal(c,title,body,footer,bind){
+  c.openModal('<div class="m-h"><b>'+title+'</b><span class="sp"></span><button class="btn sm"'+c.A('closemodal')+'>닫기</button></div>'+
+   '<div class="m-b">'+body+'</div><div class="m-f">'+footer+'</div>',bind);
+ }
+ function load(c){
+  if(!loading)loading=c.load().then(result=>{rows=result;failed=false;}).catch(()=>{failed=true;}).finally(()=>{
+   loading=null;
+   if(location.hash.split('/')[1]===c.route)c.render(true);
+  });
+  return loading;
+ }
+ function render(c){
+  if(!rows&&!failed&&!loading)load(c);
+  const tools=button(c,'붙여넣기','capture',true)+button(c,'회신 양식','reply')+button(c,'독촉 양식','nudge');
+  const list=(rows||[]).map(r=>'<div class="row-f" style="padding:3px 8px;border-bottom:1px solid var(--line)"><span class="t3">'+c.esc(r.kind)+
+   '</span><button class="btn ghost sm"'+c.A(c.action('edit/'+r.id))+'>'+c.esc(r.title)+'</button><span class="sp"></span>'+
+   button(c,'회신','reply/'+r.id)+button(c,'독촉','nudge/'+r.id)+button(c,'삭제','delete/'+r.id)+'</div>').join('');
+  return '<div class="row-f"><h2>캡처 · 메일 초안</h2><span class="sp"></span>'+tools+'</div>'+
+   '<div class="card" style="padding:8px"><div class="row-f"><b>저장한 초안</b><span class="sp"></span>'+
+   (undo?button(c,'되돌리기','undo'):'')+button(c,'다시 불러오기','load')+'</div>'+
+   (list||'<p class="t3">'+(failed?'불러오지 못했어요. 다시 불러와 주세요.':rows?'저장한 초안이 없습니다.':'불러오는 중…')+'</p>')+'</div>';
+ }
+ function capture(c){
+  modal(c,'메신저·메일 캡처','<label>유형 <select name="kind"><option>지식</option><option>요청</option></select></label>'+
+   field(c,'메신저 대화 또는 메일 본문','raw','',true),
+   '<button class="btn pri" data-review>항목 확인</button>',box=>{
+    box.querySelector('[data-review]').onclick=()=>{
+     const raw=box.querySelector('[name=raw]').value.trim();
+     if(!raw)return c.toast('확인할 내용을 붙여넣어 주세요');
+     const kind=box.querySelector('select').value;
+     const lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+     const draft={id:Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),kind};
+     for(const [key,label] of [['title','제목'],['source','출처'],...fields[kind]]){
+      const line=lines.find(s=>new RegExp('^'+label+'\\s*[:：]').test(s));
+      if(line)draft[key]=line.slice(line.search(/[:：]/)+1).trim();
+     }
+     if(!draft.title)draft.title=lines[0];
+     editor(c,draft,raw);
+    };
+   });
+ }
+ function editor(c,draft,raw){
+  const body=(raw?'<details><summary>붙여넣은 원문 보기</summary><pre style="white-space:pre-wrap">'+c.esc(raw)+'</pre></details>':'')+
+   field(c,'제목','title',draft.title)+fields[draft.kind].map(([key,label])=>field(c,label,key,draft[key],key!=='due')).join('')+
+   field(c,'출처 (링크 또는 설명)','source',draft.source);
+  modal(c,draft.kind+' 초안 확인',body,'<button class="btn pri" data-save>확인한 항목 저장</button>',box=>{
+   box.querySelector('[data-save]').onclick=async()=>{
+    if(busy)return;
+    const record={...draft};
+    box.querySelectorAll('[name]').forEach(el=>record[el.name]=el.value.trim());
+    if(!record.title)return c.toast('제목을 입력해 주세요');
+    if(!rows){await load(c);if(!rows)return;}
+    const before=rows.find(r=>r.id===draft.id);
+    if(await change(c,before,record)){c.closeModal();c.go(c.route);}
+   };
+  });
+ }
+ async function change(c,before,after,reverting=false){
+  if(busy)return false;
+  busy=true;
+  try{
+   rows=await c.save(after?[after]:[],after?[]:[before.id]);
+   undo=reverting?null:{before,after};
+   c.render(true);
+   c.toast(reverting?'되돌렸어요':after?'초안을 저장했어요':'초안을 삭제했어요');
+   return true;
+  }catch(error){
+   // 저장소가 오류를 표시한다. 입력은 창에 유지하고 재조회는 사용자가 선택한다.
+   return false;
+  }finally{busy=false;}
+ }
+ function mail(c,nudge,subject,body,next){
+  const title=nudge?'독촉':'회신';
+  const text='제목: ['+title+'] '+(subject||'[건명]')+'\n\n안녕하세요.\n'+(subject||'[건명]')+' 건으로 연락드립니다.\n\n'+
+   (nudge?'진행 상황과 회신 가능 일정을 알려 주시면 감사하겠습니다.':'확인한 내용은 다음과 같습니다.\n'+(body||'[확인 결과]'))+
+   '\n\n다음 행동: '+(next||'[내용 및 일정]')+'\n감사합니다.';
+  modal(c,title+' 메일 양식',field(c,'복사할 메일','mail',text,true),'<button class="btn pri" data-copy>복사</button>',box=>{
+   const area=box.querySelector('textarea');
+   area.rows=12;
+   box.querySelector('[data-copy]').onclick=async()=>{
+    try{await navigator.clipboard.writeText(area.value);}
+    catch(error){area.focus();area.select();if(!document.execCommand('copy'))return c.toast('선택한 메일을 Ctrl+C로 복사해 주세요');}
+    c.toast('메일 초안을 복사했어요');
+   };
+  });
+ }
+ MI_MODULES.register({id:'drafts',label:'캡처 · 메일 초안',icon:'doc',render,
+  async action(c,value){
+   const [cmd,id]=value.split('/');
+   const row=(rows||[]).find(r=>r.id===id);
+   if(busy||(loading&&['edit','delete','undo'].includes(cmd)))return;
+   if(cmd==='capture')capture(c);
+   if(cmd==='edit'&&row)editor(c,row);
+   if(cmd==='reply'||cmd==='nudge'){
+    const subject=row?row.title:(!c.plain&&id?'합성 예시 '+id:id);
+    mail(c,cmd==='nudge',subject,row?.result||row?.symptom||row?.need,row?.next);
+   }
+   if(cmd==='delete'&&row)await change(c,row,null);
+   if(cmd==='load'){undo=null;await load(c);}
+   if(cmd==='undo'&&undo)await change(c,undo.after,undo.before,true);
+  }
+ });
+})();
+
+</script>
+<script>
 ﻿/* 평가 이력 · 평가 한 건을 하나의 병합 단위로 저장한다. */
 (function(){
  'use strict';
@@ -3212,9 +3334,9 @@ function productBadge(p){return PLAIN?'<small class="t3">'+esc(p.source)+'</smal
 D.requests.push({id:'R-2401',p:'3DI-C',s:'2110',t:'3DI-C 초기 셋업 샘플 요청 회신',type:'기타',from:'한TD',who:'김MI',due:'12/06',stage:2,eta:'회신 대기'});
 var Q=[
  {k:'iss',id:'I-0409',t:'3150 오경보 급증 · PRP v4 검증',m:['HBM4-A','3150 광학 DF','공정 변경 뒤'],due:['오늘','c-orange'],act:['검증 시작','step:HBM4-A/3150/prp'],open:'step:HBM4-A/3150/his'},
- {k:'req',id:'R-2431',t:'W05 엣지 결함 증가 원인 회신',m:['HBM4-A','3150','최TD'],due:['12:00까지','c-red'],act:['회신 초안','reply:R-2431',1],open:'item:R-2431'},
+ {k:'req',id:'R-2431',t:'W05 엣지 결함 증가 원인 회신',m:['HBM4-A','3150','최TD'],due:['12:00까지','c-red'],act:['회신 초안','reply:R-2431',0],open:'item:R-2431'},
  {k:'chg',id:'C-0057',t:'공정 변경 확인 · 2160 CMP 슬러리 변경',m:['HBM4-A','2160 광학 BF','정공정'],due:['26시간 지남','c-orange'],act:['영향 확인','chg:C-0057'],open:'chg:C-0057'},
- {k:'ven',id:'V-0116',t:'초점 맵 재생성 문의 · 응답 없음',m:['설비사 A','DF-02','레시피 지원'],due:['6일 대기','c-orange'],act:['독촉 메일','nudge:V-0116',1],open:'item:V-0116'},
+ {k:'ven',id:'V-0116',t:'초점 맵 재생성 문의 · 응답 없음',m:['설비사 A','DF-02','레시피 지원'],due:['6일 대기','c-orange'],act:['독촉 메일','nudge:V-0116',0],open:'item:V-0116'},
  {k:'set',id:'S-0218',t:'3150 광학 DF 셋업 · 작성 → 검증',m:['HBM4-A','Lot 도착 12/13'],due:['D-3','c-orange'],act:['단계 올리기','bump:HBM4-A/3150'],open:'step:HBM4-A/3150/his'},
  {k:'evl',id:'E-0031',t:'신규 IR 검사기 데모 · 데이터 분석',m:['설비사 D','측정 2차 완료'],due:['금 마감','c-gray'],act:['열기','item:E-0031'],open:'item:E-0031'},
  {k:'know',id:'K-REVIEW',t:'지식 초안 검토 2건',m:['메신저 1','메일 1','AI 정리'],due:['AI','c-purple'],act:['검토','knowreview'],open:'knowreview'}
@@ -3623,7 +3745,7 @@ VIEWS.requests=function(){
 VIEWS.know=function(){
  var tys=['전체','디펙 노하우','트러블슈팅','매뉴얼','FAQ','결정 기록','검토 대기'];
  var all=S.extraKnow.concat(D.know);var dr=all.filter(function(k){return k.st==='초안';}).length;
- var h=hd(S.lens==='req'?'자주 묻는 것':'지식','게시 312 · 이번 주 +14 · 검토 대기 '+dr+' · 모든 카드는 스텝·설비·결함에 연결돼요','<button class="btn"'+A('interview')+'>'+I('msg')+'매뉴얼 인터뷰</button><button class="btn ai"'+A('capture')+'>'+I('spark')+'딸깍 캡처<span class="kbd" style="margin-left:4px">Ctrl ⇧ K</span></button>');
+ var h=hd(S.lens==='req'?'자주 묻는 것':'지식','게시 312 · 이번 주 +14 · 검토 대기 '+dr+' · 모든 카드는 스텝·설비·결함에 연결돼요','<button class="btn"'+A('interview')+'>'+I('msg')+'매뉴얼 인터뷰</button><button class="btn"'+A('capture')+'>'+I('know')+'딸깍 캡처<span class="kbd" style="margin-left:4px">Ctrl ⇧ K</span></button>');
  h+='<div class="row-f" style="margin-bottom:var(--gap)"><div class="seg">'+tys.map(function(t){return '<button'+A('knty:'+t)+' aria-pressed="'+(S.knTy===t)+'">'+t+(t==='검토 대기'&&dr?' '+dr:'')+'</button>';}).join('')+'</div></div>';
  var list=all.filter(function(k){return S.knTy==='전체'||(S.knTy==='검토 대기'?k.st==='초안':k.ty===S.knTy);});
  var tc={'디펙 노하우':'c-yellow','트러블슈팅':'c-orange','매뉴얼':'c-blue','FAQ':'c-green','결정 기록':'c-indigo'};
@@ -4074,7 +4196,7 @@ function openItem(id){
   h+='<div style="margin:14px 0 4px"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=it.stage?(it.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="seg5-l" style="margin-top:4px"><span>새 요청</span><span>담당 배정</span><span>진행</span><span>회신</span><span>완료</span></div></div></div>';
   h+='<div class="sh-b"><dl class="fl" style="margin:12px 0 16px">'+fieldRow('스텝','<button class="chip"'+A('step:'+it.p+'/'+it.s+'/his')+'>'+esc(productLabel(it.p))+' '+esc(it.s)+'</button>')+fieldRow('필요한 것','<div class="row-f" style="flex-wrap:wrap;gap:4px">'+chip('Defect map ✓','c-green')+chip('리뷰 이미지 ✓','c-green')+chip(it.id==='R-2431'?'비교 Lot W03 ✓ (08:12 추가)':'비교 Lot ✗','c-'+(it.id==='R-2431'?'green':'orange'))+'</div>')+fieldRow('설명',esc(it.id==='R-2431'?'W05에서 엣지 쪽 결함이 지난주 대비 많이 늘었습니다. 공정 문제인지 검사 쪽인지 내일 오전 공정 회의 전에 알고 싶습니다.':it.t))+fieldRow('예상',esc(it.eta))+'</dl>'+
    (it.id==='R-2431'?'<div class="aib"><div class="ai-t">'+I('spark')+'원인 후보 · 스텝 이력에서 찾음</div><p style="font-size:12.5px;margin-top:6px">12/03 공정 변경 C-0052(Reveal Si 식각량 +0.4µm) 다음 날부터 3150 DF 결함 수가 3.1배. 리뷰 결과 대부분 오경보(I-0409).</p></div>':'')+'</div>';
-  h+='<div class="sh-f">'+(it.stage<4?'<button class="btn pri ai"'+A('reply:'+it.id)+'>'+I('spark')+'회신 초안</button>':'')+'<button class="btn"'+A('copylink:item/'+it.id)+'>'+I('link')+'링크 복사</button></div>';
+  h+='<div class="sh-f">'+(it.stage<4?'<button class="btn pri"'+A('reply:'+it.id)+'>'+I('doc')+'회신 초안</button>':'')+'<button class="btn"'+A('copylink:item/'+it.id)+'>'+I('link')+'링크 복사</button></div>';
  } else if(k==='ven'){var w=wait(it);
   h='<div class="sh-h">'+shTop('설비사 건 · '+esc(it.v)+' · '+esc(it.tool),'item/'+it.id,'item/'+it.id)+'<div class="sh-t">'+esc(it.t)+'</div><div class="sh-m"><span class="mono">'+it.id+'</span> · '+esc(it.type)+' · '+av(it.who)+' '+esc(it.who)+' · 다음 확인 '+esc(it.next)+'</div>';
   h+='<div style="margin:14px 0 4px"><div class="seg5 s7">'+D.VSTAGES.map(function(s,i){return '<i class="'+(i<=it.stage?'on':'')+'"></i>';}).join('')+'</div><div class="seg5-l" style="grid-template-columns:repeat(7,1fr);margin-top:4px">'+D.VSTAGES.map(function(s){return '<span>'+s+'</span>';}).join('')+'</div></div></div>';
@@ -4204,24 +4326,9 @@ var MAILS={
 };
 function mailModal(id){var m=MAILS[id],lang=S.mailLang||'ko',isEsc=id==='V-0118';
  openModal(mh(isEsc?'에스컬레이션 메일 초안':'독촉 메일 초안',id+' 이력을 요약해 만들었어요 · 보내는 건 메일 프로그램에서',tile('ai'))+'<div class="m-b"><div class="row-f" style="margin-bottom:10px"><div class="seg"><button'+A('mlang:ko:'+id)+' aria-pressed="'+(lang==='ko')+'">한국어</button><button'+A('mlang:en:'+id)+' aria-pressed="'+(lang==='en')+'">English</button></div><span class="sp"></span>'+chip('AI 초안','c-purple')+'</div><textarea class="ta" style="min-height:250px" id="mi-mail">'+esc(m[lang])+'</textarea><div class="t3" style="font-size:11.5px;margin-top:8px">'+(isEsc?'확인할 것: 로그 첨부 · 수치(23% → 4%)는 12/09 기준 · 참조에 MI 그룹장':'확인할 것: DF-02 오류 로그 첨부 · 기한(12/11)이 Lot 일정과 맞는지')+'</div></div><div class="m-f"><button class="btn"'+A('copyta:mi-mail')+'>'+I('copy')+'복사</button><span class="sp"></span><button class="btn pri"'+A('sent:'+id)+'>보냈어요로 표시</button></div>');}
-function replyModal(id){
- var txt='최TD님, LOT-T014 W05 엣지 결함 증가 건 회신드립니다.\n\n결론: 늘어난 결함의 대부분(약 80%)은 12/03 공정 변경(C-0052, Reveal Si 식각량 +0.4µm) 뒤 표면 밝기가 바뀌어 생긴 오경보로 보입니다. 실제 결함(Cu 돌출·잔여 Si)은 W03(변경 전)과 큰 차이가 없습니다.\n\n근거\n1. W05 리뷰 120개 중 96개(80%)가 오경보 — 리뷰 이미지 첨부\n2. 실제 결함 수 W03 14개 vs W05 17개\n3. Cu 돌출 높이(3160 계측)는 기준 안\n\n다음\nPRP v4(오경보 필터)를 12/12에 검증하고, 같은 웨이퍼로 다시 측정한 결과를 공유드리겠습니다.\n\n김MI 드림';
- openModal(mh('회신 초안 · '+id,'요청·스텝 이력·리뷰 결과로 만들었어요',tile('ai'))+'<div class="m-b"><div style="padding:9px 12px;border-radius:10px;background:color-mix(in srgb,var(--orange) 10%,transparent);color:var(--orange-t);font-size:12px;margin-bottom:10px">사람이 확인할 것: "80%"는 리뷰 120개 기준이에요. 결론 문장을 직접 확인해 주세요.</div><textarea class="ta" style="min-height:270px" id="mi-reply">'+esc(txt)+'</textarea></div><div class="m-f"><button class="btn"'+A('copyta:mi-reply')+'>'+I('copy')+'복사</button><span class="sp"></span><button class="btn pri"'+A('replied:'+id)+'>'+I('send')+'회신 저장 · 요청자에게 알림</button></div>');}
 function weeklyModal(){var ex=exceptions();
  var txt='[광학검사 파트 주간보고 · 12/7~12/11]\n\n■ 이번 주 한 일\n· HBM4-A 셋업률 64% → 68% (PRP 연동 2: 3120, 3160)\n· DF 자동 분류 모델 m2.3 전 DF 설비 적용 완료 (E-0028 채택)\n· 이슈 종결 3건, 지식 카드 +14 (재사용 63회)\n\n■ 다음 주 할 일\n· HBM4-A 3150 PRP v4 검증·연동 (Lot 12/13 도착 전)\n· HB-TEST 첫 본딩 Lot(12/14) 오버레이·SAT 대응\n· E-0031 IR 검사기 데모 결론 (12/11)\n\n■ 이슈·요청 사항\n'+ex.map(function(e){return '· '+(e.lv==='red'?'[위험] ':'[주의] ')+e.t;}).join('\n')+'\n\n■ 숫자\n· 요청 회신 중앙값 0.8일 (목표 1일) · 설비사 응답 대기 5일 초과 2건';
  openModal(mh('주간보고 초안','이번 주 활동 이력에서 자동으로 만들었어요 · 문장만 다듬으세요',tile('ai'))+'<div class="m-b"><textarea class="ta" style="min-height:320px" id="mi-weekly">'+esc(txt)+'</textarea></div><div class="m-f"><button class="btn"'+A('copyta:mi-weekly')+'>'+I('copy')+'복사</button><span class="sp"></span><button class="btn pri"'+A('toast:주간보고 페이지를 만들었어요 · 60 사람/이파트장/주간보고/2026-12-2주')+'>Confluence 페이지로 만들기</button></div>');}
-var CAPTXT='[MI 계측 단톡방] 12/09 16:42\n최계측: 1310 오버레이 마크 인식 실패 계속 나와요 23% 정도\n윤본딩: 본딩하고 나면 위쪽 웨이퍼 막 때문에 마크 대비가 확 떨어지더라고요\n최계측: 조명 세기 15% 올리고 초점 오프셋 -0.2 주니까 좀 나아짐\n최계측: 마크 템플릿도 본딩 후 이미지로 다시 등록했어요 → 4%까지 떨어짐\n이파트장: 오 좋네요 이거 정리 좀 해둡시다. 연락은 010-1234-5678로 주세요';
-function captureModal(phase){
- phase=phase||1;var steps=['붙여넣기','AI 정리','확인·저장'];
- var top=mh('딸깍 캡처','메신저·메일 내용을 붙여넣으면 지식 카드 초안이 돼요',tile('ai'))+'<div class="row-f" style="padding:0 18px 6px;gap:6px">'+steps.map(function(s,i){return chip((i+1)+' '+s,i+1===phase?'c-purple':i+1<phase?'c-green':'c-gray');}).join('')+'</div>';
- if(phase===1)return openModal(top+'<div class="m-b"><div class="row-f" style="margin-bottom:8px"><div class="seg"><button aria-pressed="true">메신저</button><button'+A('toast:메일은 mi-kb 주소로 전달하거나 .eml 파일을 끌어다 놓아요')+' aria-pressed="false">메일</button><button'+A('toast:캡처 이미지는 첨부로 저장하고 글자는 사람이 확인해요')+' aria-pressed="false">이미지</button></div><span class="sp"></span><span class="t3" style="font-size:11.5px">원문은 저장하지 않고 링크만 남겨요</span></div><textarea class="ta" id="mi-cap" autofocus style="min-height:170px">'+esc(CAPTXT)+'</textarea></div><div class="m-f"><span class="t3" style="font-size:11.5px">전화번호·사번·고객사명은 저장 전에 가려요</span><span class="sp"></span><button class="btn pri ai"'+A('cap:2')+'>'+I('spark')+'AI로 정리</button></div>');
- if(phase===2){openModal(top+'<div class="m-b"><div class="aib"><div class="ai-t">'+I('spark')+'사내 LLM이 정리하는 중…</div><div class="t3" style="font-size:12px;margin-top:4px">증상·원인·조치 찾는 중 · 스텝·설비 연결 중 · 개인정보 가리는 중</div><div class="shim" style="width:92%"></div><div class="shim" style="width:76%"></div><div class="shim" style="width:84%"></div><div class="shim" style="width:58%"></div></div></div><div class="m-f"><span class="t3" style="font-size:11.5px">작업 큐 경유 · 보통 5~15초</span></div>');setTimeout(function(){if(el.modal.classList.contains('on'))captureModal(3);},1400);return;}
- openModal(top+'<div class="m-b"><dl class="fl"><dt>유형</dt><dd><div class="seg"><button aria-pressed="false">디펙 노하우</button><button aria-pressed="true">트러블슈팅</button><button aria-pressed="false">매뉴얼</button><button aria-pressed="false">FAQ</button></div></dd>'+
-  '<dt>제목</dt><dd><input class="in" value="본딩 후 오버레이 마크 인식 실패 대응 (조명·초점·템플릿)"></dd><dt>증상</dt><dd><input class="in" value="HB-TEST 1310 오버레이 마크 인식 실패 23%"></dd><dt>원인</dt><dd><input class="in" value="본딩 후 상부 웨이퍼 막질로 마크 대비 저하"></dd><dt>조치</dt><dd><input class="in" value="조명 세기 +15%, 초점 오프셋 -0.2µm, 본딩 후 이미지로 마크 템플릿 재등록"></dd><dt>결과</dt><dd><input class="in" value="인식 실패 23% → 4%"></dd>'+
-  '<dt>연결</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+chip('HB-TEST 1310','c-blue')+chip('OVL-02','c-blue')+chip('I-0412','c-blue')+'<button class="chip"'+A('toast:스텝·설비·결함·일 번호를 검색해 연결해요')+'>+ 연결</button></div></dd></dl>'+
-  '<div style="margin-top:12px;display:grid;gap:8px"><div class="row-f" style="font-size:12px;padding:8px 10px;border-radius:9px;background:var(--fill)">'+I('check').replace('<svg','<svg style="width:15px;height:15px;color:var(--green)"')+'전화번호 1개를 가렸어요 · 원문은 단톡방 링크로만 남겨요</div><div class="row-f" style="font-size:12px;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--orange) 10%,transparent);color:var(--orange-t)">'+I('iss').replace('<svg','<svg style="width:15px;height:15px"')+'확인 필요: 4%가 몇 Lot 기준인지 대화에 없어요</div><div class="row-f" style="font-size:12px;padding:8px 10px;border-radius:9px;background:var(--fill)">'+I('know').replace('<svg','<svg style="width:15px;height:15px;color:var(--yellow-t)"')+'비슷한 카드 K-0149 "오버레이 마크 인식 실패 시 1차 점검"<span class="sp"></span><button class="btn sm"'+A('capmerge')+'>합치기</button></div></div></div>'+
-  '<div class="m-f"><button class="btn ghost"'+A('cap:1')+'>다시 정리</button><span class="sp"></span><span class="t3" style="font-size:11.5px">검토자: 이파트장</span><button class="btn pri"'+A('capsave')+'>'+I('check')+'초안으로 저장</button></div>');
-}
 function changeModal(){
  openModal(mh('공정 변경 알리기','1분이면 끝나요 · 영향받는 MI 포인트 담당에게 자동으로 확인 요청이 가요',tile('chg'))+'<div class="m-b"><dl class="fl"><dt>스텝</dt><dd><input class="in" id="mi-chs" placeholder="스텝 코드나 이름 (예: 2160, CMP)" autofocus value="2160"><div id="mi-chlist" style="margin-top:6px"></div></dd><dt>바꾸는 것</dt><dd><input class="in" value="CMP 슬러리 A → B (선택비 개선)"></dd><dt>적용</dt><dd><div class="row-f"><input class="in" value="LOT-T020부터" style="flex:1"><input class="in" value="12/12" style="width:90px"></div></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px">MI 확인 기한: 24시간</span><span class="sp"></span><button class="btn pri"'+A('chsave')+'>알리기</button></div>',function(m){var inp=m.querySelector('#mi-chs');var up=function(){var q=inp.value.trim();var hits=[];D.products.forEach(function(p){if(p.id!=='HBM4-A'&&p.id!=='HB-TEST')return;pts(p.id).forEach(function(x){if(q&&(x.code.indexOf(q)===0||x.name.indexOf(q)>=0))hits.push(x);});});
   m.querySelector('#mi-chlist').innerHTML=hits.slice(0,4).map(function(x){return '<div class="row-f" style="font-size:12px;padding:5px 2px">'+chip(x.pid+' '+x.code,'c-blue')+'<span>'+esc(x.name)+' · '+esc(x.m)+'</span><span class="sp"></span><span class="t3">영향 · '+esc(x.who)+'에게 확인 요청</span></div>';}).join('')||'<span class="t3" style="font-size:12px">맞는 스텝이 없어요. 코드 4자리나 공정 이름으로 찾아 보세요.</span>';};inp.addEventListener('input',up);up();});}
@@ -4585,7 +4692,7 @@ function evCloseModal(id){
  openModal(mh('결론 쓰고 종료 · '+id,'결론 한 줄과 "이어서 하려면"이 있어야 닫혀요',tile('evl'))+'<div class="m-b"><dl class="fl"><dt>결과</dt><dd><div class="seg" id="mi-evres"><button'+A('evres:채택')+' aria-pressed="false">채택</button><button'+A('evres:기각')+' aria-pressed="false">기각</button><button'+A('evres:보류')+' aria-pressed="true">보류</button><button'+A('evres:중단')+' aria-pressed="false">중단</button></div></dd><dt>결론</dt><dd><input class="in" id="mi-evc" autofocus placeholder="예: 측정 2차까지 A·B 반복성 차이 없음(±0.3µm)"></dd><dt>이어서</dt><dd><input class="in" id="mi-evn" placeholder="예: 샘플 3장 확보 시 측정 3차부터 재개"></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px" id="mi-evhint">결론을 쓰면 종료할 수 있어요</span><span class="sp"></span><button class="btn pri" id="mi-evok" disabled style="opacity:.5"'+A('evdone:'+id)+'>종료</button></div>',function(m){var c=m.querySelector('#mi-evc'),ok=m.querySelector('#mi-evok');c.addEventListener('input',function(){var on=c.value.trim().length>3;ok.disabled=!on;ok.style.opacity=on?1:.5;});});S.evPick='보류';}
 function interviewModal(){
  openModal(mh('매뉴얼 인터뷰','AI가 질문 10개를 하나씩 해요 · 말하듯 짧게 답하면 SOP 초안이 돼요',tile('ai'))+'<div class="m-b"><dl class="fl"><dt>주제</dt><dd><input class="in" value="OVL-02 오버레이 레시피 셋업" autofocus></dd><dt>전문가</dt><dd><div class="row-f">'+av('최계측')+'최계측 <span class="t3">· 스킬 수준 3</span></div></dd></dl><div class="aib" style="margin-top:14px"><div class="ai-t">'+I('spark')+'질문 1 / 10</div><p style="font-size:13px;margin-top:6px">셋업을 시작하기 전에 꼭 챙겨야 하는 준비물과 확인할 것은 무엇인가요?</p><textarea class="ta" style="min-height:70px;margin-top:8px;background:var(--surface)" placeholder="예: 기준 웨이퍼, 마크 좌표 파일, 이전 PRP…"></textarea></div><div class="t3" style="font-size:11.5px;margin-top:10px">약 30분 · 끝나면 목적·범위·준비물·절차·판정 기준·자주 하는 실수 틀로 정리해요</div></div><div class="m-f"><span class="sp"></span><button class="btn pri"'+A('toast:인터뷰를 저장했어요 · 이어서 답하면 SOP 초안이 만들어져요')+'>다음 질문</button></div>');}
-function shortcutsModal(){openModal(mh('키보드 단축키')+'<div class="m-b"><dl class="fl" style="grid-template-columns:96px 1fr">'+[['Ctrl K  또는  /','무엇이든 찾기 · 실행'],['Ctrl ⇧ K','딸깍 캡처'],['N',PLAIN?'새로 만들기':'새로 만들기 (요청자 화면은 문의하기)'],['1~7','사이드바 메뉴 순서대로 이동 · 입력 중에는 무시'],['Ctrl ⇧ .','밀도 바꾸기 (촘촘 · 보통 · 여유)'],['Esc','시트·창 닫기'],['?','이 목록'],['일지','Enter 새 줄 · Tab / ⇧Tab 들여·내어쓰기 · Ctrl+. 글머리 · Ctrl+1 표시 · Ctrl+Enter 완료 · Alt+↑↓ 줄 옮기기 · Ctrl+⇧+Enter 할일로'],['구조','↑↓ 이동 · ←→ 접기·펼치기 · Enter 열기 · 끌어 놓아 값 바꾸기'],['이미지','← → 넘기기 · Esc 닫기']].filter(function(s){return PLAIN?!['Ctrl ⇧ K','구조','이미지'].includes(s[0]):s[0]!=='1~7';}).map(function(s){return '<dt><span class="kbd" style="height:auto;padding:3px 6px">'+s[0]+'</span></dt><dd style="padding-top:3px">'+s[1]+'</dd>';}).join('')+'</dl></div>');}
+function shortcutsModal(){openModal(mh('키보드 단축키')+'<div class="m-b"><dl class="fl" style="grid-template-columns:96px 1fr">'+[['Ctrl K  또는  /','무엇이든 찾기 · 실행'],['Ctrl ⇧ K','딸깍 캡처'],['N',PLAIN?'새로 만들기':'새로 만들기 (요청자 화면은 문의하기)'],['1~7','사이드바 메뉴 순서대로 이동 · 입력 중에는 무시'],['Ctrl ⇧ .','밀도 바꾸기 (촘촘 · 보통 · 여유)'],['Esc','시트·창 닫기'],['?','이 목록'],['일지','Enter 새 줄 · Tab / ⇧Tab 들여·내어쓰기 · Ctrl+. 글머리 · Ctrl+1 표시 · Ctrl+Enter 완료 · Alt+↑↓ 줄 옮기기 · Ctrl+⇧+Enter 할일로'],['구조','↑↓ 이동 · ←→ 접기·펼치기 · Enter 열기 · 끌어 놓아 값 바꾸기'],['이미지','← → 넘기기 · Esc 닫기']].filter(function(s){return PLAIN?!['구조','이미지'].includes(s[0]):s[0]!=='1~7';}).map(function(s){return '<dt><span class="kbd" style="height:auto;padding:3px 6px">'+s[0]+'</span></dt><dd style="padding-top:3px">'+s[1]+'</dd>';}).join('')+'</dl></div>');}
 
 /* ══════════════ 팔레트 ══════════════ */
 var palSel=0,palItems=[];
@@ -4601,7 +4708,7 @@ function palIndex(){var L=[];
  D.cases.forEach(function(c){L.push({g:'결함 사례',t:c.id+' '+c.t,s:c.p+' '+c.s+' · '+c.doi+' '+doiN(c.doi)+' · '+c.cause[0],ic:'target',a:'case:'+c.id});});
  D.notes.forEach(function(n){L.push({g:'노트',t:n.t,s:n.sp,ic:'note',a:'go:notes/'+n.id});});
  Object.keys(LENS).forEach(function(id){L.push({g:'실행',t:'렌즈: '+LENS[id].n,s:'',ic:'lens',a:'lens:'+id});});
- [['딸깍 캡처','capture','spark'],['새 이슈 기록','newissue','iss'],['문의하기','ask','req'],['공정 변경 알리기','change','chg'],['주간보고 초안','weekly','doc'],['시작 가이드','guide','spark'],['엑셀에서 제품·스텝 가져오기','imp','upload'],['라이트·다크 바꾸기','theme','moon'],['밀도: 촘촘','density:compact','rows'],['밀도: 보통','density:normal','rows'],['밀도: 여유','density:cozy','rows'],['화면 편집 (위젯)','wedit','widget'],['결함 사례 등록','csnew','target'],['새 노트','newnote','note'],['키보드 단축키','shortcuts','kbd'],['목업 처음 상태로 (내가 쓴 일지·배치 지우기)','demoreset','reset']].filter(function(x){return !PLAIN||['ask','guide','imp','theme','density:compact','density:normal','density:cozy','wedit','shortcuts'].indexOf(x[1])>=0;}).forEach(function(x){L.push({g:'실행',t:x[0],s:'',ic:x[2],a:x[1]});});
+ [['딸깍 캡처','capture','know'],['새 이슈 기록','newissue','iss'],['문의하기','ask','req'],['공정 변경 알리기','change','chg'],['주간보고 초안','weekly','doc'],['시작 가이드','guide','spark'],['엑셀에서 제품·스텝 가져오기','imp','upload'],['라이트·다크 바꾸기','theme','moon'],['밀도: 촘촘','density:compact','rows'],['밀도: 보통','density:normal','rows'],['밀도: 여유','density:cozy','rows'],['화면 편집 (위젯)','wedit','widget'],['결함 사례 등록','csnew','target'],['새 노트','newnote','note'],['키보드 단축키','shortcuts','kbd'],['목업 처음 상태로 (내가 쓴 일지·배치 지우기)','demoreset','reset']].filter(function(x){return !PLAIN||['capture','ask','guide','imp','theme','density:compact','density:normal','density:cozy','wedit','shortcuts'].indexOf(x[1])>=0;}).forEach(function(x){L.push({g:'실행',t:x[0],s:'',ic:x[2],a:x[1]});});
  return L.concat(modules.search());}
 function openPal(){el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
  el.pal.classList.add('on');el.mscrim.classList.add('on');var q=el.pal.querySelector('#mi-pq');palSel=0;palList('');q.addEventListener('input',function(){palSel=0;palList(q.value);});
@@ -4656,9 +4763,8 @@ function act(a,node){
  case 'stall':S.stallOpen=!S.stallOpen;if(S.view!=='today')go('today');else render(true);break;
  case 'bump':if(PLAIN)break;var key=v;S.stageAdj[key]=(S.stageAdj[key]||0)+1;var bp=key.split('/'),bx=pt(bp[0],bp[1]);if(key==='HBM4-A/3150')S.done['S-0218']=bx.stage>=3?1:0;render(true);if(S.sheet&&S.stepRef===key)openStep(bp[0],bp[1],S.stepTab);
   toast(bp[0]+' '+bp[1]+' → '+D.STAGES[bx.stage],function(){S.stageAdj[key]--;if(key==='HBM4-A/3150')delete S.done['S-0218'];render(true);if(S.sheet&&S.stepRef===key)openStep(bp[0],bp[1],S.stepTab);});break;
- case 'reply':replyModal(v);break;
- case 'replied':closeModal();S.done[v]=1;render(true);toast(v+' 회신을 저장했어요 · 최TD에게 알림');break;
- case 'nudge':case 'esc':mailModal(v);break;
+ case 'reply':case 'nudge':modules.dispatch('mod','drafts:'+k+'/'+v);break;
+ case 'esc':mailModal(v);break;
  case 'mlang':var ml=v.split(':');S.mailLang=ml[0];mailModal(ml[1]);break;
  case 'sent':closeModal();S.vWait[v]=0;if(v==='V-0116')S.done['V-0116']=1;render(true);toast(v+' 보냄으로 표시 · 다음 확인 12/14');break;
  case 'copyta':var ta=host.querySelector('#'+v);if(ta){copyText(ta.value);}toast('복사했어요');break;
@@ -4670,10 +4776,7 @@ function act(a,node){
  case 'approve':S.knApproved=S.knApproved||{};D.know.concat(S.extraKnow).forEach(function(k){if(k.id===v){k.st='게시';k.ok='12/10';}});closeSheet();if(!D.know.concat(S.extraKnow).some(function(k){return k.st==='초안';}))S.done['K-REVIEW']=1;render(true);toast(v+' 게시했어요 · 연결된 스텝 카드에 보여요');break;
  case 'reconfirm':D.know.forEach(function(k){if(k.id===v){k.st='게시';k.ok='12/10';}});closeSheet();render(true);toast(v+' 확인일을 오늘로 갱신했어요');break;
  case 'helpful':D.know.forEach(function(k){if(k.id===v)k.help++;});openKnow(v);toast('도움 1을 더했어요');break;
- case 'capture':closePal();captureModal(1);break;
- case 'cap':captureModal(+v);break;
- case 'capmerge':closeModal();toast('K-0149에 조치·결과를 합친 개정 초안을 만들었어요 · 최계측 검토');break;
- case 'capsave':closeModal();S.extraKnow.unshift({id:'K-0160',ty:'트러블슈팅',t:'본딩 후 오버레이 마크 인식 실패 대응 (조명·초점·템플릿)',s:'본딩 후 상부 웨이퍼 막질로 마크 대비가 떨어진다. 조명 세기 +15%, 초점 -0.2µm, 본딩 후 이미지로 템플릿 재등록 → 23%에서 4%.',links:['HB-TEST 1310','OVL-02','I-0412'],who:'김MI',ok:'—',help:0,st:'초안',src:'메신저',ai:true});S.knTy='전체';delete S.done['K-REVIEW'];if(S.view==='know')render(true);else go('know');toast('K-0160 초안을 저장했어요 · 이파트장에게 검토 요청');break;
+ case 'capture':closePal();modules.dispatch('mod','drafts:capture');break;
  case 'interview':interviewModal();break;
  case 'change':closePal();changeModal();break;
  case 'chsave':closeModal();toast('C-0058 등록 · 김MI·최계측에게 24시간 안에 확인 요청');break;
@@ -4911,7 +5014,7 @@ function onKey(e){
  if(S.lb){if(e.key==='Escape')closeLB();else if(e.key==='ArrowLeft')openLB(S.lb.id,S.lb.i-1);else if(e.key==='ArrowRight')openLB(S.lb.id,S.lb.i+1);else return false;e.preventDefault();return true;}
  if((e.ctrlKey||e.metaKey)&&e.shiftKey&&(e.code==='Period'||e.key==='>'||e.key==='.')){e.preventDefault();act('density');return true;}
  if(e.key==='Escape'){if(el.pal.classList.contains('on'))closePal();else if(el.modal.classList.contains('on'))closeModal();else if(el.pop.classList.contains('on'))closePop();else if(S.sheet)closeSheet();else return false;return true;}
- if(!PLAIN&&(e.ctrlKey||e.metaKey)&&e.shiftKey&&(e.key==='K'||e.key==='k')){e.preventDefault();captureModal(1);return true;}
+ if((e.ctrlKey||e.metaKey)&&e.shiftKey&&(e.key==='K'||e.key==='k')){e.preventDefault();act('capture');return true;}
  if((e.ctrlKey||e.metaKey)&&(e.key==='k'||e.key==='K')){e.preventDefault();openPal();return true;}
  if(typing||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return false;
  if(PLAIN&&/^[1-7]$/.test(e.key)&&!e.shiftKey&&!S.sheet&&![el.modal,el.pop,el.pal].some(function(x){return x.classList.contains('on');})){
@@ -4989,11 +5092,11 @@ route();
 var demo=qs.get('demo');
 if(demo){setTimeout(function(){
  if(demo==='palette'){openPal();var q=host.querySelector('#mi-pq');q.value='3150';palList('3150');}
- else if(demo==='capture')captureModal(3);
+ else if(demo==='capture')act('capture');
  else if(demo==='tip'){var t=host.querySelector('.term[data-t="DF"]');if(t)t.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));}
  else if(demo==='lens'){var b=host.querySelector('[data-a="lensmenu"]');act('lensmenu',b);}
  else if(demo==='weekly')weeklyModal();
- else if(demo==='nudge')mailModal('V-0116');
+ else if(demo==='nudge')act('nudge:V-0116');
  else if(demo==='wedit')act('wedit');
  else if(demo==='case')openCase('DC-0231');
  else if(demo==='lb'){openCase('DC-0219');openLB('DC-0219',3);}
