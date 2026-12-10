@@ -14,9 +14,10 @@ src = root / "src/mi-platform-v4"
 css = (src / "style.css").read_text(encoding="utf-8")
 data = (src / "data.js").read_text(encoding="utf-8")
 store = (src / "store.js").read_text(encoding="utf-8")
+imp = (src / "import.js").read_text(encoding="utf-8")
 app = (src / "app.js").read_text(encoding="utf-8")
 
-for name, text in (("style.css", css), ("data.js", data), ("store.js", store), ("app.js", app)):
+for name, text in (("style.css", css), ("data.js", data), ("store.js", store), ("import.js", imp), ("app.js", app)):
     if "]]>" in text:
         sys.exit(f"{name} 에 ']]>' 가 있어 CDATA 로 감쌀 수 없습니다")
     if "</script" in text.lower():
@@ -28,7 +29,7 @@ NOTE = "<!-- MI 플랫폼 v4 목업 · 합성 데이터 · Confluence 페이지 
 def body(host):
     attr = ' data-host="confluence"' if host == "confluence" else ""
     return (f'{NOTE}\n<div id="mi"{attr} aria-label="MI 플랫폼">\n'
-            f"<style>\n{css}\n</style>\n<script>\n{data}\n</script>\n<script>\n{store}\n</script>\n<script>\n{app}\n</script>\n</div>")
+            f"<style>\n{css}\n</style>\n<script>\n{data}\n</script>\n<script>\n{store}\n</script>\n<script>\n{imp}\n</script>\n<script>\n{app}\n</script>\n</div>")
 
 
 html = ('<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8">'

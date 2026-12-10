@@ -68,7 +68,7 @@ ST.connect=function(){
 function snapshot(){
  var pref={},jr={};
  try{Object.keys(localStorage).forEach(function(k){if(k.indexOf(PREFIX)!==0)return;var n=k.slice(PREFIX.length),v=localStorage.getItem(k);
-  if(n==='rl'||n==='req'||n==='owner')return;(SYNC_KEYS[n]?jr:pref)[n]=v;});}catch(e){}
+  if(n==='rl'||n==='req'||n==='owner'||n==='data')return;(SYNC_KEYS[n]?jr:pref)[n]=v;});}catch(e){}
  return{pref:pref,jr:jr};
 }
 function keyOf(kind){return 'mi.'+kind+'.'+safe(ST.s.user);}
