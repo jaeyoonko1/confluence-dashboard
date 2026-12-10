@@ -1737,21 +1737,39 @@ function palIndex(){var L=[];
  D.requests.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.p+' '+i.s+' · '+i.from,ic:'req',a:'item:'+i.id});});
  D.vendors.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.v+' · '+i.tool,ic:'ven',a:'item:'+i.id});});
  D.evals.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.res,ic:'evl',a:'item:'+i.id});});
- D.know.forEach(function(k){L.push({g:'지식',t:k.id+' '+k.t,s:k.ty,ic:'know',a:'kc:'+k.id});});
+ D.know.concat(S.extraKnow).forEach(function(k){L.push({g:'지식',t:k.id+' '+k.t,s:k.ty,ic:'know',a:'kc:'+k.id});});
  D.cases.forEach(function(c){L.push({g:'결함 사례',t:c.id+' '+c.t,s:c.p+' '+c.s+' · '+c.doi+' '+doiN(c.doi)+' · '+c.cause[0],ic:'target',a:'case:'+c.id});});
  D.notes.forEach(function(n){L.push({g:'노트',t:n.t,s:n.sp,ic:'note',a:'go:notes/'+n.id});});
  Object.keys(LENS).forEach(function(id){L.push({g:'실행',t:'렌즈: '+LENS[id].n,s:'',ic:'lens',a:'lens:'+id});});
  [['딸깍 캡처','capture','know'],['새 이슈 기록','newissue','iss'],['문의하기','ask','req'],['공정 변경 알리기','change','chg'],['주간보고 초안','weekly','doc'],['시작 가이드','guide','spark'],['엑셀에서 제품·스텝 가져오기','imp','upload'],['라이트·다크 바꾸기','theme','moon'],['밀도: 촘촘','density:compact','rows'],['밀도: 보통','density:normal','rows'],['밀도: 여유','density:cozy','rows'],['화면 편집 (위젯)','wedit','widget'],['결함 사례 등록','csnew','target'],['새 노트','newnote','note'],['키보드 단축키','shortcuts','kbd'],['목업 처음 상태로 (내가 쓴 일지·배치 지우기)','demoreset','reset']].filter(function(x){return !PLAIN||['capture','ask','guide','imp','theme','density:compact','density:normal','density:cozy','wedit','shortcuts'].indexOf(x[1])>=0;}).forEach(function(x){L.push({g:'실행',t:x[0],s:'',ic:x[2],a:x[1]});});
  L.push({g:'실행',t:'내 화면 만들기',s:'화면 설정',ic:'widget',a:'ui:open'});
+ L.push({g:'실행',t:'통합 검색',s:'Ctrl/Cmd F · 앱과 Confluence',ic:'search',a:'search'});
  return L.concat(modules.search());}
-function openPal(){el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
+var searchSession;
+function openSearch(){
+ if(el.pal.classList.contains('on'))closePal();
+ var previous=document.activeElement;
+ el.pal.classList.add('on');el.mscrim.classList.add('on');
+ searchSession=miSearch({panel:el.pal,store:MI_STORE,index:palIndex,extra:S.extraReq,notes:orderedNotes(),journal:S.jr,todos:S.todos,byUid:D.byUid,
+  esc:esc,act:act,close:closePal,previous:previous,openRequest:function(row){
+   var i=S.extraReq.findIndex(r=>r.id===row.id);
+   if(i<0)S.extraReq.push(row);else S.extraReq[i]=row;
+   openItem(row.id);
+  }});
+}
+function openPal(){if(searchSession)closePal();el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
  el.pal.classList.add('on');el.mscrim.classList.add('on');var q=el.pal.querySelector('#mi-pq');palSel=0;palList('');q.addEventListener('input',function(){palSel=0;palList(q.value);});
  q.addEventListener('keydown',function(e){if(e.key==='ArrowDown'){palSel=Math.min(palItems.length-1,palSel+1);palList(q.value,1);e.preventDefault();}else if(e.key==='ArrowUp'){palSel=Math.max(0,palSel-1);palList(q.value,1);e.preventDefault();}else if(e.key==='Enter'&&palItems[palSel]){var a=palItems[palSel].a;closePal();act(a);}});setTimeout(function(){q.focus();},30);}
 function palList(q,keep){var all=palIndex(),t=q.trim().toLowerCase();var res=t?all.filter(function(x){return (x.t+' '+x.s).toLowerCase().indexOf(t)>=0;}):all.filter(function(x){return x.g==='이동'||x.a==='capture'||x.a==='ask'||x.a==='step:HBM4-A/3150/his'||x.a==='weekly';});
  var groups={},order=[];res.forEach(function(x){if(!groups[x.g]){groups[x.g]=[];order.push(x.g);}if(groups[x.g].length<6)groups[x.g].push(x);});palItems=[];order.forEach(function(g){palItems=palItems.concat(groups[g]);});
  var i=0,h='';order.forEach(function(g){h+='<div class="pg">'+g+'</div>';groups[g].forEach(function(x){h+='<button class="po"'+A('pal:'+i)+' aria-selected="'+(i===palSel)+'"><span class="ic">'+I(x.ic)+'</span><span class="ell" style="flex:1">'+esc(x.t)+'</span><span class="t3 ell" style="font-size:12px;max-width:45%">'+esc(x.s)+'</span></button>';i++;});});
  el.pal.querySelector('.pl').innerHTML=h||'<div class="t3" style="padding:18px;text-align:center">"'+esc(q)+'"에 맞는 결과가 없어요</div>';var s=el.pal.querySelector('[aria-selected="true"]');if(s&&keep)s.scrollIntoView({block:'nearest'});}
-function closePal(){el.pal.classList.remove('on');if(!el.modal.classList.contains('on'))el.mscrim.classList.remove('on');if(inConf)root.focus({preventScroll:true});}
+function closePal(){
+ var previous=searchSession?.previous;
+ if(searchSession){searchSession.dispose();searchSession=null;}
+ el.pal.classList.remove('on');if(!el.modal.classList.contains('on'))el.mscrim.classList.remove('on');
+ if(previous?.isConnected)previous.focus({preventScroll:true});else if(inConf)root.focus({preventScroll:true});
+}
 
 /* ══════════════ 팝오버 · 토스트 · 풍선 ══════════════ */
 function openPop(anchor,html){var r=anchor.getBoundingClientRect(),hr=host.getBoundingClientRect();el.pop.innerHTML=html;var left=r.left-hr.left,top=r.bottom-hr.top+6;if(left+300>hr.width)left=hr.width-306;el.pop.style.left=left+'px';el.pop.style.top=top+'px';el.pop.classList.add('on');}
@@ -1787,6 +1805,7 @@ function act(a,node){
  case 'appwin':var w=window.open(appUrl(location.hash),'mi-app','width=1440,height=900');if(!w)toast('팝업이 막혔어요 · 주소창 오른쪽에서 허용해 주세요');break;
  case 'popout':window.open(appUrl('#/'+v),'_blank','width=900,height=900');break;
  case 'palette':openPal();break;
+ case 'search':openSearch();break;
  case 'pal':var it=palItems[+v];closePal();if(it)act(it.a);break;
  case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+ '<div data-team-lenses>'+screenUI.teamMenu()+'</div><div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');screenUI.fillTeam(el.pop.querySelector('[data-team-lenses]'));break;
  case 'lens':S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
@@ -1933,7 +1952,7 @@ host.addEventListener('click',function(e){var t=e.target.closest('[data-a]');
  if(!t||!host.contains(t)){var sb=e.target.closest('.seg button');if(sb&&host.contains(sb)){var sib=sb.parentNode.children;for(var i=0;i<sib.length;i++)sib[i].setAttribute('aria-pressed',sib[i]===sb?'true':'false');}return;}
  if(t.disabled)return;e.preventDefault();act(t.getAttribute('data-a'),t);});
 el.scrim.addEventListener('click',function(){closeSheet();});
-el.mscrim.addEventListener('click',function(){closeModal();closePal();});
+el.mscrim.addEventListener('click',function(){if(!searchSession)closeModal();closePal();});
 document.addEventListener('click',function(e){if(!el.pop.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-a="lensmenu"],[data-a="newmenu"],[data-a^="pass:"],[data-a="handoff"],[data-a^="sgmenu:"],[data-a="sgadd"]')))closePop();});
 /* ── 일지 편집기 이벤트 ── */
 var jNav=null,composingNote=false;
@@ -2098,6 +2117,11 @@ if(qs.get('mih')==='app'){document.documentElement.style.overflow='hidden';root.
 /* 단축키: 처리했으면 true. Confluence 안에서는 앱 영역에 포커스가 있을 때만 받고 Confluence 단축키(/, ? 등)로 새지 않게 막는다 */
 function onKey(e){
  if(e.isComposing||e.keyCode===229||composingNote)return false;
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'){
+  if(!searchSession){e.preventDefault();openSearch();}
+  return true;
+ }
+ if(searchSession)return searchSession.key(e);
  if(journalCapture.key(e))return true;
  if(journalCapture.active())return false;
  if(el.modal.classList.contains('on')&&el.modal.querySelector('[data-ui]')){

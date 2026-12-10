@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MI 플랫폼 v4 목업 (합성 데이터)</title><style>html,body{margin:0;height:100%;background:#1c1c1e}</style></head><body>
 <!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-version="2026-12-10 23:00" aria-label="MI 플랫폼">
+<div id="mi" data-version="2026-12-10 23:04" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -5233,6 +5233,172 @@ return {supported,bind,action,zip};
 
 </script>
 <script>
+/* 앱 검색은 팔레트를 열 때만 색인과 이벤트를 만든다. */
+function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc, act, close, previous, openRequest}) {
+ const rows = index().filter(row => row.g !== '실행' && row.g !== '이동');
+ for (const r of extra) rows.push({t:r.id+' '+r.t, s:[r.desc,r.from,r.who].filter(Boolean).join(' · '), a:'item:'+r.id});
+ for (const t of todos) rows.push({t:t.id+' '+t.t, s:t.who, a:'item:'+t.id});
+ for (const n of notes) rows.push({t:n.title, s:(journal[n.id] || []).map(l => l.t).join(' '), a:'go:notes/'+n.id.replace('/','-')});
+ panel.innerHTML = '<section role="dialog" aria-label="통합 검색"><div class="pi"><input aria-label="통합 검색어" placeholder="앱과 Confluence 검색" autocomplete="off"><button class="kbd" data-find="close" aria-label="검색 닫기">Esc</button></div>'+
+  '<div class="seg" aria-label="서버 검색 범위"><button data-find="space" aria-pressed="true">현재 공간</button><button data-find="all" aria-pressed="false">전체 Confluence</button></div>'+
+  '<div class="pl"></div><div class="pf">↑↓ 이동 · Enter 열기 · Ctrl/Cmd F 브라우저 찾기</div></section>';
+ const input = panel.querySelector('input'), list = panel.querySelector('.pl');
+ const limit = 20;
+ let query = '', scope = 'space', local = [], remote = [], selected = 0, start = 0, next = 0;
+ let timer, controller, composing = false, message = '', retry = false;
+ let localMatches=[], localLimit=50, priorOffsets=[];
+ const cqlString = value => '"' + value.replace(/\\/g,'\\\\').replace(/"/g,'\\"') + '"';
+ function cancel() {
+  clearTimeout(timer);
+  controller?.abort();
+  controller = null;
+ }
+ function marked(value) {
+  const str = String(value || '');
+  if (!query) return esc(str);
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi');
+  let html = '', pos = 0;
+  for (const match of str.matchAll(re)) {
+   html += esc(str.slice(pos,match.index))+'<mark>'+esc(match[0])+'</mark>';
+   pos = match.index+match[0].length;
+  }
+  return html+esc(str.slice(pos));
+ }
+ function rowHtml(row, i) {
+  const detail = String(row.s || ''), at = detail.toLowerCase().indexOf(query.toLowerCase());
+  const offset = Math.max(0,at-20);
+  return '<button class="po" data-row="'+i+'" aria-selected="'+(i===selected)+'"><span class="ell">'+marked(row.t)+'</span><span class="t3 ell">'+marked(detail.slice(offset,offset+120))+'</span></button>';
+ }
+ function draw() {
+  list.innerHTML = '<div class="pg">앱 데이터</div>'+local.map(rowHtml).join('')+
+   (!local.length?'<div class="pg">'+(query?'일치하는 앱 항목이 없습니다':'검색어를 입력하세요')+'</div>':'')+
+   (local.length<localMatches.length?'<button class="btn sm" data-find="more">앱 결과 더 보기</button>':'')+
+   '<div class="pg">Confluence</div>'+remote.map((r,i)=>rowHtml(r,i+local.length)).join('')+
+   '<div class="pg" role="status">'+esc(message)+'</div>'+
+   (retry?'<button class="btn sm" data-find="retry">다시 검색</button>':'')+
+   (start?'<button class="btn sm" data-find="prev">이전 페이지</button>':'')+
+   (next?'<button class="btn sm" data-find="next">다음 페이지</button>':'');
+ }
+ function serverRow(page) {
+  const known = extra.find(r => r.page && String(r.page)===String(page.id));
+  const own = page.type==='page' && String(page.ancestors?.at(-1)?.id)===store.s.pid &&
+   page.metadata?.labels?.results?.some(l=>l.name==='mi-req');
+  const row = {t:page.title,s:page.space?.name || page.space?.key || '',id:page.id};
+  // 읽기용 제품·스텝 사본의 제목에는 원본 앱 페이지와 고정 키가 들어간다.
+  const tag = / · \[MI (\d+) ([^\s\]]+)(?: ([^\s\]]+))?\]$/.exec(page.title);
+  const product = tag && byUid[tag[2]], step = tag && byUid[tag[3]];
+  const copy = page.type==='page' && tag?.[1]===store.s.pid && product?.p &&
+   page.ancestors?.some(p=>String(p.id)===store.s.pid);
+  if (known) row.a='item:'+known.id;
+  else if (own) row.request=true;
+  else if (copy && !tag[3]) row.a='go:product/'+product.p;
+  else if (copy && step?.p===product.p && step.s) row.a='gridrow:'+tag[3];
+  else {
+   const link = page._links?.webui;
+   const url = new URL(link ? store.s.base+link : store.s.base+'/pages/viewpage.action?pageId='+encodeURIComponent(page.id), location.href);
+   if (url.origin===location.origin && /^https?:$/.test(url.protocol)) row.url=url.href;
+  }
+  return row;
+ }
+ async function fetchPage(offset) {
+  cancel();
+  const request = controller = new AbortController();
+  start=offset; next=0; remote=[]; retry=false;
+  if (selected>=local.length) selected=local.length;
+  message='검색 중…'; draw();
+  try {
+   const cql=(scope==='space'?'space='+cqlString(store.s.space)+' AND ':'')+'text ~ '+cqlString(query);
+   const params=new URLSearchParams({cql,start,limit,expand:'ancestors,metadata.labels,space'});
+   const res=await fetch(store.s.base+'/rest/api/content/search?'+params,{signal:request.signal,credentials:'same-origin',headers:{Accept:'application/json'}});
+   if (!res.ok) throw Error('HTTP '+res.status);
+   const data=await res.json();
+   if (request!==controller) return;
+   remote=data.results.map(serverRow);
+   next=data._links?.next && remote.length ? start+remote.length : 0;
+   message=remote.length?(start+1)+'–'+(start+remote.length)+'번째 결과':'일치하는 서버 결과가 없습니다';
+  } catch (err) {
+   if (request!==controller) return;
+   message='서버 검색 실패 · '+err.message; retry=true;
+  }
+  draw();
+ }
+ function refresh() {
+  cancel();
+  query=input.value.trim(); start=0; next=0; priorOffsets=[]; selected=0; retry=false; remote=[];
+  const lower=query.toLowerCase();
+  localMatches=query?rows.filter(r=>(r.t+' '+(r.s || '')).toLowerCase().includes(lower)):[];
+  localLimit=50; local=localMatches.slice(0,localLimit);
+  message='';
+  if (query) {
+   if (store.s.mode!=='online') message='Confluence 연결 후 서버 결과를 볼 수 있습니다';
+   else if (scope==='space' && !store.s.space) message='현재 공간을 확인할 수 없습니다';
+   else {message='검색 대기 중…'; timer=setTimeout(()=>fetchPage(0),250);}
+  }
+  draw();
+ }
+ async function choose(i) {
+  const row=i<local.length?local[i]:remote[i-local.length];
+  if (!row) return;
+  if (row.a) {close(); act(row.a); return;}
+  if (row.url) {window.open(row.url,'_blank','noopener,noreferrer'); close(); return;}
+  if (!row.request) return;
+  cancel();
+  const request=controller=new AbortController();
+  try {
+   const res=await fetch(store.s.base+'/rest/api/content/'+encodeURIComponent(row.id)+'/property/mi.item',{signal:request.signal,credentials:'same-origin'});
+   if (!res.ok) throw Error('HTTP '+res.status);
+   const {value}=await res.json();
+   if (controller!==request) return;
+   if (!/^R-\d+$/.test(value?.id)) throw Error('요청 ID를 확인할 수 없습니다');
+   close(); openRequest({...value,page:row.id});
+  } catch (err) {
+   if (controller===request) {message='항목 열기 실패 · '+err.message; draw();}
+  }
+ }
+ function click(e) {
+  const button=e.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('data-row')) {choose(Number(button.dataset.row));return;}
+  const action=button.dataset.find;
+  if (action==='close') {close();return;}
+  if (action==='space' || action==='all') {
+   scope=action;
+   for (const b of panel.querySelectorAll('.seg button')) b.setAttribute('aria-pressed',String(b===button));
+   refresh();
+  } else if (action==='next') {priorOffsets.push(start);fetchPage(next);}
+  else if (action==='prev') fetchPage(priorOffsets.pop() || 0);
+  else if (action==='more') {localLimit+=50;local=localMatches.slice(0,localLimit);draw();}
+  else if (action==='retry') fetchPage(start);
+  input.focus();
+ }
+ function key(e) {
+  if (composing || e.isComposing || e.keyCode===229) return false;
+  if (e.key==='Escape') {e.preventDefault();close();return true;}
+  if (e.key==='Tab') {
+   const controls=Array.from(panel.querySelectorAll('input,button'));
+   const edge=e.shiftKey?controls[0]:controls.at(-1);
+   if (e.target===edge) {e.preventDefault();(e.shiftKey?controls.at(-1):controls[0]).focus();return true;}
+  }
+  if (e.target!==input) return false;
+  if (e.key==='Enter') {e.preventDefault();choose(selected);return true;}
+  if (e.key!=='ArrowDown' && e.key!=='ArrowUp') return false;
+  e.preventDefault();
+  selected=Math.max(0,Math.min(local.length+remote.length-1,selected+(e.key==='ArrowDown'?1:-1)));
+  list.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected','false');
+  const button=list.querySelector('[data-row="'+selected+'"]');
+  button?.setAttribute('aria-selected','true'); button?.scrollIntoView({block:'nearest'});
+  return true;
+ }
+ panel.addEventListener('click',click);
+ input.addEventListener('compositionstart',()=>{composing=true;cancel();});
+ input.addEventListener('compositionend',()=>{composing=false;refresh();});
+ input.addEventListener('input',e=>{if (!composing && !e.isComposing) refresh();});
+ refresh(); input.focus();
+ return {previous,key,dispose(){cancel();panel.removeEventListener('click',click);panel.replaceChildren();}};
+}
+
+</script>
+<script>
 /* 속성에 공개된 제품과 스텝의 읽기용 Confluence 사본. 화면을 열 때는 실행하지 않는다. */
 var MI_STEP_PAGES=(function(){
 'use strict';
@@ -8040,21 +8206,39 @@ function palIndex(){var L=[];
  D.requests.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.p+' '+i.s+' · '+i.from,ic:'req',a:'item:'+i.id});});
  D.vendors.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.v+' · '+i.tool,ic:'ven',a:'item:'+i.id});});
  D.evals.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.res,ic:'evl',a:'item:'+i.id});});
- D.know.forEach(function(k){L.push({g:'지식',t:k.id+' '+k.t,s:k.ty,ic:'know',a:'kc:'+k.id});});
+ D.know.concat(S.extraKnow).forEach(function(k){L.push({g:'지식',t:k.id+' '+k.t,s:k.ty,ic:'know',a:'kc:'+k.id});});
  D.cases.forEach(function(c){L.push({g:'결함 사례',t:c.id+' '+c.t,s:c.p+' '+c.s+' · '+c.doi+' '+doiN(c.doi)+' · '+c.cause[0],ic:'target',a:'case:'+c.id});});
  D.notes.forEach(function(n){L.push({g:'노트',t:n.t,s:n.sp,ic:'note',a:'go:notes/'+n.id});});
  Object.keys(LENS).forEach(function(id){L.push({g:'실행',t:'렌즈: '+LENS[id].n,s:'',ic:'lens',a:'lens:'+id});});
  [['딸깍 캡처','capture','know'],['새 이슈 기록','newissue','iss'],['문의하기','ask','req'],['공정 변경 알리기','change','chg'],['주간보고 초안','weekly','doc'],['시작 가이드','guide','spark'],['엑셀에서 제품·스텝 가져오기','imp','upload'],['라이트·다크 바꾸기','theme','moon'],['밀도: 촘촘','density:compact','rows'],['밀도: 보통','density:normal','rows'],['밀도: 여유','density:cozy','rows'],['화면 편집 (위젯)','wedit','widget'],['결함 사례 등록','csnew','target'],['새 노트','newnote','note'],['키보드 단축키','shortcuts','kbd'],['목업 처음 상태로 (내가 쓴 일지·배치 지우기)','demoreset','reset']].filter(function(x){return !PLAIN||['capture','ask','guide','imp','theme','density:compact','density:normal','density:cozy','wedit','shortcuts'].indexOf(x[1])>=0;}).forEach(function(x){L.push({g:'실행',t:x[0],s:'',ic:x[2],a:x[1]});});
  L.push({g:'실행',t:'내 화면 만들기',s:'화면 설정',ic:'widget',a:'ui:open'});
+ L.push({g:'실행',t:'통합 검색',s:'Ctrl/Cmd F · 앱과 Confluence',ic:'search',a:'search'});
  return L.concat(modules.search());}
-function openPal(){el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
+var searchSession;
+function openSearch(){
+ if(el.pal.classList.contains('on'))closePal();
+ var previous=document.activeElement;
+ el.pal.classList.add('on');el.mscrim.classList.add('on');
+ searchSession=miSearch({panel:el.pal,store:MI_STORE,index:palIndex,extra:S.extraReq,notes:orderedNotes(),journal:S.jr,todos:S.todos,byUid:D.byUid,
+  esc:esc,act:act,close:closePal,previous:previous,openRequest:function(row){
+   var i=S.extraReq.findIndex(r=>r.id===row.id);
+   if(i<0)S.extraReq.push(row);else S.extraReq[i]=row;
+   openItem(row.id);
+  }});
+}
+function openPal(){if(searchSession)closePal();el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
  el.pal.classList.add('on');el.mscrim.classList.add('on');var q=el.pal.querySelector('#mi-pq');palSel=0;palList('');q.addEventListener('input',function(){palSel=0;palList(q.value);});
  q.addEventListener('keydown',function(e){if(e.key==='ArrowDown'){palSel=Math.min(palItems.length-1,palSel+1);palList(q.value,1);e.preventDefault();}else if(e.key==='ArrowUp'){palSel=Math.max(0,palSel-1);palList(q.value,1);e.preventDefault();}else if(e.key==='Enter'&&palItems[palSel]){var a=palItems[palSel].a;closePal();act(a);}});setTimeout(function(){q.focus();},30);}
 function palList(q,keep){var all=palIndex(),t=q.trim().toLowerCase();var res=t?all.filter(function(x){return (x.t+' '+x.s).toLowerCase().indexOf(t)>=0;}):all.filter(function(x){return x.g==='이동'||x.a==='capture'||x.a==='ask'||x.a==='step:HBM4-A/3150/his'||x.a==='weekly';});
  var groups={},order=[];res.forEach(function(x){if(!groups[x.g]){groups[x.g]=[];order.push(x.g);}if(groups[x.g].length<6)groups[x.g].push(x);});palItems=[];order.forEach(function(g){palItems=palItems.concat(groups[g]);});
  var i=0,h='';order.forEach(function(g){h+='<div class="pg">'+g+'</div>';groups[g].forEach(function(x){h+='<button class="po"'+A('pal:'+i)+' aria-selected="'+(i===palSel)+'"><span class="ic">'+I(x.ic)+'</span><span class="ell" style="flex:1">'+esc(x.t)+'</span><span class="t3 ell" style="font-size:12px;max-width:45%">'+esc(x.s)+'</span></button>';i++;});});
  el.pal.querySelector('.pl').innerHTML=h||'<div class="t3" style="padding:18px;text-align:center">"'+esc(q)+'"에 맞는 결과가 없어요</div>';var s=el.pal.querySelector('[aria-selected="true"]');if(s&&keep)s.scrollIntoView({block:'nearest'});}
-function closePal(){el.pal.classList.remove('on');if(!el.modal.classList.contains('on'))el.mscrim.classList.remove('on');if(inConf)root.focus({preventScroll:true});}
+function closePal(){
+ var previous=searchSession?.previous;
+ if(searchSession){searchSession.dispose();searchSession=null;}
+ el.pal.classList.remove('on');if(!el.modal.classList.contains('on'))el.mscrim.classList.remove('on');
+ if(previous?.isConnected)previous.focus({preventScroll:true});else if(inConf)root.focus({preventScroll:true});
+}
 
 /* ══════════════ 팝오버 · 토스트 · 풍선 ══════════════ */
 function openPop(anchor,html){var r=anchor.getBoundingClientRect(),hr=host.getBoundingClientRect();el.pop.innerHTML=html;var left=r.left-hr.left,top=r.bottom-hr.top+6;if(left+300>hr.width)left=hr.width-306;el.pop.style.left=left+'px';el.pop.style.top=top+'px';el.pop.classList.add('on');}
@@ -8090,6 +8274,7 @@ function act(a,node){
  case 'appwin':var w=window.open(appUrl(location.hash),'mi-app','width=1440,height=900');if(!w)toast('팝업이 막혔어요 · 주소창 오른쪽에서 허용해 주세요');break;
  case 'popout':window.open(appUrl('#/'+v),'_blank','width=900,height=900');break;
  case 'palette':openPal();break;
+ case 'search':openSearch();break;
  case 'pal':var it=palItems[+v];closePal();if(it)act(it.a);break;
  case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+ '<div data-team-lenses>'+screenUI.teamMenu()+'</div><div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');screenUI.fillTeam(el.pop.querySelector('[data-team-lenses]'));break;
  case 'lens':S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
@@ -8236,7 +8421,7 @@ host.addEventListener('click',function(e){var t=e.target.closest('[data-a]');
  if(!t||!host.contains(t)){var sb=e.target.closest('.seg button');if(sb&&host.contains(sb)){var sib=sb.parentNode.children;for(var i=0;i<sib.length;i++)sib[i].setAttribute('aria-pressed',sib[i]===sb?'true':'false');}return;}
  if(t.disabled)return;e.preventDefault();act(t.getAttribute('data-a'),t);});
 el.scrim.addEventListener('click',function(){closeSheet();});
-el.mscrim.addEventListener('click',function(){closeModal();closePal();});
+el.mscrim.addEventListener('click',function(){if(!searchSession)closeModal();closePal();});
 document.addEventListener('click',function(e){if(!el.pop.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-a="lensmenu"],[data-a="newmenu"],[data-a^="pass:"],[data-a="handoff"],[data-a^="sgmenu:"],[data-a="sgadd"]')))closePop();});
 /* ── 일지 편집기 이벤트 ── */
 var jNav=null,composingNote=false;
@@ -8401,6 +8586,11 @@ if(qs.get('mih')==='app'){document.documentElement.style.overflow='hidden';root.
 /* 단축키: 처리했으면 true. Confluence 안에서는 앱 영역에 포커스가 있을 때만 받고 Confluence 단축키(/, ? 등)로 새지 않게 막는다 */
 function onKey(e){
  if(e.isComposing||e.keyCode===229||composingNote)return false;
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'){
+  if(!searchSession){e.preventDefault();openSearch();}
+  return true;
+ }
+ if(searchSession)return searchSession.key(e);
  if(journalCapture.key(e))return true;
  if(journalCapture.active())return false;
  if(el.modal.classList.contains('on')&&el.modal.querySelector('[data-ui]')){
