@@ -26,6 +26,7 @@ function detectPid(){
  var p=location.pathname.match(/\/pages\/(\d+)(?:\/|$)/);if(p)return p[1];
  return '';
 }
+ST.pageId=detectPid;
 function safe(u){return String(u||'anon').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'anon';}
 
 function http(method,url,body,opt){
@@ -60,11 +61,13 @@ ST.propGet=propGet;ST.propPut=propPut;
 /* ── 연결 확인과 처음 불러오기 ── */
 ST.connect=function(){
  var s=ST.s;s.base=detectBase();s.pid=detectPid();s.mode='checking';s.err='';emit();
- return http('GET','/rest/api/user/current').then(function(u){
+ var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand=space,version,metadata.properties.mi.versionAudience'):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
+ var user=http('GET','/rest/api/user/current').then(function(u){
   s.user=u.username||u.userKey||u.accountId||'';s.name=u.displayName||s.user;
-  if(!s.pid)throw new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)');
-  return http('GET','/rest/api/content/'+s.pid+'?expand=space,version');
- }).then(function(c){
+ });
+ return Promise.all([user,page]).then(function(result){var c=result[1];
+  var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
+  s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience'];
   s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){s.mode='local';s.err=e.message||String(e);emit();return false;});
 };

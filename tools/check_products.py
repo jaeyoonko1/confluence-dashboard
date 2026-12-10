@@ -6,7 +6,8 @@ from xml.etree import ElementTree as ET
 from playwright.sync_api import expect
 
 
-def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False):
+def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False,
+               init_script=None):
     xml = '<root xmlns:ac="urn:ac">' + storage.read_text("utf-8") + '</root>'
     macro = ET.fromstring(xml).find(".//{urn:ac}plain-text-body").text
     page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -55,6 +56,8 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
         r.fulfill(json=value)
 
     page.route("**/*", route)
+    if init_script:
+        page.add_init_script(init_script)
     page.goto(url + ("?mih=app" if app_window else ""))
     return page, pending_requests, errors, failures
 

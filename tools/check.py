@@ -20,8 +20,9 @@ OUTPUTS = (SRC / "mi-platform-v4-storage.xml", PREVIEW)
 def run(command, cwd):
     result = subprocess.run(command, cwd=cwd, capture_output=True)
     if result.returncode:
-        detail = (result.stderr or result.stdout).decode("utf-8", errors="replace")
+        detail = (result.stdout + result.stderr).decode("utf-8", errors="replace")
         raise RuntimeError(f"{' '.join(map(str, command))} 실패\n{detail.strip()}")
+    return result.stdout
 
 
 def check_build():
@@ -95,7 +96,9 @@ if __name__ == "__main__":
         check_build()
         check_preview()
         for script in sorted((ROOT / "tools").glob("check_mod_*.py")):
-            run([sys.executable, script.relative_to(ROOT)], ROOT)
+            output = run([sys.executable, script.relative_to(ROOT)], ROOT)
+            if script.name == "check_mod_perf.py":
+                print(output.decode("ascii").strip().replace("\r\n", "\n"))
     except (OSError, RuntimeError, Error, UnicodeError) as error:
         sys.exit(str(error))
     print("OK")

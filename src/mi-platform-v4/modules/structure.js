@@ -4,7 +4,7 @@
  const names={p:'제품',kind:'유형',who:'담당',st:'상태',part:'파트',t:'이름',due:'기한'};
  const dimensions=['p','kind','who','st','part'], states=['대기','진행','멈춤','완료'];
  const presets=[['p','kind'],['who','st'],['st','kind'],['part','who']];
- let ctx, records=[], external=[], phase='new', trouble='',busy=false, undo=null, draft=null;
+ let ctx, records=[], recordsLoaded=false, external=[], phase='new', trouble='',busy=false, undo=null, draft=null;
  let fields, saved=[], folded=new Set(), expanded=new Set(), collapse=false, foldTouched=false, mine=false, hideDone=false;
  let rows=[], rowIndices=new Map(), paths=[], drag=null, focusKey=null;
  const esc=v=>ctx.esc(v);
@@ -39,14 +39,14 @@
   for(const r of result)if(!r.part)r.part=api.part(r.who);
   return result.concat(external);
  }
- async function refresh(){
+ async function refresh(force=false){
   if(busy||phase==='loading')return;
   phase='loading';trouble='';
   try{
    const types={issues:'이슈',issue:'이슈',vendor:'설비사',vendors:'설비사',eval:'평가',evals:'평가',evaluation:'평가',evaluations:'평가'};
    const sources=ctx.workSources().filter(s=>s.project||Object.hasOwn(types,s.id));
    const results=await Promise.allSettled(sources.map(async s=>{
-    const items=await s.load();
+    const items=await s.load(force);
     return items.flatMap(item=>{
      const r=s.project?s.project(item):{t:item.t||item.title,st:item.st||item.status,p:item.p||item.product,who:item.who||item.owner,part:item.part,due:item.due};
      return r&&r.t?[make(s.id,item.id,Object.assign({kind:types[s.id]||s.label},r),{edit:[],open:'go:'+s.route})]:[];
@@ -56,7 +56,8 @@
     if(r.status==='fulfilled')return r.value;
     trouble+=sources[i].label+' 읽기 실패 · ';return [];
    });
-   records=await ctx.load();phase='ready';
+   if(force||!recordsLoaded){records=await ctx.load();recordsLoaded=true;}
+   phase='ready';
   }catch(e){phase='failed';trouble+=e.message;}
   ctx.render(true);
  }
@@ -174,7 +175,7 @@
   if(op==='cancel'){draft=null;ctx.render(true);return;}
   if(draft){ctx.toast('입력을 저장하거나 Esc로 취소해 주세요');return;}
   if(op==='add'){draft={new:true,id:'W-'+Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),value:''};}
-  else if(op==='refresh'){undo=null;return refresh();}
+  else if(op==='refresh'){undo=null;return refresh(true);}
   else if(op==='undo')return undoLast();
   else if(op==='preset')return setGroup(presets.concat(saved)[+arg]);
   else if(op==='saveview'){

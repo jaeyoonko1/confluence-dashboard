@@ -2,7 +2,7 @@
 function miModuleStore(id, app, store){
  'use strict';
  const key='mi.module.'+id, local='mi-module:'+location.pathname+':'+(app.plain?'plain:':'demo:');
- let baseline=null, queue=Promise.resolve();
+ let baseline=null, latest=null, queue=Promise.resolve();
  function ordered(work){
   const result=queue.then(work).catch(error=>{
    app.toast(id+' 저장소 · '+error.message);
@@ -77,7 +77,7 @@ function miModuleStore(id, app, store){
     if(value===undefined)items.delete(id);else items.set(id,value);
     dirty=true;
    }
-   if(!dirty){baseline=items;return values(items);}
+   if(!dirty){baseline=latest=items;return values(items);}
    const bytes=new TextEncoder().encode(JSON.stringify(values(items)));
    // 24,573 bytes -> 32,764 base64 characters plus JSON quotes.
    const size=24573,head={tag:Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join(''),count:Math.ceil(bytes.length/size)};
@@ -97,13 +97,18 @@ function miModuleStore(id, app, store){
     if(attempt===3)throw e;
     continue;
    }
-   baseline=items;
+   baseline=latest=items;
    await discard(current.keys);
    return values(items);
   }
  }
  return {
-  load:()=>ordered(async()=>{baseline=(await snapshot()).items;return values(baseline);}),
+  load:()=>ordered(async()=>{baseline=latest=(await snapshot()).items;return values(baseline);}),
+  // 구조 화면의 읽기 전용 조회는 원본 편집기가 충돌 검사에 쓰는 baseline을 바꾸지 않는다.
+  inspect:force=>ordered(async()=>{
+   if(force||!latest)latest=(await snapshot()).items;
+   return values(latest);
+  }),
   save:(items,removed=[])=>ordered(()=>save(items,removed))
  };
 }
