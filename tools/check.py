@@ -1,0 +1,76 @@
+"""MI v4 커밋 전 검사. python tools/check.py 로 실행한다."""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from playwright.sync_api import Error, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = Path("src/mi-platform-v4")
+PREVIEW = Path("preview/mi-platform-v4-mockup.html")
+BUILD = Path("tools/build-v4.py")
+OUTPUTS = (SRC / "mi-platform-v4-storage.xml", PREVIEW)
+
+
+def run(command, cwd):
+    result = subprocess.run(command, cwd=cwd, capture_output=True)
+    if result.returncode:
+        detail = (result.stderr or result.stdout).decode("utf-8", errors="replace")
+        raise RuntimeError(f"{' '.join(map(str, command))} 실패\n{detail.strip()}")
+
+
+def check_build():
+    with TemporaryDirectory() as directory:
+        temp = Path(directory)
+        shutil.copytree(ROOT / SRC, temp / SRC)
+        (temp / BUILD.parent).mkdir()
+        shutil.copy2(ROOT / BUILD, temp / BUILD)
+        (temp / PREVIEW.parent).mkdir()
+        (temp / OUTPUTS[0]).unlink(missing_ok=True)
+        run([sys.executable, BUILD], temp)
+        for path in OUTPUTS:
+            if (ROOT / path).read_text("utf-8") != (temp / path).read_text("utf-8"):
+                raise RuntimeError(f"생성물이 소스와 일치하지 않습니다: {path}")
+
+
+def check_preview():
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome")
+        except Error as error:
+            if "not found" not in str(error).lower() and "doesn't exist" not in str(error).lower():
+                raise
+            browser = playwright.chromium.launch()
+        for query in ("", "?plain=1"):
+            url = (ROOT / PREVIEW).as_uri() + query
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            errors = []
+            page.on("pageerror", lambda error: errors.append(f"pageerror: {error}"))
+
+            def on_console(message):
+                if message.type == "error":
+                    errors.append(f"console error: {message.text}")
+
+            page.on("console", on_console)
+            try:
+                page.goto(url)
+                page.locator("#mi").wait_for(state="visible", timeout=5000)
+            except Error as error:
+                errors.append(str(error))
+            page.close()
+            if errors:
+                raise RuntimeError(f"{url}\n" + "\n".join(errors))
+        browser.close()
+
+
+if __name__ == "__main__":
+    try:
+        for script in sorted((ROOT / SRC).rglob("*.js")):
+            run(["node", "--check", script.relative_to(ROOT)], ROOT)
+        check_build()
+        check_preview()
+    except (OSError, RuntimeError, Error, UnicodeError) as error:
+        sys.exit(str(error))
+    print("OK")
