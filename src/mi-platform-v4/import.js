@@ -94,8 +94,10 @@ var HEAD=[
  ['pl',/^pl$|제품pl|리더|leader|pm$/],
  ['plan',/계획|plan|목표|target/]
 ];
-function guessByHead(h){
+function guessByHead(h,source){
  var k=nk(h);if(!k)return null;
+ if(source==='PKG'&&k==='pkgcode')return 'prod';
+ if(source==='PKG'&&k==='partid')return 'detail';
  if(k==='td')return 'td';
  if(k==='pl')return 'pl';
  for(var i=0;i<HEAD.length;i++)if(HEAD[i][1].test(k))return HEAD[i][0];
@@ -123,11 +125,11 @@ function looksHeader(rows){
  return textA/n>=.7&&(dup===0||a.some(function(h){return guessByHead(h)==='ppid';}))&&(numB>0||textA===n);
 }
 function sig(rows,hdr){return hdr?rows[0].map(nk).join('|'):'w'+(rows[0]||[]).length;}
-function guess(rows,hdr,saved){
+function guess(rows,hdr,saved,source){
  var w=rows[0]?rows[0].length:0,map=[],used={},i;
  if(saved&&saved.sig===sig(rows,hdr)&&saved.map&&saved.map.length===w){return {map:saved.map.slice(),fromSaved:true,defProd:saved.defProd||''};}
  for(i=0;i<w;i++)map.push(null);
- if(hdr)for(i=0;i<w;i++){var g=guessByHead(rows[0][i]);if(g&&(!used[g]||g==='ppid')){map[i]=g;used[g]=1;}}
+ if(hdr)for(i=0;i<w;i++){var g=guessByHead(rows[0][i],source);if(g&&(!used[g]||g==='ppid')){map[i]=g;used[g]=1;}}
  var from=hdr?1:0;
  for(i=0;i<w;i++){if(map[i])continue;var g2=guessByVals(colVals(rows,i,from));if(g2&&!used[g2]){map[i]=g2;used[g2]=1;}}
  /* 아직 안 쓴 글자 열: 값이 자주 반복되는 열 → 제품·모듈, 나머지 → 스텝 이름·MI 포인트 순 */
@@ -176,7 +178,7 @@ function build(rows,hdr,map,opt){
   var ppid=recipes(map.map(function(f,c){return f==='ppid'?r[c]:'';}).join(','));
   var link=linkUrl(cell(r,'link')),detailLink=linkUrl(cell(r,'detailLink'));
   if((cell(r,'link')&&!link)||(cell(r,'detailLink')&&!detailLink))w.push('한도견본 URL 확인 · http/https 링크만 가져와요');
-  out.push({p:prod,detail:lastDetail||'미분류',detailPlan:cell(r,'detailPlan'),detailLink:detailLink,eqp:cell(r,'eqp'),ppid:ppid,link:link,
+  out.push({p:prod,detail:lastDetail||'미분류',source:opt.source||'FAB',detailPlan:opt.source==='PKG'?lastDetail:cell(r,'detailPlan'),detailLink:detailLink,eqp:cell(r,'eqp'),ppid:ppid,link:link,
    supplied:[true,!!name,!!meth,!!cell(r,'mod')||!!lastMod,!!stRaw&&stageOf(stRaw)!=null,!!cell(r,'who'),false,!!cell(r,'prp'),!!cell(r,'st'),!!cell(r,'note')],code:code,name:name||'—',m:meth||'—',mod:mod,stage:stage,who:cell(r,'who')||'—',dd:dd,lot:lot?lot.iso:'',lotLabel:lot?lot.label:'',ver:cell(r,'prp')||'—',st:statusOf(cell(r,'st')),note:cell(r,'note'),
    type:cell(r,'type'),td:cell(r,'td'),pl:cell(r,'pl'),plan:cell(r,'plan'),warn:w,row:rn});
  }
@@ -203,6 +205,7 @@ function detailByName(data,p,name){
 function migrate(data){
  if(!data)return data;
  data.prods.forEach(function(p){
+  if(!p.source)p.source='FAB';
   if(!p.details)p.details=[];
   p.steps.forEach(function(s){if(!s.detail){s.legacyCode=s.r[0];s.detail=detailByName(data,p,'미분류').key;}});
  });
@@ -211,12 +214,12 @@ function migrate(data){
 function merge(cur,items,mode){
  var data=migrate(JSON.parse(JSON.stringify(cur||empty()))),stat={added:0,changed:0,same:0,removed:0,prods:0};
  function key(){data.seq++;return 'i'+data.seq.toString(36);}
- var byP=Object.create(null);data.prods.forEach(function(p){byP[p.id]=p;});
+ var byP=Object.create(null);data.prods.forEach(function(p){byP[JSON.stringify([p.source,p.id])]=p;});
  var touched=Object.create(null);
  items.forEach(function(x){
-  var p=byP[x.p];
-  if(!p){p={key:key(),id:x.p,type:'',td:'',pl:'',plan:null,details:[],steps:[]};data.prods.push(p);byP[x.p]=p;stat.prods++;}
-  if(!touched[x.p])touched[x.p]=new Set();
+  var source=x.source||'FAB',id=JSON.stringify([source,x.p]),p=byP[id];
+  if(!p){p={key:key(),source:source,id:x.p,type:'',td:'',pl:'',plan:null,details:[],steps:[]};data.prods.push(p);byP[id]=p;stat.prods++;}
+  if(!touched[id])touched[id]=new Set();
   if(x.type)p.type=x.type;if(x.td)p.td=x.td;if(x.pl)p.pl=x.pl;
   if(x.plan!==''&&x.plan!=null&&!isNaN(+String(x.plan).replace('%','')))p.plan=Math.max(0,Math.min(100,Math.round(+String(x.plan).replace('%',''))));
   if(data.mods.indexOf(x.mod)<0)data.mods.push(x.mod);
@@ -235,7 +238,7 @@ function merge(cur,items,mode){
   if(x.eqp)s.eqp=x.eqp;
   if(x.link)s.link=x.link;
   if(!before)stat.added++;else if(before===JSON.stringify(s))stat.same++;else stat.changed++;
-  touched[x.p].add(s.key);
+  touched[id].add(s.key);
  });
  if(mode==='replace')Object.keys(touched).forEach(function(id){
   var p=byP[id],keep=p.steps.filter(function(s){return touched[id].has(s.key);});
@@ -247,6 +250,10 @@ function count(data){var n=0;(data.prods||[]).forEach(function(p){n+=p.steps.len
 
 /* ── 앱 데이터(MI_DATA)에 얹기 ── */
 function pad2(n){return n<10?'0'+n:''+n;}
+function routeId(p){
+ // FAB의 기존 제품 링크를 유지하고 예약 접두어나 경로 문자가 있는 이름은 저장 키로 연다.
+ return p.source==='PKG'||/^[~]|[%/#?]/.test(p.id)||p.id in Object.prototype?'~'+p.key:p.id;
+}
 function apply(D,data){
  var NAMES=['TSV','박막화','범프','다이싱','본딩','몰드'];
  D.real=true;
@@ -254,15 +261,16 @@ function apply(D,data){
  D.products.length=0;Object.keys(D.P).forEach(function(k){delete D.P[k];});
  D.uid={p:{},s:{}};D.byUid={};
  data.prods.forEach(function(p){
+  var pid=routeId(p);
   var rows=p.steps.map(function(s){var r=s.r.slice();r.uid=s.key;if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
-  D.P[p.id]=rows;
+  D.P[pid]=rows;
   var n=rows.length,ready=rows.filter(function(r){return r[4]>=4;}).length,rate=n?Math.round(ready*100/n):0;
   var risk=rows.filter(function(r){return r[8]==='red'||r[8]==='orange';}).length;
   var next=null;rows.forEach(function(r){if(r[4]<4&&r[6]!=null&&(next==null||r[6]<next))next=r[6];});
   var dt=null;if(next!=null){dt=new Date(TODAY().getTime()+next*86400000);}
-  D.products.push({id:p.id,type:p.type||'—',td:p.td||'—',pl:p.pl||'—',rate:rate,plan:p.plan==null?rate:p.plan,st:'green',next:dt?'가장 가까운 Lot':'—',d:dt?(dt.getMonth()+1)+'/'+dt.getDate():'—',dday:next==null?99:next,riskPts:risk,iss:'—',steps:n,ms:[],msAt:0,imported:true});
-  D.uid.p[p.id]=p.key;D.byUid[p.key]={p:p.id};
-  p.steps.forEach(function(s){var ref=p.id+'/'+s.r[0];D.uid.s[ref]=ref in D.uid.s?'':s.key;D.byUid[s.key]={p:p.id,s:s.r[0]};
+  D.products.push({id:pid,name:p.id,source:p.source,type:p.type||'—',td:p.td||'—',pl:p.pl||'—',rate:rate,plan:p.plan==null?rate:p.plan,st:'green',next:dt?'가장 가까운 Lot':'—',d:dt?(dt.getMonth()+1)+'/'+dt.getDate():'—',dday:next==null?99:next,riskPts:risk,iss:'—',steps:n,ms:[],msAt:0,imported:true});
+  D.uid.p[pid]=p.key;D.byUid[p.key]={p:pid};
+  p.steps.forEach(function(s){var ref=pid+'/'+s.r[0];D.uid.s[ref]=ref in D.uid.s?'':s.key;D.byUid[s.key]={p:pid,s:s.r[0]};
    var who=s.r[5];if(who&&who!=='—'&&!D.people[who])D.people[who]={part:'—',c:'hsl('+(who.split('').reduce(function(a,c){return a*31+c.charCodeAt(0);},7)%360)+',45%,52%)'};});
   [p.td,p.pl].forEach(function(who){if(who&&!D.people[who])D.people[who]={part:'—',c:'hsl('+(who.split('').reduce(function(a,c){return a*31+c.charCodeAt(0);},7)%360)+',45%,52%)'};});
  });
@@ -300,7 +308,7 @@ async function save(ST,data){
    var chunk=p.key+'.'+stamp+'.'+i;
    keys.push(chunk);jobs.push([chunk,value]);
   }
-  idx.prods.push({key:p.key,id:p.id,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,chunks:keys});
+  idx.prods.push({key:p.key,id:p.id,source:p.source,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,chunks:keys});
  }
  if(bytes(idx)>32768)throw new Error('제품·상세 목록이 속성 한도 32KB를 넘어요');
  var staged=[],publishing=false;
@@ -340,7 +348,7 @@ async function load(ST){
     if(!value||!Array.isArray(value.s))throw new Error('스텝 조각을 읽지 못했어요 · '+k);
     chunkCache.set(cacheKey(ST,k),JSON.stringify(value));steps=steps.concat(value.s);
    }
-   data.prods.push({key:p.key,id:p.id,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,steps:steps});
+   data.prods.push({key:p.key,id:p.id,source:p.source,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,steps:steps});
   }
   return migrate(data);
  }
@@ -354,8 +362,9 @@ async function clear(ST){
 }
 
 /* ── 열 짝 맞춤 기억 (사람별: mi4.impmap → 개인 속성으로 같이 저장됨) ── */
-function mapGet(){try{var s=localStorage.getItem('mi4.impmap');return s?JSON.parse(s):null;}catch(e){return null;}}
-function mapSet(rows,hdr,map,defProd){try{localStorage.setItem('mi4.impmap',JSON.stringify({sig:sig(rows,hdr),hdr:hdr,map:map,defProd:defProd||''}));}catch(e){}}
+function mapKey(source){return source==='PKG'?'mi4.impmap.PKG':'mi4.impmap';}
+function mapGet(source){try{var s=localStorage.getItem(mapKey(source));return s?JSON.parse(s):null;}catch(e){return null;}}
+function mapSet(rows,hdr,map,defProd,source){try{localStorage.setItem(mapKey(source),JSON.stringify({sig:sig(rows,hdr),hdr:hdr,map:map,defProd:defProd||''}));}catch(e){}}
 
-return {recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
+return {routeId:routeId,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
 })();

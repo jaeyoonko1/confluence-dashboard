@@ -6,25 +6,14 @@ from xml.etree import ElementTree as ET
 from playwright.sync_api import expect
 
 
-def check_products(browser, storage):
+def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False):
     xml = '<root xmlns:ac="urn:ac">' + storage.read_text("utf-8") + '</root>'
     macro = ET.fromstring(xml).find(".//{urn:ac}plain-text-body").text
-    product = {"id": "합성세대", "key": "i1", "parts": 1, "plan": 40}
-    legacy = {"key": "i2", "r": ["S10", "합성 공정", "합성 방식", "기타", 3, "담당A",
-                                 None, "v1", "orange", "기존 메모"], "lot": "2027-01-10"}
-    props = {}
-    for key, value in [
-        ("mi.data.idx", {"v": 1, "seq": 2, "mods": ["기타"], "prods": [product]}),
-        ("mi.data.p.i1", {"s": [legacy]}),
-        ("mi.item", {"id": "R-2500", "t": "합성 요청", "p": "합성세대", "s": "S10",
-                     "pk": "i1", "sk": "i2", "stage": 0, "due": "내일"}),
-    ]:
-        props[key] = {"value": value, "version": {"number": 1}}
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.set_default_timeout(5000)
     errors, failures = [], []
     pending_requests = []
-    hold_requests = True
+
     page.on("pageerror", lambda error: errors.append(str(error)))
     url = "https://example.com/pages/101/"
 
@@ -34,13 +23,13 @@ def check_products(browser, storage):
         if path == "/pages/101/":
             return r.fulfill(content_type="text/html; charset=utf-8", body=macro)
         if path.endswith("/user/current"):
-            value = {"username": "demo", "displayName": "합성 사용자"}
+            value = {"username": account, "displayName": "합성 사용자"}
         elif path.endswith("/content/101"):
             value = {"title": "합성 앱", "space": {"key": "TEST"}}
         elif path.endswith("/child/page"):
             value = {"results": [{"id": "201", "title": "R-2500 합성 요청",
-                                  "metadata": {"labels": {"results": [{"name": "mi-req"}]}}}]}
-            if hold_requests:
+                                  "metadata": {"labels": {"results": [{"name": "mi-req"}]}}}] if "mi.item" in props else []}
+            if hold_requests and not pending_requests:
                 pending_requests.append((r, value))
                 return
         elif "/property" in path:
@@ -66,7 +55,23 @@ def check_products(browser, storage):
         r.fulfill(json=value)
 
     page.route("**/*", route)
-    page.goto(url)
+    page.goto(url + ("?mih=app" if app_window else ""))
+    return page, pending_requests, errors, failures
+
+
+def check_products(browser, storage):
+    product = {"id": "합성세대", "key": "i1", "parts": 1, "plan": 40}
+    legacy = {"key": "i2", "r": ["S10", "합성 공정", "합성 방식", "기타", 3, "담당A",
+                                 None, "v1", "orange", "기존 메모"], "lot": "2027-01-10"}
+    props = {}
+    for key, value in [
+        ("mi.data.idx", {"v": 1, "seq": 2, "mods": ["기타"], "prods": [product]}),
+        ("mi.data.p.i1", {"s": [legacy]}),
+        ("mi.item", {"id": "R-2500", "t": "합성 요청", "p": "합성세대", "s": "S10",
+                     "pk": "i1", "sk": "i2", "stage": 0, "due": "내일"}),
+    ]:
+        props[key] = {"value": value, "version": {"number": 1}}
+    page, pending_requests, errors, failures = open_macro(browser, storage, props, hold_requests=True)
     nav = page.locator('[data-a="go:product/합성세대"]').first
     nav.click()
     editor = page.locator(".grid-input")
@@ -86,7 +91,6 @@ def check_products(browser, storage):
     expect(page.get_by_role("button", name="상세 이름 편집")).to_have_text("미분류")
     cell("i2", "name").click()
     editor.fill("취소할 값")
-    hold_requests = False
     assert pending_requests
     for request, reply in pending_requests:
         request.fulfill(json=reply)
