@@ -1,4 +1,4 @@
-﻿# MI v4 화면 모듈
+# MI v4 화면 모듈
 
 `src/mi-platform-v4/modules/<이름>.js`에 독립 스크립트를 둔다. 빌드는 store·import·공용 모듈 API 다음에 파일명 오름차순으로 각 스크립트를 넣고 마지막에 app.js를 실행한다. 파일 안에서 즉시 함수로 상태를 감싸고 한 번 등록한다.
 
@@ -18,4 +18,5 @@ MI_MODULES.register({
 - `ctx.action(value)`와 `ctx.sheet(value)`는 이 모듈의 액션 문자열을 만든다. 버튼에는 `ctx.A(문자열)`을 붙인다. 검색 결과의 `action`에도 같은 문자열을 쓴다. `node`는 키보드 실행 시 생략될 수 있다.
 - 편집 전 `await ctx.load()`로 문자열 `id`가 고유한 JSON 객체 배열을 받는다. 변경한 항목과 삭제 ID만 `await ctx.save([바뀐객체], [삭제ID])`에 전달한다. 두 호출 모두 최신 전체 배열을 반환한다. 성공하면 모듈 상태를 반환값으로 교체하고 다시 그린다. 비동기 로드는 렌더마다 반복하지 않는다. 오류는 toast와 rejected Promise로 전달되므로 입력 초안을 보존하고 충돌 시 다시 불러온다.
 - 사내판은 앱 페이지의 `mi.module.<id>` 속성이 가리키는 32 KiB 이하 조각을 읽는다. 저장은 최신 항목 병합 후 버전을 확인해 색인을 교체한다. 같은 항목의 동시 변경은 실패한다. 색인 응답 유실 시 이미 공개됐을 수 있는 조각을 보존한다. 단독 미리보기는 같은 인터페이스로 브라우저에 저장하며 일반·plain 데이터를 분리한다.
+- 화면 설정의 `uiSchema()`와 LLM 프롬프트는 현재 렌즈의 모듈 메뉴·위젯도 읽는다. 위젯은 선택 필드 `phase`, `plain`, `words`, `options`를 선언할 수 있다. 예를 들어 `options: {rows: {type: 'integer', min: 3, max: 20, default: 6}}`은 입력 범위를 검사한다. 위젯의 `render(ctx, opts)`에서 옵션을 받아 사용한다. `plain: false` 위젯은 사내판에서 제외된다.
 - 검사는 `tools/check_mod_<이름>.py`에 독립 실행 스크립트로 두고 실패 시 0이 아닌 코드로 종료한다. `python tools/build-v4.py` 후 `python tools/check.py`로 전체를 검증한다.

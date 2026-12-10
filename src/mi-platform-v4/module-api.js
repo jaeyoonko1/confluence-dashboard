@@ -1,4 +1,4 @@
-﻿/* 등록 시점에는 DOM이나 앱 상태에 접근하지 않는다. */
+/* 등록 시점에는 DOM이나 앱 상태에 접근하지 않는다. */
 var MI_MODULES=(function(){
  'use strict';
  const definitions=new Map();
@@ -23,13 +23,14 @@ var MI_MODULES=(function(){
   function visible(entry){return entry&&(!entry.def.lenses||entry.def.lenses.includes(app.lens()));}
   function active(){return Array.from(entries.values()).filter(visible);}
   return {
+   registry:()=>Array.from(entries,([route,entry])=>[route,entry.def]),
    has:route=>!!visible(entries.get(route)),
    sidebar:nav=>active().map(({route,def})=>nav(route,def.label,def.icon||'layers')).join(''),
    widgets(table){
     for(const entry of entries.values()){
      const {route,def,ctx}=entry,w=def.widget;
      if(!w)continue;
-     if(visible(entry))table[route]={t:w.label,d:w.description||'',ic:def.icon||'layers',col:w.col||'side',r:()=>w.render(ctx)};
+     if(visible(entry)&&(!app.plain||w.plain!==false))table[route]={...w,t:w.label,name:w.label,desc:w.description||w.label,d:w.description||w.label,phase:w.phase||1,plain:w.plain!==false,words:w.words||[w.label],options:w.options||{},ic:def.icon||'layers',col:w.col||'side',r:opts=>w.render(ctx,opts)};
      else delete table[route];
     }
    },

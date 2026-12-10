@@ -163,6 +163,7 @@ var plainLens={
  req:{description:'요청 접수와 진행 확인',menu:['req','today','products','overview','notes'],widgets:['queue','journal','myprod','lots']}
 };
 function lensStart(){
+ var custom=screenUI&&screenUI.start();if(custom)return custom;
  if(!PLAIN)return LENS[S.lens].start;
  var first=plainLens[S.lens].menu[0];
  return first==='products'?(D.products.length?'product/'+D.products[0].id:'today'):first==='req'?'requests':first;
@@ -226,7 +227,7 @@ function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?
 function sideHTML(){
  var L=LENS[S.lens],h='';
  h+='<div class="brand"><span class="logo">'+I('layers')+'</span><div><b>MI 플랫폼</b><small>v4.1 · '+(PLAIN?'사내판':D.real?'제품·스텝 가져옴':'합성 데이터')+'</small></div></div>';
- h+='<button class="lens"'+A('lensmenu')+' title="렌즈 바꾸기"><span class="lz" style="background:'+L.c+'"></span><span>렌즈</span><b class="ell">'+esc(L.n)+'</b><span class="sp"></span>'+I('down').replace('<svg','<svg style="width:13px;height:13px;color:var(--text-3)"')+'</button>';
+ h+='<button class="lens"'+A('lensmenu')+' title="렌즈 바꾸기"><span class="lz" style="background:'+L.c+'"></span><span>렌즈</span><b class="ell">'+esc(screenUI.name())+'</b><span class="sp"></span>'+I('down').replace('<svg','<svg style="width:13px;height:13px;color:var(--text-3)"')+'</button>';
  h+='<nav class="nav">';
  var drafts=D.know.concat(S.extraKnow).filter(function(k){return k.st==='초안';}).length;
  var it={today:['today','오늘','today',qLive().length],overview:['overview','개요','overview',''],req:['requests',S.lens==='req'?'요청자 화면':'요청','req',D.requests.concat(S.extraReq).filter(function(r){return r.stage<4;}).length],
@@ -239,7 +240,10 @@ function sideHTML(){
    group+='<button class="ni"'+A('go:product/'+p.id)+(cur?' aria-current="page"':'')+' title="'+esc(productLabel(p.id)+' · 셋업률 '+r.pct+'%')+'"><span class="pd d-'+st+'"></span><span class="lb ell">'+esc(p.name||p.id)+'</span>'+productBadge(p)+'<span class="cn num">'+r.pct+'%</span></button>';});
   return group;
  }
- if(PLAIN){
+ var custom=screenUI.menu();
+ if(Array.isArray(custom)){
+  custom.forEach(k=>{if(k==='products')h+=productsMenu();else if(Object.hasOwn(it,k))h+=sec('',[k]);else if(k==='td'&&!PLAIN)h+=navItem('td','내 제품 준비','layers');else if(modules.has(k)){var def=modules.registry().find(x=>x[0]===k)[1];h+=navItem(k,def.label,def.icon||'layers');}});
+ }else if(PLAIN){
   plainLens[S.lens].menu.forEach(function(k){h+=k==='products'?productsMenu():sec('',[k]);});
  } else if(S.lens==='req'){
   h+=sec('',[]) + navItem('td','내 제품 준비','layers','')+navItem('know','자주 묻는 것','know','')+navItem('learn','공부','learn','');
@@ -251,7 +255,7 @@ function sideHTML(){
   h+=productsMenu();
   h+=sec('일',work)+(mem.length?sec('기억',mem):'');
  }
- h+=modules.sidebar(function(view,label,icon){return view==='mod-requester'||(!PLAIN&&view==='mod-learn')?'':navItem(view,label,icon);});
+ if(!custom)h+=modules.sidebar(function(view,label,icon){return view==='mod-requester'||(!PLAIN&&view==='mod-learn')?'':navItem(view,label,icon);});
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
   '<button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
@@ -264,6 +268,7 @@ function tbHTML(){
  return '<button class="ib"'+A('collapse')+' aria-expanded="'+!root.classList.contains('collapsed')+'" title="사이드바 접기 또는 펼치기 (Ctrl+Alt+S)">'+I('side')+'</button><div class="crumb">'+c+'</div><span class="sp"></span>'+
   '<button class="search"'+A('palette')+' title="검색 또는 명령 (Ctrl+K)">'+I('search')+'<span>검색 또는 명령</span><span class="sp"></span><span class="kbd">Ctrl K</span></button>'+
   '<button class="ib"'+A('newmenu')+' title="새로 만들기 (N)">'+I('plus')+'</button>'+
+  '<button class="ib"'+A('ui:open')+' title="화면 설정 · 내 화면 만들기">'+I('widget')+'</button>'+
   '<button class="ib"'+A('density')+' title="밀도: '+DN[S.density]+' → 바꾸기 (Ctrl+Shift+.)">'+I('rows')+'</button>'+
   '<button class="ib"'+A('theme')+' title="라이트 · 다크">'+I(S.theme==='dark'?'sun':'moon')+'</button>'+
   '<button class="ib"'+A('appwin')+' title="앱 창으로 열기">'+I('win')+'</button>';
@@ -277,7 +282,7 @@ function render(keep){if(gridEdit&&S.view==='product'&&S.arg===gridEdit.pid)retu
  root.setAttribute('data-theme',S.theme);root.setAttribute('data-density',S.density);
  var restoreFocus=inConf&&root.contains(document.activeElement);
  var sc=el.content.scrollTop,same=keep||(lastView===S.view+'|'+S.arg);
-  modules.widgets(WG);
+  modules.widgets(WG);screenUI.paint();
  root.classList.toggle('collapsed',LS.get('sideClosed',false));el.side.innerHTML=sideHTML();el.tb.innerHTML=tbHTML();
  var vh;try{vh=(VIEWS[S.view]||VIEWS.today)(S.arg);}catch(e){vh='<div class="card" style="padding:16px"><b>이 화면은 가져온 데이터로 아직 그릴 수 없어요</b><div class="t3" style="font-size:12px;margin-top:6px">'+esc(e.message)+'</div><div style="margin-top:10px"><button class="btn"'+A('go:overview')+'>개요로</button></div></div>';if(window.console)console.error(e);}
  el.content.innerHTML='<div class="view'+(same?' still':'')+'">'+vh+'</div>';
@@ -349,9 +354,9 @@ function wDigest(){var dg=[['msg','HBM4-A 공정방','정공정: 12/12 LOT-T018�
  return '<div class="aib"><div class="ai-t">'+I('spark')+'소식 요약<span class="sp"></span><span class="t3" style="font-weight:500">단톡방 4 · 메일 12</span></div><p style="font-size:12.5px;margin:4px 0 6px;color:var(--text-2)">57건을 일 1 · 공정 변경 1 · 지식 1로 정리했어요. 나머지 54건은 공유·인사라 뺐어요.</p>'+
   dg.map(function(d){var done=S.digest[d[4]];return '<div class="row-f" style="padding:5px 0;border-top:1px solid var(--sep)"><span class="t3">'+I(d[0]).replace('<svg','<svg style="width:14px;height:14px"')+'</span><div style="flex:1;min-width:0"><div class="t3" style="font-size:11px">'+esc(d[1])+'</div><div class="ell" style="font-size:12.5px">'+esc(done&&d[5]?d[5]:d[2])+'</div></div>'+(done&&d[5]?'':'<button class="btn sm"'+A('digest:'+d[4])+'>'+esc(d[3])+'</button>')+'</div>';}).join('')+'</div>';}
 function wDaily(){return '<div class="card"><div class="h2" style="padding-bottom:6px">오늘의 한 장<span class="sp"></span>'+chip('3분','c-green')+'</div>'+dfArt(110)+'<div style="font-size:13px;font-weight:650;margin:8px 0 3px">'+term('DF','암시야(DF)')+'는 왜 작은 돌기에 강할까?</div><p class="t2" style="font-size:12.5px">빛을 비스듬히 비추면 평평한 면에서 반사된 빛은 렌즈를 비켜 가고, 튀어나온 곳에서 흩어진 빛만 렌즈로 들어온다. 그래서 배경은 어둡고 작은 돌기는 별처럼 빛난다.</p><div class="row-f" style="margin-top:8px"><button class="btn sm"'+A('go:learn')+'>광학 첫걸음 4단원 이어서</button><button class="btn ghost sm"'+A('step:HBM4-A/3150/his')+'>우리 스텝에서 보기</button></div></div>';}
-function wLots(){var L=[];D.products.map(function(pp){return pp.id;}).forEach(function(pid){pts(pid).forEach(function(x){if((x.dd!=null||x.lot)&&x.stage<4)L.push(x);});});
+function wLots(options){var L=[];D.products.map(function(pp){return pp.id;}).forEach(function(pid){pts(pid).forEach(function(x){if((x.dd!=null||x.lot)&&x.stage<4)L.push(x);});});
  L.sort(function(a,b){return a.lot&&b.lot?a.lot.localeCompare(b.lot):a.dd-b.dd;});
- return '<div class="card flush"><div class="h2 fh">Lot 도착 예정<span class="t3">· 준비 기한 = 첫 Lot 도착 − 2영업일</span></div>'+(L.length?'':'<div class="t3" style="padding:16px;text-align:center;font-size:12.5px">'+(D.products.length?'Lot 날짜가 있는 미완료 스텝이 없어요 · 스텝에 Lot 도착일을 넣으면 여기에 보여요':'제품을 가져오면 Lot 도착 예정이 여기에 보여요')+'</div>')+L.slice(0,6).map(function(x){var c=x.dd<=2?'c-red':x.dd<=5?'c-orange':'c-gray';
+ return '<div class="card flush"><div class="h2 fh">Lot 도착 예정<span class="t3">· 준비 기한 = 첫 Lot 도착 − 2영업일</span></div>'+(L.length?'':'<div class="t3" style="padding:16px;text-align:center;font-size:12.5px">'+(D.products.length?'Lot 날짜가 있는 미완료 스텝이 없어요 · 스텝에 Lot 도착일을 넣으면 여기에 보여요':'제품을 가져오면 Lot 도착 예정이 여기에 보여요')+'</div>')+L.slice(0,options?.rows||6).map(function(x){var c=x.dd<=2?'c-red':x.dd<=5?'c-orange':'c-gray';
   return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'')+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(x.lot?'준비 '+MI_ISSUES.due(x.lot)+' · Lot '+x.lot:ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
 function wCases(){var L=D.cases.slice().sort(function(a,b){return mdv(b.date)-mdv(a.date);}).slice(0,3);
  return '<div class="card"><div class="h2">최근 결함 사례<span class="t3">· 이미지·원인</span><div class="acts"><button class="btn ghost sm"'+A('go:cases')+'>모두</button></div></div><div class="wcs">'+L.map(function(c){return '<button class="wci"'+A('case:'+c.id)+' title="'+esc(c.t)+'"><span class="thm">'+micro(c.img[0][0],c.img[0][2],0,c.doi)+'</span><b class="ell">'+esc(c.doi+' '+doiN(c.doi))+'</b><span class="t3 ell">'+esc(c.p+' '+c.s)+'</span></button>';}).join('')+'</div></div>';}
@@ -370,7 +375,8 @@ var WG={
  myprod:{t:'제품 준비율',ic:'overview',d:'제품별 셋업률 대 계획',col:'side',r:wMyprod},
  vendorwait:{t:'설비사 응답 대기 · 합성 예시',ic:'ven',d:'오래 기다린 순 · 독촉은 건에서',col:'side',r:wVendor}
 };
-if(PLAIN){['schedule','overnight','digest','daily','cases','vendorwait'].forEach(function(k){delete WG[k];});}
+Object.entries(WG).forEach(([id,w])=>Object.assign(w,MI_UI_SCHEMA.widget(id,w)));
+if(PLAIN){MI_UI_SCHEMA.unavailable.forEach(function(k){delete WG[k];});}
 var WFUT=[['CQL 목록','Confluence 검색 조건으로 목록을 만들어요 (코드 없이 설정)','2단계'],['링크 모음','팀이 자주 여는 페이지·도구 바로가기','2단계'],['설비 가동','설비 24대 상태와 다운 영향','2단계'],['PRP 변경 알림','내 스텝의 PRP가 바뀌면 알려요','3단계'],['팀 위젯','파트가 만든 위젯 (검토 후 등록)','3단계']];
 var WDEF={work:[['schedule','full'],['queue','main'],['overnight','main'],['journal','side'],['digest','side'],['daily','side']],
  setup:[['schedule','full'],['queue','main'],['lots','main'],['journal','side'],['overnight','side'],['vendorwait','side']],
@@ -391,9 +397,9 @@ function lay(){
  return S.layout[S.lens];
 }
 function saveLay(){LS.set('layout.'+S.lens,S.layout[S.lens]);}
-function wwrap(id,col){var w=WG[id];if(!w)return '';
- if(!S.wEdit)return '<div class="wg" data-wid="'+id+'">'+w.r()+'</div>';
- return '<div class="wg ed" data-wid="'+id+'" data-col="'+col+'" draggable="true"><div class="wg-bar"><span class="wg-n">'+I('grip')+esc(w.t)+'</span><button class="ib"'+A('wmove:'+id+':-1')+' title="위로">'+I('up')+'</button><button class="ib"'+A('wmove:'+id+':1')+' title="아래로">'+I('down')+'</button><button class="ib"'+A('wcol:'+id)+' title="다른 칸으로 (위 · 왼쪽 · 오른쪽)">'+I('swap')+'</button><button class="ib"'+A('whide:'+id)+' title="숨기기">'+I('eyeoff')+'</button></div>'+w.r()+'</div>';}
+function wwrap(id,col,options){var w=WG[id];if(!w)return '';
+ if(!S.wEdit)return '<div class="wg" data-wid="'+id+'">'+w.r(options)+'</div>';
+ return '<div class="wg ed" data-wid="'+id+'" data-col="'+col+'" draggable="true"><div class="wg-bar"><span class="wg-n">'+I('grip')+esc(w.t)+'</span><button class="ib"'+A('wmove:'+id+':-1')+' title="위로">'+I('up')+'</button><button class="ib"'+A('wmove:'+id+':1')+' title="아래로">'+I('down')+'</button><button class="ib"'+A('wcol:'+id)+' title="다른 칸으로 (위 · 왼쪽 · 오른쪽)">'+I('swap')+'</button><button class="ib"'+A('whide:'+id)+' title="숨기기">'+I('eyeoff')+'</button></div>'+w.r(options)+'</div>';}
 function wadd(col){return '<button class="wadd" data-col="'+col+'"'+A('wgallery:'+col)+'>'+I('plus')+'위젯 추가</button>';}
 /* ── 시작 가이드 (사내판 · 비어 있을 때) ── */
 function guideHTML(force){
@@ -418,8 +424,8 @@ VIEWS.today=function(){
   :'<span class="chip c-blue">내 큐 '+live.length+'</span>'+(PLAIN?'':'<span class="chip">밤사이 5</span><button class="chip"'+A('stall')+'>멈춘 것 2</button>')+'<button class="ib"'+A('wedit')+' title="화면 편집 · 위젯 추가·숨기기·옮기기">'+I('widget')+'</button>';
  var h=hd('오늘',esc(D.NOW.date)+' · '+esc(ME0[0])+(PLAIN?'':' · '+esc(ME0[1])),acts)+guideHTML();
  var f=L.filter(function(x){return x[1]==='full';}),m=L.filter(function(x){return x[1]==='main';}),s=L.filter(function(x){return x[1]==='side';});
- if(f.length||S.wEdit)h+='<div class="wcol wfull" data-col="full">'+f.map(function(x){return wwrap(x[0],'full');}).join('')+(S.wEdit&&!f.length?'<div class="wadd wide" data-col="full">위젯을 여기로 끌면 화면 전체 폭으로 보여요</div>':'')+'</div>';
- h+='<div class="grid g-21'+(S.wEdit?' wed':'')+'"><div class="stack wcol" data-col="main">'+m.map(function(x){return wwrap(x[0],'main');}).join('')+(S.wEdit?wadd('main'):'')+'</div><div class="stack wcol" data-col="side">'+s.map(function(x){return wwrap(x[0],'side');}).join('')+(S.wEdit?wadd('side'):'')+'</div></div>';
+ if(f.length||S.wEdit)h+='<div class="wcol wfull" data-col="full">'+f.map(function(x){return wwrap(x[0],'full',x[2]);}).join('')+(S.wEdit&&!f.length?'<div class="wadd wide" data-col="full">위젯을 여기로 끌면 화면 전체 폭으로 보여요</div>':'')+'</div>';
+ h+='<div class="grid g-21'+(S.wEdit?' wed':'')+'"><div class="stack wcol" data-col="main">'+m.map(function(x){return wwrap(x[0],'main',x[2]);}).join('')+(S.wEdit?wadd('main'):'')+'</div><div class="stack wcol" data-col="side">'+s.map(function(x){return wwrap(x[0],'side',x[2]);}).join('')+(S.wEdit?wadd('side'):'')+'</div></div>';
  return h;
 };
 function wGallery(col){var L=lay(),on={};L.forEach(function(x){on[x[0]]=1;});
@@ -1168,7 +1174,7 @@ function csNewModal(mode){
 
 /* ══════════════ 모달 ══════════════ */
 function openModal(html,after){el.modal.innerHTML=html;el.modal.classList.add('on');el.mscrim.classList.add('on');if(after)after(el.modal);var f=el.modal.querySelector('[autofocus]');if(f)setTimeout(function(){if(f.isConnected&&el.modal.classList.contains('on'))f.focus();},60);else if(inConf)root.focus({preventScroll:true});}
-function closeModal(){el.modal.style.width='';host.scrollLeft=0;host.scrollTop=0;root.scrollLeft=0;el.modal.classList.remove('on');el.mscrim.classList.remove('on');if(inConf)root.focus({preventScroll:true});}
+function closeModal(){if(screenUI)screenUI.cancel();el.modal.style.width='';host.scrollLeft=0;host.scrollTop=0;root.scrollLeft=0;el.modal.classList.remove('on');el.mscrim.classList.remove('on');if(inConf)root.focus({preventScroll:true});}
 function mh(title,sub,icon){return '<div class="m-h">'+(icon||'')+'<div style="flex:1"><b>'+title+'</b>'+(sub?'<div class="t3" style="font-size:12px">'+sub+'</div>':'')+'</div><button class="ib"'+A('closemodal')+'>'+I('x')+'</button></div>';}
 var MAILS={
  'V-0116':{ko:'제목: [DF-02] 초점 맵 재생성 방법 문의(V-0116) 회신 요청\n\n설비사 A 담당자님께,\n\n12/02에 문의드린 DF-02 초점 맵 재생성 방법 건(V-0116) 진행 상황을 여쭙니다.\nDF-03에서는 파장대를 가시광으로 바꾼 뒤 초점 맵을 25점으로 다시 만들어 해결했지만, DF-02는 같은 방법에서 맵 저장 오류가 납니다(로그 첨부).\n\n12/13 Lot 도착 전에 DF-02를 백업 설비로 써야 해서, 12/11(금)까지 방법이나 방문 일정을 알려 주시면 감사하겠습니다.\n\n김MI 드림',
@@ -1561,6 +1567,7 @@ function palIndex(){var L=[];
  D.notes.forEach(function(n){L.push({g:'노트',t:n.t,s:n.sp,ic:'note',a:'go:notes/'+n.id});});
  Object.keys(LENS).forEach(function(id){L.push({g:'실행',t:'렌즈: '+LENS[id].n,s:'',ic:'lens',a:'lens:'+id});});
  [['딸깍 캡처','capture','know'],['새 이슈 기록','newissue','iss'],['문의하기','ask','req'],['공정 변경 알리기','change','chg'],['주간보고 초안','weekly','doc'],['시작 가이드','guide','spark'],['엑셀에서 제품·스텝 가져오기','imp','upload'],['라이트·다크 바꾸기','theme','moon'],['밀도: 촘촘','density:compact','rows'],['밀도: 보통','density:normal','rows'],['밀도: 여유','density:cozy','rows'],['화면 편집 (위젯)','wedit','widget'],['결함 사례 등록','csnew','target'],['새 노트','newnote','note'],['키보드 단축키','shortcuts','kbd'],['목업 처음 상태로 (내가 쓴 일지·배치 지우기)','demoreset','reset']].filter(function(x){return !PLAIN||['capture','ask','guide','imp','theme','density:compact','density:normal','density:cozy','wedit','shortcuts'].indexOf(x[1])>=0;}).forEach(function(x){L.push({g:'실행',t:x[0],s:'',ic:x[2],a:x[1]});});
+ L.push({g:'실행',t:'내 화면 만들기',s:'화면 설정',ic:'widget',a:'ui:open'});
  return L.concat(modules.search());}
 function openPal(){el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
  el.pal.classList.add('on');el.mscrim.classList.add('on');var q=el.pal.querySelector('#mi-pq');palSel=0;palList('');q.addEventListener('input',function(){palSel=0;palList(q.value);});
@@ -1588,6 +1595,7 @@ function act(a,node){
  var i=a.indexOf(':'),k=i<0?a:a.slice(0,i),v=i<0?'':a.slice(i+1);
  if(k!=='lensmenu'&&k!=='newmenu'&&k!=='pass'&&k!=='sgmenu'&&k!=='sgadd'&&k!=='handoff')closePop();
  if(k==='mod'||k==='modsheet'){modules.dispatch(k,v,node);return;}
+ if(k==='ui'){screenUI.action(v);return;}
  switch(k){
  case 'go':closeModal();closePal();go(v);break;
  case 'step':var sp=v.split('/');closeModal();if(S.view!=='product'||S.arg!==sp[0]){S.view='product';S.arg=sp[0];history.replaceState(null,'','#/product/'+sp[0]);render();}openStep(sp[0],sp[1],sp[2]||'his');break;
@@ -1605,7 +1613,7 @@ function act(a,node){
  case 'popout':window.open(appUrl('#/'+v),'_blank','width=900,height=900');break;
  case 'palette':openPal();break;
  case 'pal':var it=palItems[+v];closePal();if(it)act(it.a);break;
- case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+'<div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');break;
+ case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+ '<div data-team-lenses>'+screenUI.teamMenu()+'</div><div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');screenUI.fillTeam(el.pop.querySelector('[data-team-lenses]'));break;
  case 'lens':S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
  case 'newmenu':openPop(node,(PLAIN?[['ask','요청 (문의하기)','req'],['imp','엑셀에서 제품·스텝 가져오기','upload']]:[['ask','요청 (문의하기)','req'],['newissue','이슈 기록','iss'],['newven','설비사 건','ven'],['change','공정 변경 알리기','chg'],['capture','딸깍 캡처 (지식)','spark'],['csnew','결함 사례 등록','target'],['imp','엑셀에서 제품·스텝 가져오기','upload'],['newnote','노트 (Confluence 페이지)','note']]).map(function(x){return '<button class="po"'+A(x[0])+'><span class="t3" style="margin-top:1px">'+I(x[2]).replace('<svg','<svg style="width:16px;height:16px"')+'</span><div><b>'+x[1]+'</b></div></button>';}).join(''));break;
  case 'snooze':S.snooze[v]=1;render(true);toast(v+' 내일 09:00에 다시 보여요',function(){delete S.snooze[v];render(true);});break;
@@ -1890,6 +1898,10 @@ if(qs.get('mih')==='app'){document.documentElement.style.overflow='hidden';root.
 /* 단축키: 처리했으면 true. Confluence 안에서는 앱 영역에 포커스가 있을 때만 받고 Confluence 단축키(/, ? 등)로 새지 않게 막는다 */
 function onKey(e){
  if(e.isComposing||e.keyCode===229||composingNote)return false;
+ if(el.modal.classList.contains('on')&&el.modal.querySelector('[data-ui]')){
+  if(e.key==='Escape'){e.preventDefault();closeModal();return true;}
+  return false;
+ }
  if(e.ctrlKey&&e.altKey&&e.code==='KeyS'){e.preventDefault();act('collapse');return true;}
  if(gridEdit&&e.target===gridEdit.input)return gridKey(e);
  var ae=document.activeElement||{},typing=/INPUT|TEXTAREA|SELECT/.test(ae.tagName||'')||ae.isContentEditable;
@@ -1969,6 +1981,8 @@ var modules=MI_MODULES.mount(VIEWS,{
  prod:prod,pt:pt,pts:pts,products:function(){return D.products.slice();},
  hosted:root.getAttribute('data-host')==='confluence',connection:moduleConnection
 });
+var screenUI=miScreenSettings({S,LS,WG,LENS,plainLens,WDEF,modules,plain:PLAIN,connection:moduleConnection,root,esc,render,modal:el.modal,openModal,closeModal,closePal,toast,mh,go,lay,lensStart,copy:copyText,
+ firstProduct:()=>D.products.length?'product/'+D.products[0].id:'today'});
 /* 가져온 데이터(엑셀) 먼저 얹기 */
 try{var d0=MI_IMPORT.localGet();if(d0&&d0.prods&&d0.prods.length){DATA=d0;MI_IMPORT.apply(D,d0);impAfterApply();}}catch(e){}
 /* 시작 */
@@ -1981,6 +1995,7 @@ route();
  if(root.getAttribute('data-host')!=='confluence')return;
  ST.connect().then(function(ok){
   moduleConnected(ok);
+  if(ok)screenUI.refreshTeam().catch(e=>toast('팀 렌즈 읽기 실패 · '+e.message));
   if(!ok){productReady=true;return;}
   return MI_IMPORT.load(ST).then(function(remote){
    if(productRevision)return;

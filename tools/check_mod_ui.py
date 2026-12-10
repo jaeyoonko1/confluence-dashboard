@@ -1,0 +1,161 @@
+"""UI 설정 v3 등록 표, 개인 설정, Confluence 틀과 팀 공유의 끝 조건."""
+import json
+from playwright.sync_api import Error, expect, sync_playwright
+from check import ROOT, SRC, PREVIEW
+from check_products import open_macro
+
+
+def action(page, name):
+    return page.locator(f'[data-a="{name}"]:visible').first
+
+
+def control(page, name):
+    return page.locator(f'[data-ui="{name}"]:visible').first
+
+
+def paste(page, obj):
+    page.locator("#ui-json").fill(obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False))
+
+
+def check_local(browser):
+    page = browser.new_page()
+    page.goto((ROOT / PREVIEW).as_uri() + "?plain=1")
+    before = page.locator('#mi').get_attribute('data-theme')
+    page.keyboard.press('Control+k')
+    page.locator('#mi-pq').fill('내 화면 만들기')
+    page.locator('#mi-pq').press('Enter')
+    expect(page.locator('#ui-version')).to_have_text('기본 틀')
+    for obj, message in [
+        ('{', 'JSON 형식'), ({"color": "red"}, '알 수 없는 항목'),
+        ({"today": [["lot", "side"]]}, 'lots'), ({"today": [["lots", "왼쪽"]]}, '칸은'),
+        ({"today": [["queue", "main"]] * 2}, '두 번'), ({"today": [["queue", "main"]] * 11}, '10개'),
+        ({"start": "req", "sidebar": ["today"]}, 'sidebar 안'), ({"today": [["lots", "main", {"rows": 99}]]}, '3~20'),
+        ({"accent": "url"}, 'accent'), ('가' * 1400, '4KB'),
+    ]:
+        paste(page, obj)
+        expect(page.locator('#ui-result')).to_contain_text(message)
+        expect(control(page, 'apply')).to_be_disabled()
+        expect(control(page, 'errors')).to_be_visible()
+    paste(page, {"tabs": ["home", "setup"], "home": {"main": ["todo"]}, "kpi": ["new"]})
+    expect(page.locator('#ui-result')).to_contain_text('옛 형식')
+    expect(control(page, 'apply')).to_be_enabled()
+    config = {'v': 3, 'base': 'setup', 'theme': 'light' if before == 'dark' else 'dark',
+              'today': [['lots', 'main', {'rows': 8}], ['schedule', 'side']], 'sidebar': ['today', 'req'], 'start': 'today'}
+    wrapped = '설명\n```json\n' + json.dumps(config) + '\n```'
+    paste(page, wrapped)
+    expect(page.locator('#ui-result')).to_contain_text('앞뒤 설명')
+    expect(page.locator('#ui-result')).to_contain_text('건너뛰고')
+    control(page, 'preview').click()
+    expect(page.locator('#mi')).to_have_attribute('data-theme', config['theme'])
+    page.keyboard.press('Escape')
+    expect(page.locator('#mi')).to_have_attribute('data-theme', before)
+    assert page.evaluate("localStorage.getItem('mi4.ui.hist')") is None
+    action(page, 'ui:open').click()
+    paste(page, wrapped)
+    control(page, 'apply').click()
+    page.reload()
+    expect(page.locator('#mi')).to_have_attribute('data-theme', config['theme'])
+    expect(page.locator('.nav .ni')).to_have_count(2)
+    expect(page.locator('.wg')).to_have_count(1)
+    action(page, 'ui:open').click()
+    control(page, 'undo').click()
+    expect(page.locator('#mi')).to_have_attribute('data-theme', before)
+    expect(page.locator('.wg')).to_have_count(4)
+    action(page, 'ui:open').click()
+    paste(page, wrapped)
+    control(page, 'apply').click()
+    for i in range(5):
+        action(page, 'ui:open').click()
+        paste(page, {'name': '합성 화면 ' + str(i)})
+        control(page, 'apply').click()
+    assert page.evaluate("JSON.parse(localStorage['mi4.ui.hist']).length") == 5
+    action(page, 'ui:open').click()
+    control(page, 'undo').click()
+    assert page.evaluate("JSON.parse(localStorage['mi4.ui.name.setup'])") == '합성 화면 3'
+    page.close()
+
+
+def check_registry(browser):
+    module = """MI_MODULES.register({id:'synthetic',label:'합성 메뉴',lenses:['work'],
+      render(){return '';},widget:{label:'합성 위젯',col:'side',render(){return '합성 결과';}}});"""
+    page = browser.new_page()
+    url = 'https://example.test/ui'
+    body = (ROOT / PREVIEW).read_text('utf-8').replace('var D=MI_DATA;', module + '\nvar D=MI_DATA;', 1)
+    page.route(url + '**', lambda r: r.fulfill(content_type='text/html; charset=utf-8', body=body))
+    for query in ('', '?plain=1'):
+        page.goto(url + query)
+        action(page, 'ui:open').click()
+        page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>window.copied=s}})")
+        control(page, 'prompt').click()
+        text = page.evaluate('window.copied')
+        assert 'mod-synthetic |' in text and '합성 위젯' in text and '합성 메뉴' in text
+        assert ('schedule |' in text) == (query == '')
+        paste(page, {'sidebar': ['today', 'mod-synthetic'], 'today': [['mod-synthetic', 'side']]})
+        control(page, 'apply').click()
+        expect(page.locator('[data-wid="mod-synthetic"]')).to_have_text('합성 결과')
+        page.evaluate('localStorage.clear()')
+    page.close()
+
+
+def check_shared(browser):
+    storage = ROOT / SRC / 'mi-platform-v4-storage.xml'
+    props = {}
+    template = (ROOT / 'docs/preset-prompt.md').read_text('utf-8-sig').strip()
+    def setup(user, editor):
+        page, _, errors, _ = open_macro(browser, storage, props, account=user)
+        page.route('**/content/101?expand=operations', lambda r: r.fulfill(json={
+            'operations': [{'targetType': 'page', 'operation': 'update'}] if editor else []}))
+        page.route('**/api/content?type=page**', lambda r: r.fulfill(json={'results': [{
+            'id': '207', 'ancestors': [{'id': '101'}, {'title': '90 시스템'}, {'title': '프롬프트'}],
+            'version': {'number': 2}, 'body': {'storage': {'value':
+                '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[합성 틀\n'
+                + template + ']]></ac:plain-text-body></ac:structured-macro>'}}}]}))
+        page.wait_for_function("MI_STORE.s.mode==='online'")
+        return page, errors
+
+    page, errors = setup('synthetic-a', False)
+    action(page, 'ui:open').click()
+    expect(page.locator('#ui-version')).to_contain_text('v2')
+    page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>window.copied=s}})")
+    page.locator('#ui-note').fill('촘촘하게')
+    page.locator('#ui-request').fill('일지를 먼저')
+    control(page, 'prompt').click()
+    prompt = page.evaluate("window.copied")
+    assert all(word in prompt for word in ['합성 틀', '촘촘하게', '일지를 먼저', '"base":"work"', 'queue |', 'journal |', 'myprod |', 'lots |'])
+    widget_table = prompt.split('현재 환경의 위젯\n', 1)[1].split('\n현재 환경의 메뉴', 1)[0]
+    widget_ids = {row.split(' | ', 1)[0] for row in widget_table.splitlines() if ' | ' in row}
+    assert {'queue', 'journal', 'myprod', 'lots'} <= widget_ids
+    assert widget_ids.isdisjoint({'schedule', 'overnight', 'digest', 'daily', 'cases', 'vendorwait'})
+    member, member_errors = setup('synthetic-b', False)
+    paste(page, {'name': '합성 팀 렌즈', 'theme': 'dark'})
+    control(page, 'propose').click()
+    page.wait_for_function("document.querySelector('#ui-json')?.value===''")
+    assert 'mi.lenses.prop' in props and not control(page, 'register-0').count()
+    champion, champion_errors = setup('synthetic-editor', True)
+    action(champion, 'ui:open').click()
+    control(champion, 'register-0').click()
+    expect(champion.locator('[data-ui="register-0"]')).to_have_count(0)
+    action(member, 'lensmenu').click()
+    action(member, 'ui:team-0').click()
+    expect(member.locator('#mi')).to_have_attribute('data-theme', 'dark')
+    expect(member.locator('.lens')).to_contain_text('합성 팀 렌즈')
+    assert not errors + champion_errors + member_errors
+    for p in (page, champion, member):
+        p.close()
+
+
+def main():
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(channel='chrome')
+        except Error:
+            browser = pw.chromium.launch()
+        check_registry(browser)
+        check_local(browser)
+        check_shared(browser)
+        browser.close()
+
+
+if __name__ == '__main__':
+    main()
+
