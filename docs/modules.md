@@ -17,7 +17,7 @@ MI_MODULES.register({
 - `ctx`는 `plain`, `lens()`, `route`, `go(path)`, `render(true)`, `esc`, `icon`, `A`, `openSheet(html)`, `closeSheet()`, `openModal(html, after)`, `closeModal()`, `toast(text)`, `products()`, `prod(productId)`, `pt(productId, stepCode)`, `pts(productId)`를 제공한다. 제품·스텝 결과는 조회용이다. 미리보기 전용 데이터는 `!ctx.plain`에서만 사용한다. HTML에 넣는 사용자 값은 `esc`로 처리한다.
 - `ctx.action(value)`와 `ctx.sheet(value)`는 이 모듈의 액션 문자열을 만든다. 버튼에는 `ctx.A(문자열)`을 붙인다. 검색 결과의 `action`에도 같은 문자열을 쓴다. `node`는 키보드 실행 시 생략될 수 있다.
 - 편집 전 `await ctx.load()`로 문자열 `id`가 고유한 JSON 객체 배열을 받는다. 변경한 항목과 삭제 ID만 `await ctx.save([바뀐객체], [삭제ID])`에 전달한다. 두 호출 모두 최신 전체 배열을 반환한다. 성공하면 모듈 상태를 반환값으로 교체하고 다시 그린다. 비동기 로드는 렌더마다 반복하지 않는다. 오류는 toast와 rejected Promise로 전달되므로 입력 초안을 보존하고 충돌 시 다시 불러온다.
-- 사내판에서 신규 공유 유형은 첫 저장부터 항목 페이지를 사용한다. 기존 유형은 **저장소 연결 확인 → 모듈 저장 전환**에서 선택하고 **전환 · 이어서**를 누른다. 원래 경로로 계속 편집할 수 있으며, 원본 버전과 전체 항목의 값·순서가 일치해야 전환한다. 중단되면 같은 버튼으로 재개한다. 미리보기는 브라우저의 일반·plain 저장소를 사용한다.
+- 사내판에서 신규 공유 유형은 첫 저장부터 항목 페이지를 사용한다. 페이지 편집 권한이 있으면 첫 화면을 그린 뒤 유휴 시간에 기존 요청과 모듈의 이전을 시작한다. 전체 값과 순서를 검증하고 Page Properties 목록을 준비한 후 경로를 전환한다. 진행 상태는 사이드바 하단에 표시한다. 중단되면 다음 접속에서 재개하거나 **저장소 연결 확인 → 모듈 저장 전환 → 전환 · 이어서**로 재시도할 수 있다. **전환 전 원본 사용**을 선택한 유형은 수동으로 다시 전환할 때까지 원본을 사용한다. 미리보기는 브라우저의 일반·plain 저장소를 사용한다.
 - 화면 설정의 `uiSchema()`와 LLM 프롬프트는 현재 렌즈의 모듈 메뉴·위젯도 읽는다. 위젯은 선택 필드 `phase`, `plain`, `words`, `options`를 선언할 수 있다. 예를 들어 `options: {rows: {type: 'integer', min: 3, max: 20, default: 6}}`은 입력 범위를 검사한다. 위젯의 `render(ctx, opts)`에서 옵션을 받아 사용한다. `plain: false` 위젯은 사내판에서 제외된다.
 - 검사는 `tools/check_mod_<이름>.py`에 독립 실행 스크립트로 두고 실패 시 0이 아닌 코드로 종료한다. `python tools/build-v4.py` 후 `python tools/check.py`로 전체를 검증한다.
 
@@ -47,7 +47,9 @@ Confluence에 연결한 경우 아래쪽에서 현재 공간 또는 전체 Confl
 
 본문 표는 저장 후 350ms 동안 연속 변경을 모아 minor edit로 반영한다. 반영 전에 탭을 닫아도 항목 속성의 개정 번호가 남아 다음 조회에서 이어진다. 읽기 전용 사용자는 복구한 색인을 메모리에서 조회할 수 있다. [Confluence Data Center의 Page Properties Report](https://confluence.atlassian.com/conf93/page-properties-report-macro-1502350489.html)
 
-다음 단계의 제품·스텝·요청 어댑터는 `MI_ENTITY.open(type, 한국어유형명, MI_STORE, toast)`로 저장소를 만든다. 유형 키는 영문 소문자로 시작하며 앱 페이지마다 고유해야 한다. 생성 시 REST 호출은 0건이다.
+요청 어댑터는 `mi.module.requests` 경로를 사용한다. 요청자 화면의 대기 항목은 별도 유형인 `mi.module.requester`에 속한다. 이전할 때 앱 직속의 `mi-req` 페이지를 끝까지 조회하고, 원본 `mi.item` 속성과 페이지를 보존한다. 기존 요청 페이지 제목에서 유래한 키와 작성자 표시도 유지한다. 어댑터를 사용하는 원본 쓰기와 경로 전환은 같은 버전의 경로 속성을 조건부로 갱신한다.
+
+유형별 어댑터는 `MI_ENTITY.open(type, 한국어유형명, MI_STORE, toast)`로 저장소를 만든다. 유형 키는 영문 소문자로 시작하며 앱 페이지마다 고유해야 한다. 생성 시 REST 호출은 0건이다.
 
 - `await repo.summary()`는 본문을 읽지 않고 활성 항목의 `{id,page,revision,title}` 목록을 반환한다.
 - 관리 화면은 `summary(true)`로 삭제 항목과 `deleted`·`epoch`도 조회한다. `snapshot(route, ids)`에 키 Set을 넘기면 해당 키만 읽는다. `restore(id, {epoch,revision})`은 목록 조회 후 개정이 바뀌면 복원을 중단한다.

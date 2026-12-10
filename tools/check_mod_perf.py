@@ -118,7 +118,8 @@ def measure(browser, products, steps, profile):
         traffic.append(extra)
         if not profile:
             assert extra == [[], 0, 0], extra
-            assert not page.evaluate("metrics.calls.some(url => url.includes('mi.data.p.') || url.includes('mi.module.'))")
+            # 연결 응답에 포함한 경로 메타데이터는 별도 모듈 REST 호출을 발생시키지 않는다.
+            assert not page.evaluate("metrics.calls.some(url => url.includes('mi.data.p.') || url.includes('/property/mi.module.'))")
         assert not errors, errors
         page.close()
     first, calls = map(median, zip(*cold))

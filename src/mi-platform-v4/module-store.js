@@ -65,6 +65,18 @@ function miModuleStore(id, app, store){
   throw new Error('다른 사용자가 저장 중이에요. 다시 불러와 주세요');
  }
  function values(map){return Array.from(map.values(),v=>JSON.parse(v));}
+ function migrate(current,progress){
+  return entity.migrate({...current,verify:async()=>{
+   const check=await snapshot();
+   if(check.epoch===String(current.n+1))return;
+   const original=current.items.entries();
+   if(check.n!==current.n||check.items.size!==current.items.size)throw Error('이전 중 기존 원본이 변경됐어요');
+   for(const [id,value] of check.items){
+    const [oldId,oldValue]=original.next().value;
+    if(id!==oldId||value!==oldValue)throw Error('이전 중 기존 원본이 변경됐어요 · '+id);
+   }
+  }},progress);
+ }
  function adopt(result){
   baseline=latest=result.items;
   baselineEpoch=result.epoch;
@@ -83,11 +95,14 @@ function miModuleStore(id, app, store){
   for(let attempt=0;attempt<4;attempt++){
    const current=await snapshot(),items=current.items;
    if(entity&&baselineVersion===0&&changes.size&&(!current.n||current.epoch==='1')){
-    if(!current.n)await entity.migrate(current,()=>{});
+    if(!current.n)await migrate(current,()=>{});
     baselineEpoch='1';
     return adopt(await entity.save(baselineEpoch,baseline,changes,revisions));
    }
-   if(current.epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
+   if(current.epoch){
+    if(current.epoch!==String(baselineVersion+1))throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
+    return adopt(await entity.save(current.epoch,baseline,changes,current.versions));
+   }
    const audit=[];
    let dirty=false;
    for(const [id,value] of changes){
@@ -103,6 +118,7 @@ function miModuleStore(id, app, store){
    // 24,573 bytes -> 32,764 base64 characters plus JSON quotes.
    const size=24573,head={tag:Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join(''),count:Math.ceil(bytes.length/size)};
    const staged=[];
+   if(current.head?.retained||current.head?.autoDisabled)head.autoDisabled=true;
    try{
     for(let offset=0;offset<bytes.length;offset+=size){
      const k=part(head,staged.length);
@@ -119,6 +135,7 @@ function miModuleStore(id, app, store){
     continue;
    }
    baseline=latest=items;
+   baselineVersion=current.n+1;
    for(const [before,after] of audit)MI_HISTORY.moduleItem(id,before&&JSON.parse(before),after&&JSON.parse(after));
    if(!current.head?.retained)await discard(current.keys);
    return values(items);
@@ -140,12 +157,56 @@ function miModuleStore(id, app, store){
   }),
   save:(items,removed=[])=>ordered(()=>save(items,removed)),
   ...(entity?{migration:{
+   auto:progress=>ordered(async()=>{
+    const route=await read(key);
+    if(route.v?.entity?.needsReport||route.v?.entity?.tx)return entity.resumeReport();
+    if(!route.v?.count||route.v.retained||route.v.autoDisabled)return;
+    const current=await snapshot();
+    if(current.head?.count&&!current.head.retained&&!current.head.autoDisabled&&current.items.size)await migrate(current,progress);
+   }),
    run:(progress=()=>{})=>ordered(async()=>{
     const current=await snapshot();
-    return current.epoch?entity.resumeReport():entity.migrate(current,progress);
+    return current.epoch?entity.resumeReport():migrate(current,progress);
    }),
    rollback:()=>ordered(()=>entity.rollback()),
    restore:key=>ordered(async()=>adopt(await entity.restore(key)))
   }}:{})
  };
+}
+
+/* 첫 화면이 그려진 뒤 권한을 확인한 세션만 검사한다. 진행 표시는 편집 DOM에 접근하지 않는다. */
+async function miAutoMigrate(store,requests){
+ const idle=()=>new Promise(done=>requestAnimationFrame(()=>
+  window.requestIdleCallback?window.requestIdleCallback(done,{timeout:2000}):setTimeout(done,0)));
+ const status=text=>{store.s.migrationStatus=text;store.notify();};
+ let failure='';
+ async function run(label,migration){
+  await idle();
+  if(!store.s.canUpdate||store.s.writeDenied?.prop||store.s.writeDenied?.page)return;
+  try{await migration.auto((done,total)=>status(label+' 전환 · '+done+'/'+total));}
+  catch(e){failure=label+' 전환 대기 · '+e.message;status(failure);}
+ }
+ try{
+  await run('요청',requests.migration);
+  // 속성 목록에서 실제로 존재하는 유형만 고른다. 목록 응답의 값은 편집 기준으로 쓰지 않는다.
+  const types=new Set(store.s.legacyModules);
+  // 일부 서버는 요청한 속성 메타데이터를 생략한다. 그때만 유휴 시간에 목록을 조회한다.
+  for(let start=0;!store.s.legacyModules;){
+   await idle();
+   if(store.s.writeDenied?.prop||store.s.writeDenied?.page)return;
+   const batch=await store.http('GET','/rest/api/content/'+store.s.pid+'/property?limit=100&start='+start);
+   for(const {key} of batch.results){
+    const id=key.startsWith('mi.module.')&&key.slice(10);
+    if(Object.hasOwn(MI_ENTITY.types,id))types.add(id);
+   }
+   if(!batch._links?.next)break;
+   if(!batch.results.length)throw Error('속성 목록이 불완전해요');
+   start+=batch.results.length;
+  }
+  for(const id of types){
+   const storage=miModuleStore(id,{hosted:true,toast:console.warn},store);
+   await run(MI_ENTITY.types[id],storage.migration);
+  }
+ }catch(e){failure='자동 전환 확인 대기 · '+e.message;}
+ finally{status(failure);}
 }

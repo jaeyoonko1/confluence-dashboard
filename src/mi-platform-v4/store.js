@@ -4,7 +4,7 @@
    저장 위치: 앱 페이지의 content property
      mi.pref.<사용자>  테마·렌즈·밀도·위젯 배치·구조 묶기   (작은 값)
      mi.jr.<사용자>    일지·할 일                            (큰 값은 세대별 조각에 저장)
-   일: 앱 페이지의 하위 페이지(요청 R-xxxx) + 라벨 mi-req/mi-open + 속성 mi.item
+   요청: requests-store.js가 기존 직속 페이지와 전환된 요청 목록의 저장 경로를 관리한다.
    의견: 앱 페이지 댓글 */
 var MI_STORE=(function(){
 'use strict';
@@ -70,12 +70,20 @@ ST.propGet=propGet;ST.propPut=propPut;
 /* ── 연결 확인과 처음 불러오기 ── */
 ST.connect=function(){
  var s=ST.s;s.base=detectBase();s.pid=detectPid();s.mode='checking';s.err='';emit();
- var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand=space,version,metadata.properties.mi.versionAudience'):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
+ var expand=['space','version','metadata.properties.mi.versionAudience','operations','metadata.properties.mi.module.requests'];
+ for(const id of Object.keys(MI_ENTITY.types))expand.push('metadata.properties.mi.module.'+id);
+ var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand='+expand.join(',')):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
  var user=http('GET','/rest/api/user/current').then(function(u){
   s.user=u.username||u.userKey||u.accountId||'';s.name=u.displayName||s.user;
  });
  return Promise.all([user,page]).then(function(result){var c=result[1];
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
+  s.canUpdate=!!c.operations?.some(o=>o.operation==='update'&&o.targetType==='page');
+  s.requestRoute=properties?.['mi.module.requests']||properties?._expandable?.['mi.module.requests'];
+  s.legacyModules=c.metadata?.properties?Object.keys(MI_ENTITY.types).filter(id=>{
+   const key='mi.module.'+id,head=properties[key]?.value;
+   return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||properties._expandable?.[key];
+  }):null;
   s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience'];
   s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){s.mode='local';s.err=e.message||String(e);emit();return false;});
@@ -355,6 +363,7 @@ ST.comments=function(tag){
 /* ── 하위 페이지 (일 1건 = 페이지 1개) ── */
 ST.createItem=function(o){
  /* o: {prefix:'R', title, labels:[], prop:{}, html} → {id, title, pageId} */
+ if(o.prefix==='R'&&o.labels.includes('mi-req')&&ST.requests)return ST.requests.create(o.prop('')).then(r=>({id:r.id,title:r.id+' '+o.title,pageId:r.page}));
  var s=ST.s;
  return http('GET','/rest/api/content/'+s.pid+'/child/page?limit=200').then(function(j){
   var mx=0,re=new RegExp('^'+o.prefix+'-(\\d{4})');
@@ -375,10 +384,12 @@ ST.createItem=function(o){
  });
 };
 ST.itemSave=function(pageId,val){
+ if(ST.requests&&/^R-\d+$/.test(val?.id))return ST.requests.replace(pageId,val);
  return http('GET','/rest/api/content/'+pageId+'/property/mi.item').then(function(j){
   return http('PUT','/rest/api/content/'+pageId+'/property/mi.item',{key:'mi.item',value:val,version:{number:j.version.number+1}}).then(function(result){MI_HISTORY.request(j.value,val);return result;});});
 };
 ST.listItems=function(label){
+ if(label==='mi-req'&&ST.requests)return ST.requests.load().then(rows=>rows.map(({page,...item})=>({page:{id:page,title:item.id+' '+item.t},item})));
  var s=ST.s;
  return http('GET','/rest/api/content/'+s.pid+'/child/page?limit=200&expand=metadata.labels,history').then(function(j){
   var out=[];

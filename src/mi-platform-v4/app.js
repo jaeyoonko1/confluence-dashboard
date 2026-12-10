@@ -272,6 +272,7 @@ function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?
  else t=MI_LANDING.status(m,root.dataset.host==='confluence');
  if(versionLabel())t+=' · '+esc(versionLabel());
  if(m.draftError)t+=' · '+esc(m.draftError);
+ if(m.migrationStatus)t+=' · '+esc(m.migrationStatus);
  if(productError)t+=' · '+esc(productError);
  return '<i class="'+c.trim()+'"></i><span>'+t+'</span>';}
 function sideHTML(){
@@ -677,7 +678,7 @@ VIEWS.requests=function(){
  var all=S.extraReq.concat(D.requests);
  var h=hd(!PLAIN&&S.lens==='req'?'내 요청':'요청','열림 '+all.filter(function(r){return r.stage<4;}).length+(PLAIN?' · 단계: 접수 → 담당 배정 → 진행 → 회신 → 완료':' · 오늘 기한 1 · 단계: 새 요청 → 담당 배정 → 진행 → 회신 → 완료'),'<button class="btn pri"'+A('ask')+'>'+I('plus')+'문의하기</button>');
  if(PLAIN&&!all.length)return h+'<div class="card t3">접수된 요청이 없어요.<span class="landing-guide"> 문의하기에서 첫 요청을 작성할 수 있어요.</span></div>';
- h+='<div class="card flush">'+all.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req')+'<div class="mn"><div class="tt"><span class="ell">'+esc(r.t)+'</span></div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(productLabel(r.p))+' '+esc(r.s)+'<span class="sep"></span>'+esc(r.type)+'<span class="sep"></span>'+esc(r.from)+' → '+esc(r.who)+'</div></div><div style="width:200px;flex:none"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=r.stage?(r.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="t3 ell" style="font-size:11.5px;margin-top:4px">'+esc(r.eta)+'</div></div><span style="width:84px;flex:none;display:flex;justify-content:flex-end">'+chip(r.due,r.due.indexOf('오늘')===0?'c-red':'c-gray')+'</span><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';
+ h+='<div class="card flush">'+all.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req')+'<div class="mn"><div class="tt"><span class="ell">'+esc(r.t)+'</span></div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(productLabel(r.p))+' '+esc(r.s)+'<span class="sep"></span>'+esc(r.type)+'<span class="sep"></span>'+esc(r.from)+' → '+esc(r.who)+'</div></div><div style="width:200px;flex:none"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=r.stage?(r.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="t3 ell" style="font-size:11.5px;margin-top:4px">'+esc(r.eta)+'</div></div><span style="width:84px;flex:none;display:flex;justify-content:flex-end">'+chip(r.due||'—',String(r.due||'').startsWith('오늘')?'c-red':'c-gray')+'</span><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';
  return h;
 };
 
@@ -726,7 +727,7 @@ VIEWS.td=function(){
   '<div class="t3" style="font-size:11.5px;font-weight:600;padding:4px 0 6px">다가오는 스텝</div>'+up.map(function(u){return '<div class="row-f" style="padding:8px 0;border-top:1px solid var(--sep);font-size:12.5px"><span class="dot d-'+u[5]+'"></span><span class="mono t3" style="width:38px">'+u[0]+'</span><span style="flex:1" class="ell">'+u[1]+'</span><span class="t3 num" style="width:150px;text-align:right">준비 '+u[2]+' · Lot '+u[3]+'</span>'+chip(u[4],u[5]==='green'?'c-green':'c-orange')+'</div>';}).join('')+
   '<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--orange) 9%,transparent)"><b style="font-size:12.5px;color:var(--orange-t)">MI가 기다리는 것</b>'+[['4210 본딩 후 X-ray','더미 스택 샘플 2개 · 12/15까지'],['3240 범프 브리지 X-ray','리플로우 테스트 웨이퍼 1장 · 12/16까지']].map(function(w){return '<div class="row-f" style="margin-top:8px;font-size:12.5px"><span style="flex:1">'+w[0]+' <span class="t3">· '+w[1]+'</span></span><button class="btn sm"'+A('toast:샘플 제공 일정을 MI 담당(윤본딩)에게 보냈어요')+'>일정 답하기</button></div>';}).join('')+'</div></div>';
  var mine=S.extraReq.concat(D.requests.filter(function(x){return x.from==='최TD';}));
- left+='<div class="card flush" style="margin-top:16px"><div class="h2 fh">내 요청</div>'+mine.map(function(q){return '<div class="rq"'+A('item:'+q.id)+'><div class="row-f"><b style="font-size:13px" class="ell">'+esc(q.t)+'</b><span class="sp"></span>'+chip(q.due,q.due.indexOf('오늘')===0?'c-red':'c-gray')+'</div><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=q.stage?(q.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="seg5-l"><span>새 요청</span><span>담당 배정</span><span>진행</span><span>회신</span><span>완료</span></div><div class="t3" style="font-size:12px">'+esc(q.id)+' · 담당 '+esc(q.who)+' · '+esc(q.eta)+'</div></div>';}).join('')+'</div>';
+ left+='<div class="card flush" style="margin-top:16px"><div class="h2 fh">내 요청</div>'+mine.map(function(q){return '<div class="rq"'+A('item:'+q.id)+'><div class="row-f"><b style="font-size:13px" class="ell">'+esc(q.t)+'</b><span class="sp"></span>'+chip(q.due||'—',String(q.due||'').startsWith('오늘')?'c-red':'c-gray')+'</div><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=q.stage?(q.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="seg5-l"><span>새 요청</span><span>담당 배정</span><span>진행</span><span>회신</span><span>완료</span></div><div class="t3" style="font-size:12px">'+esc(q.id)+' · 담당 '+esc(q.who)+' · '+esc(q.eta)+'</div></div>';}).join('')+'</div>';
  var right='<div class="card"><div class="h2">최근 회신</div><div style="font-size:12.5px"><b>R-2420 박막화 후 TTV 웨이퍼별 비교</b><p class="t2" style="margin-top:4px">W01~W12 모두 기준(±1.5µm) 안. W07만 1.3µm로 높아 다음 Lot에서 다시 봅니다. — 최계측</p><div class="row-f" style="margin-top:8px"><button class="btn sm"'+A('item:R-2420')+'>회신 보기</button></div></div></div>';
  right+='<div class="card"><div class="h2">자주 묻는 것</div>'+[['검사 결과는 어디서 보나요?','kc:K-0137'],['급한 요청은 어떻게 하나요?','toast:문의하기 3단계에서 급한 이유를 쓰면 담당이 순서를 조정해요'],['공정을 바꿀 때 왜 MI에 알려야 하나요?','toast:검사 레시피가 바뀐 표면에 맞춰져 있어서 알리지 않으면 오경보가 쏟아져요 (사례: I-0409)'],['TTV가 뭔가요?','kc:K-0137']].map(function(f){return '<button class="rw" style="width:100%"'+A(f[1])+'><div class="mn"><div class="tt" style="font-weight:500;font-size:12.5px">'+f[0]+'</div></div><span class="chev">'+I('chev')+'</span></button>';}).join('')+'</div>';
  right+='<div class="card"><div class="h2">MI 연락</div><div class="row-f" style="font-size:12.5px;padding:4px 0">'+av('홍길동')+'<span>HBM4-A MI PL <b>홍길동</b></span></div><p class="t3" style="font-size:12px;margin-top:6px">단톡방 대신 문의하기로 남기면 진행이 여기 보이고, 담당이 바뀌어도 이어져요.</p></div>';
@@ -1116,7 +1117,7 @@ function stepTab(x,rich){
   return csH+'<div class="grid g-2" style="margin-top:var(--gap)"><div class="card"><div class="h2">최근 30일 결함 Class</div>'+df.map(function(d){return '<div class="ld" style="grid-template-columns:90px 1fr 36px"><span class="t2">'+d[0]+'</span>'+bar(d[1]*2,'')+'<b>'+d[1]+'%</b></div>';}).join('')+'</div><div class="card"><div class="h2">같은 방식의 다른 제품</div><button class="rw" style="width:100%"'+A('toast:HBM3E-B 3150 광학 DF · PRP v6 · 안정 단계 (목업)')+'><div class="mn"><div class="tt">HBM3E-B 3150 · 광학 DF</div><div class="mt">PRP v6 · 안정 · 정광학</div></div><span class="chev">'+I('chev')+'</span></button><p class="t3" style="font-size:11.5px;margin-top:6px">새 제품 셋업 때 출발점으로 복사해요.</p></div></div>'+
    '<div class="h2" style="margin-top:14px">연결된 지식</div>'+D.know.filter(function(k){return k.links.some(function(l){return l.indexOf('3150')>=0;});}).map(function(k){return '<div class="rw"'+A('kc:'+k.id)+'>'+tile('know',1)+'<div class="mn"><div class="tt" style="font-size:12.5px">'+esc(k.t)+'</div><div class="mt">'+esc(k.ty)+' · '+esc(k.who)+' · 도움 '+k.help+'</div></div><span class="chev">'+I('chev')+'</span></div>';}).join('');
  }
- var rq=D.requests.filter(function(r){return r.p===x.pid&&r.s===x.code;});
+ var rq=S.extraReq.concat(D.requests).filter(function(r){return r.p===x.pid&&r.s===x.code;});
  if(rich)rq=rq.concat([{id:'R-2377',t:'W12 스크래치 확인',from:'최TD',stage:4,eta:'11/21 회신 완료',due:'11/21'}]);
  return rq.length?rq.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req',1)+'<div class="mn"><div class="tt" style="font-size:12.5px">'+esc(r.t)+'</div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(r.from)+'<span class="sep"></span>'+esc(r.eta)+'</div></div>'+chip(r.stage>=4?'완료':'진행',r.stage>=4?'c-green':'c-blue')+'</div>';}).join(''):'<div class="t3" style="padding:18px 4px;font-size:12.5px">이 스텝에 들어온 요청이 없어요.</div>';
 }
@@ -1300,9 +1301,8 @@ function askSend(){
  if(chosen){row.p=chosen.p;row.s=chosen.s;row.pk=chosen.pk;row.sk=chosen.sk;}
  var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
  if(MI_STORE.s.mode!=='online'){row.id='R-L'+String(Date.now()).slice(-4);done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
- var html='<table><tbody>'+[['종류',type],['스텝',a.step.trim()],['Lot',a.lot.trim()],['요청자',who],['기한',due],['급한 이유',a.why.trim()]].map(function(r){return '<tr><th>'+MI_STORE.esc(r[0])+'</th><td>'+MI_STORE.esc(r[1])+'</td></tr>';}).join('')+'</tbody></table><h3>설명</h3><p>'+MI_STORE.esc(a.desc.trim()).replace(/\n/g,'<br/>')+'</p>';
  toast('요청 페이지를 만드는 중…');
- MI_STORE.createItem({prefix:'R',title:row.t,labels:['mi-req','mi-open','mi-sk-'+(row.sk||row.pk||'x')],html:html,prop:function(id){row.id=id;return row;}}).then(function(r){row.id=r.id;row.page=r.pageId;MI_HISTORY.request(null,row);done(row);toast(r.id+' 접수 · 하위 페이지로 저장했어요 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
+ requestStore.create(row).then(function(r){done(r);toast(r.id+' 접수 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
 }
 function fbSend(){
  var t=host.querySelector('#mi-fbt'),k=host.querySelector('[data-fbk][aria-pressed="true"]'),txt=t?t.value.trim():'';
@@ -1696,12 +1696,18 @@ function reqSheetPlain(it){
   fieldRow('담당','<input class="in" id="rq-who" value="'+esc(it.who&&it.who!=='—'?it.who:'')+'" placeholder="담당자 이름" style="max-width:200px"> <button class="btn sm"'+A('reqwho:'+it.id)+'>저장</button>')+'</dl></div>'+
   '<div class="sh-f"><button class="btn"'+A('copylink:item/'+it.id)+'>'+I('link')+'링크 복사</button></div>');
 }
-function reqUpdate(id,patch){
+async function reqUpdate(id,patch){
  var it=S.extraReq.filter(function(r){return r.id===id;})[0];if(!it)return;
- Object.keys(patch).forEach(function(k){it[k]=patch[k];});
- if(it.page&&MI_STORE.s.mode==='online'){var v={};Object.keys(it).forEach(function(k){if(k!=='page')v[k]=it[k];});MI_STORE.itemSave(it.page,v).catch(function(e){toast('요청을 서버에 저장하지 못했어요 · '+e.message);});}
- else{var L=(LS.get('req',[])||[]).map(function(r){return r.id===id?it:r;});LS.set('req',L);}
- render(true);reqSheetPlain(it);
+ try{await updateRequest(it,patch);}
+ catch(e){toast('요청을 저장하지 못했어요 · '+e.message);return;}
+ if(S.sheet&&el.sheet.querySelector('[data-a="reqwho:'+CSS.escape(id)+'"]')){
+  const input=el.sheet.querySelector('#rq-who'),draft=input.value,focused=input===document.activeElement;
+  const start=input.selectionStart,end=input.selectionEnd;
+  render(true);reqSheetPlain(it);
+  const next=el.sheet.querySelector('#rq-who');
+  if(!Object.hasOwn(patch,'who')||draft!==(patch.who==='—'?'':patch.who))next.value=draft;
+  if(focused){next.focus();next.setSelectionRange(start,end);}
+ }
 }
 function connModal(){
  var m=MI_STORE.s;
@@ -1711,7 +1717,7 @@ function connModal(){
 }
 function entityTools(){
  openModal(mh('모듈 저장 전환')+'<div class="m-b"><label>유형 <select class="in" data-entity-type>'+
-  Object.entries(MI_ENTITY.types).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
+  Object.entries({...MI_ENTITY.types,requests:'요청'}).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
   '</select></label><p>기존 값을 항목 페이지에 복사하고 검증한 뒤 전환합니다. 중단되면 다시 눌러 이어갈 수 있습니다.</p>'+
   '<button class="btn pri" data-entity-op="run">전환 · 이어서</button> <button class="btn" data-entity-op="rollback">전환 전 원본 사용</button>'+
   '<p><label>항목 키 <input class="in" data-entity-key></label> <button class="btn" data-entity-op="restore">항목 직전 값 복원</button></p>'+
@@ -1723,7 +1729,7 @@ function entityTools(){
     if(op==='restore'&&(!key||!confirm('이 항목을 직전 값으로 복원할까요?')))return;
     const controls=dialog.querySelectorAll('input,select,[data-entity-op]');
     controls.forEach(el=>el.disabled=true);
-    const storage=miModuleStore(select.value,{hosted:true,toast},MI_STORE);
+    const storage=select.value==='requests'?requestStore:miModuleStore(select.value,{hosted:true,toast},MI_STORE);
     status.textContent='저장소 확인 중…';
     try{
      if(op==='run'){
@@ -1765,7 +1771,7 @@ function palIndex(){var L=[];
  D.products.forEach(function(p){L.push({g:'제품·스텝',t:productLabel(p.id),s:(p.type==='—'?'':p.type+' · ')+'셋업 '+rate(p.id).pct+'%',ic:'layers',a:'go:product/'+p.id});});
  D.products.forEach(function(pp){var pid=pp.id;pts(pid).forEach(function(x){L.push({g:'제품·스텝',t:productLabel(pid)+' '+x.code+' '+x.name,s:x.m+' · '+D.STAGES[x.stage]+' · '+x.who,ic:'layers',a:PLAIN?'gridrow:'+x.uid:'step:'+pid+'/'+x.code+'/his'});});});
  D.issues.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.p+' '+i.s+' · '+i.sev,ic:'iss',a:'item:'+i.id});});
- D.requests.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.p+' '+i.s+' · '+i.from,ic:'req',a:'item:'+i.id});});
+ S.extraReq.concat(D.requests).forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:[i.p,i.s,i.from,i.who,i.desc].filter(Boolean).join(' · '),ic:'req',a:'item:'+i.id});});
  D.vendors.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.v+' · '+i.tool,ic:'ven',a:'item:'+i.id});});
  D.evals.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.res,ic:'evl',a:'item:'+i.id});});
  D.know.concat(S.extraKnow).forEach(function(k){L.push({g:'지식',t:k.id+' '+k.t,s:k.ty,ic:'know',a:'kc:'+k.id});});
@@ -1782,7 +1788,7 @@ function openSearch(){
  var previous=document.activeElement;
  el.pal.classList.add('on');el.mscrim.classList.add('on');
  searchSession=miSearch({panel:el.pal,store:MI_STORE,index:palIndex,extra:S.extraReq,notes:orderedNotes(),journal:S.jr,todos:S.todos,byUid:D.byUid,
-  esc:esc,act:act,close:closePal,previous:previous,openRequest:function(row){
+  esc:esc,act:act,close:closePal,previous:previous,resolveRequest:requestStore.search,openRequest:function(row){
    var i=S.extraReq.findIndex(r=>r.id===row.id);
    if(i<0)S.extraReq.push(row);else S.extraReq[i]=row;
    openItem(row.id);
@@ -2197,6 +2203,17 @@ if(inConf){root.setAttribute('tabindex','-1');
 } else window.addEventListener('keydown',function(e){if(onKey(e))e.stopPropagation();},true);
 
 var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
+var requestStore=MI_STORE.requests=miRequestStore(MI_STORE,toast);
+async function updateRequest(row,patch){
+ if(row.page){
+  const saved=await requestStore.update(row,patch);
+  Object.assign(row,patch,{page:saved.page});
+ }else{
+  if(S.extraReq.includes(row))LS.set('req',(LS.get('req',[])||[]).map(r=>r.id===row.id?{...r,...patch}:r));
+  else MI_HISTORY.request(row,{...row,...patch});
+  Object.assign(row,patch);
+ }
+}
 var modules=MI_MODULES.mount(VIEWS,{
  structureSource:{
   me:function(){return meOf()[0];},prefs:LS,
@@ -2219,17 +2236,7 @@ var modules=MI_MODULES.mount(VIEWS,{
    await MI_IMPORT.save(MI_STORE,data,version);
    if(revision===productRevision){DATA=data;MI_IMPORT.apply(D,DATA);impAfterApply();MI_IMPORT.localSet(DATA);}
   },
-  async updateRequest(row,patch){
-   if(row.page){
-    var path='/rest/api/content/'+encodeURIComponent(row.page)+'/property/mi.item',current=await MI_STORE.http('GET',path);
-    for(var k of Object.keys(patch))if(current.value[k]!==row[k]&&!(k==='p'&&row.pk&&current.value.pk===row.pk))throw Error('다른 사용자가 요청을 변경했어요. 화면을 새로고침해 주세요');
-    const next=Object.assign({},current.value,patch);
-    await MI_STORE.http('PUT',path,{key:'mi.item',value:next,version:{number:current.version.number+1}});
-    MI_HISTORY.request(current.value,next);
-   }else if(S.extraReq.includes(row)){LS.set('req',(LS.get('req',[])||[]).map(r=>r.id===row.id?Object.assign({},r,patch):r));}
-   if(!row.page&&!S.extraReq.includes(row))MI_HISTORY.request(row,Object.assign({},row,patch));
-   Object.assign(row,patch);
-  },
+  updateRequest,
   async updateTodo(row,patch){
    Object.assign(row,patch);
    if('done' in patch)Object.values(S.jr).flat().filter(l=>l.t.includes(row.id)).forEach(l=>{l.m=row.done?'done':'todo';});
@@ -2257,10 +2264,8 @@ function requestListIfVisible(){
  var needsRows=['requests','td','structure','mod-structure','mod-requester'].includes(S.view);
  if(!needsRows&&(root.classList.contains('collapsed')||narrowNav.matches))return;
  requestListStarted=true;
- MI_STORE.listItems('mi-req').then(function(L){
-  var rows=L.map(function(x){var r=x.item||{},creator=x.page.history&&x.page.history.createdBy;
-   if(!r.requesterKey&&creator)r.requesterKey=creator.username||creator.userKey||creator.accountId;
-   r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});
+ requestStore.load().then(function(rows){
+  for(const r of rows){var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}}
   var ids=new Set(rows.map(r=>r.id));
   S.extraReq=rows.sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).concat(S.extraReq.filter(r=>!ids.has(r.id)&&/^R-L/.test(r.id)));
   if(['requests','td','structure','mod-structure','mod-requester'].includes(S.view))render(true);
@@ -2268,6 +2273,8 @@ function requestListIfVisible(){
    var count=el.side.querySelector('[data-a="go:requests"] .cn');
    if(count)count.textContent=D.requests.concat(S.extraReq).filter(r=>r.stage<4).length;
   }
+  const linked=/^#\/(?:item|k)\/(R-\d+)$/.exec(location.hash);
+  if(linked&&!S.sheet&&S.view==='requests'&&ids.has(linked[1]))openItem(linked[1]);
  }).catch(function(e){requestListStarted=false;MI_STORE.s.saved='요청 불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});
 }
 narrowNav.addEventListener('change',requestListIfVisible);
@@ -2305,6 +2312,7 @@ route();
    if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
    requestListReady=true;requestListIfVisible();jImgSync();MI_STEP_PAGES.resume(ST);
+   if(ST.s.canUpdate)miAutoMigrate(ST,requestStore);
   });
  }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});}
  if(DATA&&!document.hidden)requestAnimationFrame(()=>setTimeout(connect,0));else connect();

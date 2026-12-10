@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-10 23:41" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 00:03" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -1514,7 +1514,7 @@ return {markdown,parseMarkdown,toHTML,fromHTML,header,splitHeader,filename,hash,
    저장 위치: 앱 페이지의 content property
      mi.pref.<사용자>  테마·렌즈·밀도·위젯 배치·구조 묶기   (작은 값)
      mi.jr.<사용자>    일지·할 일                            (큰 값은 세대별 조각에 저장)
-   일: 앱 페이지의 하위 페이지(요청 R-xxxx) + 라벨 mi-req/mi-open + 속성 mi.item
+   요청: requests-store.js가 기존 직속 페이지와 전환된 요청 목록의 저장 경로를 관리한다.
    의견: 앱 페이지 댓글 */
 var MI_STORE=(function(){
 'use strict';
@@ -1580,12 +1580,20 @@ ST.propGet=propGet;ST.propPut=propPut;
 /* ── 연결 확인과 처음 불러오기 ── */
 ST.connect=function(){
  var s=ST.s;s.base=detectBase();s.pid=detectPid();s.mode='checking';s.err='';emit();
- var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand=space,version,metadata.properties.mi.versionAudience'):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
+ var expand=['space','version','metadata.properties.mi.versionAudience','operations','metadata.properties.mi.module.requests'];
+ for(const id of Object.keys(MI_ENTITY.types))expand.push('metadata.properties.mi.module.'+id);
+ var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand='+expand.join(',')):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
  var user=http('GET','/rest/api/user/current').then(function(u){
   s.user=u.username||u.userKey||u.accountId||'';s.name=u.displayName||s.user;
  });
  return Promise.all([user,page]).then(function(result){var c=result[1];
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
+  s.canUpdate=!!c.operations?.some(o=>o.operation==='update'&&o.targetType==='page');
+  s.requestRoute=properties?.['mi.module.requests']||properties?._expandable?.['mi.module.requests'];
+  s.legacyModules=c.metadata?.properties?Object.keys(MI_ENTITY.types).filter(id=>{
+   const key='mi.module.'+id,head=properties[key]?.value;
+   return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||properties._expandable?.[key];
+  }):null;
   s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience'];
   s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){s.mode='local';s.err=e.message||String(e);emit();return false;});
@@ -1865,6 +1873,7 @@ ST.comments=function(tag){
 /* ── 하위 페이지 (일 1건 = 페이지 1개) ── */
 ST.createItem=function(o){
  /* o: {prefix:'R', title, labels:[], prop:{}, html} → {id, title, pageId} */
+ if(o.prefix==='R'&&o.labels.includes('mi-req')&&ST.requests)return ST.requests.create(o.prop('')).then(r=>({id:r.id,title:r.id+' '+o.title,pageId:r.page}));
  var s=ST.s;
  return http('GET','/rest/api/content/'+s.pid+'/child/page?limit=200').then(function(j){
   var mx=0,re=new RegExp('^'+o.prefix+'-(\\d{4})');
@@ -1885,10 +1894,12 @@ ST.createItem=function(o){
  });
 };
 ST.itemSave=function(pageId,val){
+ if(ST.requests&&/^R-\d+$/.test(val?.id))return ST.requests.replace(pageId,val);
  return http('GET','/rest/api/content/'+pageId+'/property/mi.item').then(function(j){
   return http('PUT','/rest/api/content/'+pageId+'/property/mi.item',{key:'mi.item',value:val,version:{number:j.version.number+1}}).then(function(result){MI_HISTORY.request(j.value,val);return result;});});
 };
 ST.listItems=function(label){
+ if(label==='mi-req'&&ST.requests)return ST.requests.load().then(rows=>rows.map(({page,...item})=>({page:{id:page,title:item.id+' '+item.t},item})));
  var s=ST.s;
  return http('GET','/rest/api/content/'+s.pid+'/child/page?limit=200&expand=metadata.labels,history').then(function(j){
   var out=[];
@@ -2414,7 +2425,8 @@ const MI_ENTITY = (() => {
   body:'내용',memo:'메모',note:'메모',part:'파트',symptom:'증상',temp:'임시 조치',prevent:'재발 방지',evidence:'근거',
   conclusion:'결론',next:'다음 행동',need:'요청 내용',last:'마지막 회신일',follow:'다음 확인일',lot:'Lot',doi:'DOI',
   desc:'설명',tool:'설비',action:'조치',changes:'변경 내용',history:'이력',images:'이미지',links:'연결',steps:'스텝 목록',
-  created:'등록일',updated:'수정일',account:'계정',board:'진행판',dateType:'날짜 유형'};
+  created:'등록일',updated:'수정일',account:'계정',board:'진행판',dateType:'날짜 유형',
+  from:'요청자',requesterKey:'요청자 계정',s:'스텝',pk:'제품 키',sk:'스텝 키',eta:'진행 예정',why:'요청 사유'};
  const api='/rest/api/content', wait=ms=>new Promise(done=>setTimeout(done,ms));
  const conflict=e=>e.status===400||e.status===409;
  const random=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');
@@ -2527,13 +2539,14 @@ const MI_ENTITY = (() => {
   function updateBody(p,value){
    return call('PUT','/'+p.id,{type:'page',title:p.title,body:{storage:{representation:'storage',value}},version:{number:p.version.number+1,minorEdit:true}});
   }
-  async function report(e){
+  async function report(e,preparing){
    const cql='label = "'+tag+'" AND label = "'+tag+'-v'+e.epoch+'" AND ancestor = '+e.list;
    const body='<ac:structured-macro ac:name="detailssummary"><ac:parameter ac:name="cql">'+xml(cql)+'</ac:parameter></ac:structured-macro>';
    for(let i=0;;i++){
     const page=await call('GET','/'+e.list+'?expand=version,body.storage');
     if(page.body.storage.value===body)return;
-    if((await get(pid(),routeKey)).v?.entity?.epoch!==e.epoch)return;
+    const route=await get(pid(),routeKey);
+    if(route.v?.entity?.epoch!==e.epoch&&route.n!==preparing)return;
     try{await updateBody(page,body);return;}
     catch(err){if(!conflict(err)||i===4)throw err;}
    }
@@ -2542,7 +2555,11 @@ const MI_ENTITY = (() => {
    return pageFor('MI '+label+' · '+(compact(id)||'항목')+' · '+checksum(id)+' · '+pid(),e.list,id,'<p>항목 저장 중</p>');
   }
   // [항목 키, 페이지 ID, 개정 키, 한 줄 제목, 생성 순번, 일괄 저장 안의 순서, 삭제 여부]
-  function entry(page,h){return [h.id,String(page),h.rev,h.title,h.order,h.pos,h.deleted];}
+  function entry(page,h){
+   const row=[h.id,String(page),h.rev,h.title,h.order,h.pos,h.deleted];
+   if(h.origin)row.push(h.origin);
+   return row;
+  }
   async function children(e,heads=new Map()){
    const rows=[],key=headKey(e);
    for(let start=0;;){
@@ -2589,14 +2606,18 @@ const MI_ENTITY = (() => {
    }
    return rows;
   }
-  async function project(e,page){
+  async function project(e,page,preparing){
    for(let i=0;;i++){
     const p=await call('GET','/'+page+'?expand=version,body.storage,metadata.labels');
     const head=await get(page,headKey(e)),h=head.v;
     if(!h||(!i&&h.drawn===h.rev))return;
     const route=await get(pid(),routeKey);
-    if(route.v?.entity?.epoch!==e.epoch)return;
+    if(route.v?.entity?.epoch!==e.epoch&&route.n!==preparing)return;
     const item=JSON.parse(await unpack(page,h.current||h.previous));
+    if(type==='requests'&&h.origin){
+     if(!item.t)item.t=h.origin.title;
+     if(!item.requesterKey&&h.origin.creator)item.requesterKey=h.origin.creator;
+    }
     const body=details(item,h.deleted),wanted=h.deleted?tag+'-deleted':tag,other=h.deleted?tag:tag+'-deleted';
     try{
      if(p.body.storage.value!==body)await updateBody(p,body);
@@ -2682,7 +2703,7 @@ const MI_ENTITY = (() => {
     const e=route.v.entity;
     try{
      const all=await index(e),rows=ids?all.filter(row=>ids.has(row[0])):all;
-     return {epoch:e.epoch,items:await readItems(e,rows),versions:new Map(rows.map(r=>[r[0],r[2]]))};
+     return view(e,rows,await readItems(e,rows));
     }
     catch(err){
      const now=await settled();
@@ -2690,6 +2711,10 @@ const MI_ENTITY = (() => {
      route=now;
     }
    }
+  }
+  function view(e,rows,items){
+   return {epoch:e.epoch,items,versions:new Map(rows.map(r=>[r[0],r[2]])),
+    pages:new Map(rows.map(r=>[r[0],r[1]])),origins:new Map(rows.filter(r=>r[7]).map(r=>[r[0],r[7]]))};
   }
   async function prepare(e,row,id,raw,seq,pos){
    const page=row?row[1]:String((await itemPage(e,id)).id);
@@ -2700,6 +2725,7 @@ const MI_ENTITY = (() => {
    const item=current?JSON.parse(raw):{};
    const h={id,rev:random(),current,previous:old?.current||null,canRestore:true,deleted:!current,
     title:compact(item.title||item.t||item.name||old?.title||id),order:old?.order??seq,pos:old?.pos??pos};
+   if(old?.origin)h.origin=old.origin;
    return [page,h,old?.rev||null,old?.previous||null];
   }
   async function save(epoch,baseline,edits,versions){
@@ -2724,7 +2750,7 @@ const MI_ENTITY = (() => {
       audit.push([items.get(id),raw]);
       pending.push([id,raw]);
      }
-     if(!pending.length)return {epoch,items,versions:new Map(rows.map(r=>[r[0],r[2]])),audit};
+     if(!pending.length)return {...view(e,rows,items),audit};
      const results=await Promise.allSettled(pending.map(([id,raw],i)=>prepare(e,byId.get(id),id,raw,e.seq+1,i)));
      const staged=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
      const discard=()=>Promise.all(staged.map(([page,h])=>release(page,h.current)));
@@ -2761,11 +2787,13 @@ const MI_ENTITY = (() => {
     if(!saved.n){
      const h={id,rev:random(),current:await itemValue(page,raw),previous:null,canRestore:false,deleted:false,
       title:compact(item.title||item.t||item.name||id),order:0,pos:rows.length};
+     if(source.origins)h.origin=source.origins.get(id);
      try{await put(page,key,h,0);}
      catch(err){if(!conflict(err))throw err;await release(page,h.current);}
      saved=await get(page,key);
     }
-    if(saved.v.id!==id||await unpack(page,saved.v.current)!==raw)throw Error('이전 값 검증 실패 · '+id);
+    if(saved.v.id!==id||await unpack(page,saved.v.current)!==raw||
+      JSON.stringify(saved.v.origin)!==JSON.stringify(source.origins?.get(id)))throw Error('이전 값 검증 실패 · '+id);
     rows.push(entry(page,saved.v));
     progress(rows.length,items.size);
    }
@@ -2779,14 +2807,17 @@ const MI_ENTITY = (() => {
      if(!conflict(err)||JSON.stringify((await get(pid(),archive)).v)!==JSON.stringify(head))throw err;
     }
    }
+   // 본문이나 라벨을 쓸 수 없으면 원본 경로에서 계속 편집할 수 있어야 한다.
+   for(const row of rows)await project(e,row[1],n);
+   await report(e,n);
+   delete e.needsReport;
+   if(source.verify)await source.verify();
    // 구버전 탭도 전환 후에는 이 값을 레거시 색인으로 읽거나 조각을 지울 수 없다.
    try{await put(pid(),routeKey,{legacy:head||null,entity:e},n);}
    catch(err){
     const current=await settled();
     if(current.v?.entity?.epoch!==epoch)throw err;
    }
-   await settled();
-   await Promise.all(rows.map(row=>project(e,row[1])));
    return rows.length;
   }
   async function migrate(source,progress=()=>{}){
@@ -2805,7 +2836,10 @@ const MI_ENTITY = (() => {
   }
   async function rollback(){
    const route=await settled();
-   if(!route.v?.entity)return;
+   if(!route.v?.entity){
+    if(!route.v?.retained&&!route.v?.autoDisabled)await put(pid(),routeKey,{...(route.v||{empty:true}),autoDisabled:true},route.n);
+    return;
+   }
    const head=route.v.legacy;
    await put(pid(),routeKey,{...(head?.count?head:{empty:true}),retained:true},route.n);
   }
@@ -2902,6 +2936,18 @@ function miModuleStore(id, app, store){
   throw new Error('다른 사용자가 저장 중이에요. 다시 불러와 주세요');
  }
  function values(map){return Array.from(map.values(),v=>JSON.parse(v));}
+ function migrate(current,progress){
+  return entity.migrate({...current,verify:async()=>{
+   const check=await snapshot();
+   if(check.epoch===String(current.n+1))return;
+   const original=current.items.entries();
+   if(check.n!==current.n||check.items.size!==current.items.size)throw Error('이전 중 기존 원본이 변경됐어요');
+   for(const [id,value] of check.items){
+    const [oldId,oldValue]=original.next().value;
+    if(id!==oldId||value!==oldValue)throw Error('이전 중 기존 원본이 변경됐어요 · '+id);
+   }
+  }},progress);
+ }
  function adopt(result){
   baseline=latest=result.items;
   baselineEpoch=result.epoch;
@@ -2920,11 +2966,14 @@ function miModuleStore(id, app, store){
   for(let attempt=0;attempt<4;attempt++){
    const current=await snapshot(),items=current.items;
    if(entity&&baselineVersion===0&&changes.size&&(!current.n||current.epoch==='1')){
-    if(!current.n)await entity.migrate(current,()=>{});
+    if(!current.n)await migrate(current,()=>{});
     baselineEpoch='1';
     return adopt(await entity.save(baselineEpoch,baseline,changes,revisions));
    }
-   if(current.epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
+   if(current.epoch){
+    if(current.epoch!==String(baselineVersion+1))throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
+    return adopt(await entity.save(current.epoch,baseline,changes,current.versions));
+   }
    const audit=[];
    let dirty=false;
    for(const [id,value] of changes){
@@ -2940,6 +2989,7 @@ function miModuleStore(id, app, store){
    // 24,573 bytes -> 32,764 base64 characters plus JSON quotes.
    const size=24573,head={tag:Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join(''),count:Math.ceil(bytes.length/size)};
    const staged=[];
+   if(current.head?.retained||current.head?.autoDisabled)head.autoDisabled=true;
    try{
     for(let offset=0;offset<bytes.length;offset+=size){
      const k=part(head,staged.length);
@@ -2956,6 +3006,7 @@ function miModuleStore(id, app, store){
     continue;
    }
    baseline=latest=items;
+   baselineVersion=current.n+1;
    for(const [before,after] of audit)MI_HISTORY.moduleItem(id,before&&JSON.parse(before),after&&JSON.parse(after));
    if(!current.head?.retained)await discard(current.keys);
    return values(items);
@@ -2977,14 +3028,58 @@ function miModuleStore(id, app, store){
   }),
   save:(items,removed=[])=>ordered(()=>save(items,removed)),
   ...(entity?{migration:{
+   auto:progress=>ordered(async()=>{
+    const route=await read(key);
+    if(route.v?.entity?.needsReport||route.v?.entity?.tx)return entity.resumeReport();
+    if(!route.v?.count||route.v.retained||route.v.autoDisabled)return;
+    const current=await snapshot();
+    if(current.head?.count&&!current.head.retained&&!current.head.autoDisabled&&current.items.size)await migrate(current,progress);
+   }),
    run:(progress=()=>{})=>ordered(async()=>{
     const current=await snapshot();
-    return current.epoch?entity.resumeReport():entity.migrate(current,progress);
+    return current.epoch?entity.resumeReport():migrate(current,progress);
    }),
    rollback:()=>ordered(()=>entity.rollback()),
    restore:key=>ordered(async()=>adopt(await entity.restore(key)))
   }}:{})
  };
+}
+
+/* 첫 화면이 그려진 뒤 권한을 확인한 세션만 검사한다. 진행 표시는 편집 DOM에 접근하지 않는다. */
+async function miAutoMigrate(store,requests){
+ const idle=()=>new Promise(done=>requestAnimationFrame(()=>
+  window.requestIdleCallback?window.requestIdleCallback(done,{timeout:2000}):setTimeout(done,0)));
+ const status=text=>{store.s.migrationStatus=text;store.notify();};
+ let failure='';
+ async function run(label,migration){
+  await idle();
+  if(!store.s.canUpdate||store.s.writeDenied?.prop||store.s.writeDenied?.page)return;
+  try{await migration.auto((done,total)=>status(label+' 전환 · '+done+'/'+total));}
+  catch(e){failure=label+' 전환 대기 · '+e.message;status(failure);}
+ }
+ try{
+  await run('요청',requests.migration);
+  // 속성 목록에서 실제로 존재하는 유형만 고른다. 목록 응답의 값은 편집 기준으로 쓰지 않는다.
+  const types=new Set(store.s.legacyModules);
+  // 일부 서버는 요청한 속성 메타데이터를 생략한다. 그때만 유휴 시간에 목록을 조회한다.
+  for(let start=0;!store.s.legacyModules;){
+   await idle();
+   if(store.s.writeDenied?.prop||store.s.writeDenied?.page)return;
+   const batch=await store.http('GET','/rest/api/content/'+store.s.pid+'/property?limit=100&start='+start);
+   for(const {key} of batch.results){
+    const id=key.startsWith('mi.module.')&&key.slice(10);
+    if(Object.hasOwn(MI_ENTITY.types,id))types.add(id);
+   }
+   if(!batch._links?.next)break;
+   if(!batch.results.length)throw Error('속성 목록이 불완전해요');
+   start+=batch.results.length;
+  }
+  for(const id of types){
+   const storage=miModuleStore(id,{hosted:true,toast:console.warn},store);
+   await run(MI_ENTITY.types[id],storage.migration);
+  }
+ }catch(e){failure='자동 전환 확인 대기 · '+e.message;}
+ finally{status(failure);}
 }
 
 </script>
@@ -5940,10 +6035,275 @@ return {supported,bind,action,zip};
 
 </script>
 <script>
+/* 직속 요청 페이지와 항목 페이지 사이의 저장 경로. 생성만으로 REST를 호출하지 않는다. */
+function miRequestStore(store,notice){
+ 'use strict';
+ const repo=MI_ENTITY.open('requests','요청',store,notice);
+ const key='mi.module.requests',api='/rest/api/content/';
+ const path=(page,prop)=>api+encodeURIComponent(page)+'/property/'+prop;
+ const conflict=e=>e.status===400||e.status===409;
+ const changed=()=>Error('다른 사용자가 요청을 변경했어요. 다시 불러와 주세요');
+ const putRoute=(route,value)=>store.propCommit(key,value,route.n);
+ const token=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16)).join('-');
+ let listing=null,hasLegacy;
+ async function children(){
+  const pages=[];
+  for(let start=0;;){
+   const batch=await store.http('GET',api+store.s.pid+'/child/page?limit=200&expand=metadata.labels,history&start='+start);
+   pages.push(...batch.results);
+   if(!batch._links?.next)return pages;
+   if(!batch.results.length)throw Error('요청 페이지 목록이 불완전해요');
+   start+=batch.results.length;
+  }
+ }
+ function listPages(){
+  if(!listing)listing=children().then(pages=>{
+   hasLegacy=originalPages(pages).length>0;
+   return pages;
+  }).finally(()=>{listing=null;});
+  return listing;
+ }
+ function originalPages(pages){
+  return pages.filter(p=>p.metadata?.labels?.results?.some(l=>l.name==='mi-req'));
+ }
+ async function legacy(pages){
+  const rows=[];
+  const originals=originalPages(pages);
+  for(let i=0;i<originals.length;i+=4){
+   rows.push(...await Promise.all(originals.slice(i,i+4).map(async page=>{
+    const prop=await store.http('GET',path(page.id,'mi.item'));
+    if(!prop.value||typeof prop.value!=='object'||Array.isArray(prop.value))throw Error('요청 속성 오류 · '+page.id);
+    const item={...prop.value},creator=page.history?.createdBy;
+    if(!item.id)item.id=page.title.split(' ')[0];
+    const origin={page:String(page.id),title:page.title,creator:creator?.username||creator?.userKey||creator?.accountId||''};
+    return {item,page:origin.page,origin,version:prop.version.number};
+   })));
+  }
+  return rows.sort((a,b)=>String(b.item.at||'').localeCompare(String(a.item.at||'')));
+ }
+ function index(rows){
+  const items=new Map();
+  for(const {item} of rows){
+   if(typeof item.id!=='string'||!item.id||items.has(item.id))throw Error('요청 키가 비었거나 중복됐어요 · '+item.id);
+   items.set(item.id,JSON.stringify(item));
+  }
+  return items;
+ }
+ // 원본 수정과 전환은 같은 경로 속성의 버전을 선점한다. 탭이 닫히면 같은 의도를 재실행한다.
+ async function finishWrite(route){
+  const w=route.v.requestWrite;
+  if(!/^mi\.request\.write\.[\da-f-]+$/.test(w.draft)||!/^\d+$/.test(w.page)||
+    (w.create?(String(w.page)!==String(store.s.pid)||!/^[\da-f-]+$/.test(w.create)):
+     !originalPages(await listPages()).some(p=>String(p.id)===String(w.page))))throw Error('요청 쓰기 대상이 원본 경로와 달라요');
+  const next=(await store.http('GET',path(w.page,w.draft))).value;
+  if(w.create){
+   const title=next.id+' '+next.t,mark='mi-request-'+w.create;
+   const query='?type=page&spaceKey='+encodeURIComponent(store.s.space)+'&title='+encodeURIComponent(title)+'&expand=ancestors,metadata.labels';
+   let page=(await store.http('GET',api.slice(0,-1)+query)).results[0];
+   if(!page){
+    const rows=[['종류',next.type],['스텝',[next.p,next.s].filter(Boolean).join(' ')],['Lot',next.lot],['요청자',next.from],['기한',next.due],['급한 이유',next.why]];
+    const html='<table><tbody>'+rows.map(([k,v])=>'<tr><th>'+k+'</th><td>'+store.esc(v)+'</td></tr>').join('')+
+     '</tbody></table><h3>설명</h3><p>'+store.esc(next.desc).replace(/\n/g,'<br/>')+'</p>';
+    page=await store.http('POST',api.slice(0,-1),{type:'page',title,space:{key:store.s.space},ancestors:[{id:store.s.pid}],
+     body:{storage:{value:html,representation:'storage'}},metadata:{labels:[mark,'mi-open','mi-sk-'+(next.sk||next.pk||'x')].map(name=>({prefix:'global',name}))}});
+   }else if(String(page.ancestors?.at(-1)?.id)!==store.s.pid||!page.metadata?.labels?.results?.some(l=>l.name===mark)){
+    await clearWrite(route);
+    throw Error('같은 제목의 다른 요청 페이지가 있어요 · '+title);
+   }
+   let current;
+   try{current=await store.http('GET',path(page.id,'mi.item'));}
+   catch(e){if(e.status!==404)throw e;}
+   if(!current)await store.http('POST',api+page.id+'/property',{key:'mi.item',value:next});
+   else if(JSON.stringify(current.value)!==JSON.stringify(next))throw changed();
+   await store.http('POST',api+page.id+'/label',[{prefix:'global',name:'mi-req'}]);
+  }else{
+   const target=path(w.page,'mi.item');
+   const old=await store.http('GET',target);
+   if(old.version.number===w.version){
+    await store.http('PUT',target,{key:'mi.item',value:next,version:{number:w.version+1}});
+   }else if(JSON.stringify(old.value)!==JSON.stringify(next)){
+    await clearWrite(route);
+    throw changed();
+   }
+  }
+  await clearWrite(route);
+ }
+ async function legacyWrite(route,page,value,op){
+  const draft='mi.request.write.'+token();
+  await store.http('POST',api+page+'/property',{key:draft,value});
+  try{await putRoute(route,{...route.v,requestWrite:{page,draft,...op}});}
+  catch(e){
+   if(conflict(e))await store.http('DELETE',path(page,draft));
+   throw e;
+  }
+  await writableRoute();
+ }
+ async function clearWrite(route){
+  const next={...route.v};
+  delete next.requestWrite;
+  await putRoute(route,next);
+  const w=route.v.requestWrite;
+  if(w.draft)await store.http('DELETE',path(w.page,w.draft)).catch(e=>notice('요청 임시 속성 정리 실패 · '+e.message));
+ }
+ async function writableRoute(){
+  for(let i=0;i<8;i++){
+   const route=await repo.settled();
+   if(!route.v?.requestWrite)return route;
+   try{await finishWrite(route);}
+   catch(e){if((await repo.readProperty(key)).n===route.n&&!conflict(e))throw e;}
+  }
+  throw changed();
+ }
+ function display(item,page,origin){
+  const row={...item,page};
+  if(!row.t&&origin)row.t=origin.title;
+  if(!row.requesterKey&&origin?.creator)row.requesterKey=origin.creator;
+  return row;
+ }
+ function entityRows(view){
+  return Array.from(view.items,([id,raw])=>display(JSON.parse(raw),view.pages.get(id),view.origins.get(id)));
+ }
+ async function load(){
+  let pages;
+  if(store.s.requestRoute||(pages=await listPages()).some(p=>p.title==='MI 요청 목록 · '+store.s.pid)){
+   const route=await repo.settled();
+   if(route.v?.entity)return entityRows(await repo.snapshot(route));
+  }
+  return (await legacy(pages||await listPages())).map(r=>display(r.item,r.page,r.origin));
+ }
+ async function migrate(progress,auto=false){
+  const connected=store.s.requestRoute?.value;
+  if(auto&&connected?.requestWrite)await writableRoute();
+  if(auto&&(store.s.requestRoute===true||connected?.retained||connected?.autoDisabled||
+    (connected?.entity&&!connected.entity.tx&&!connected.entity.needsReport)))return;
+  if(auto&&!store.s.requestRoute){
+   if(hasLegacy===undefined)await listPages();
+   if(!hasLegacy)return;
+  }
+  let route=await writableRoute();
+  if(route.v?.entity)return auto&&!connected?.entity?.needsReport&&!connected?.entity?.tx?undefined:repo.resumeReport();
+  if(auto&&(route.v?.retained||route.v?.autoDisabled))return;
+  const rows=await legacy(await listPages()),items=index(rows);
+  if(auto&&!rows.length)return;
+  // 원본 자체가 바뀐 재시도는 이전에 검증한 페이지와 다른 세대에서 시작한다.
+  const signature=rows.reduce((h,r)=>{
+   for(const c of JSON.stringify([r.origin,r.version]))h=Math.imul(h^c.charCodeAt(0),16777619);
+   return h>>>0;
+  },2166136261);
+  if(route.v?.requestSource!==signature){
+   const v={...route.v,requestSource:signature};
+   const written=await putRoute(route,v);
+   route={v,n:written.version.number};
+  }
+  const origins=new Map(rows.map(r=>[r.item.id,r.origin]));
+  const count=await repo.migrate({n:route.n,head:route.v,items,origins,verify:async()=>{
+   const current=await legacy(await children());
+   if(rows.length!==current.length||current.some((r,i)=>r.page!==rows[i].page||r.version!==rows[i].version||
+     JSON.stringify(r.origin)!==JSON.stringify(rows[i].origin)||JSON.stringify(r.item)!==items.get(rows[i].item.id)))throw changed();
+  }},progress);
+  store.s.requestRoute=true;
+  return count;
+ }
+ function patched(old,row,patch){
+  if(!old||Object.keys(patch).some(k=>old[k]!==row[k]&&!(k==='p'&&row.pk&&old.pk===row.pk)))throw changed();
+  return {...old,...patch};
+ }
+ async function update(row,patch){
+  const route=await writableRoute();
+  if(route.v?.entity){
+   const view=await repo.snapshot(route),raw=view.items.get(row.id);
+   if(!raw)throw changed();
+   const old=JSON.parse(raw),next=patched(old,row,patch);
+   await repo.save(view.epoch,view.items,new Map([[row.id,JSON.stringify(next)]]),view.versions);
+   MI_HISTORY.request(old,next);
+   return {...next,page:view.pages.get(row.id)};
+  }
+  // 복귀 직전의 화면은 항목 페이지 ID를 갖고 있을 수 있으므로 원래 페이지를 확인한다.
+  const pages=await listPages();
+  const page=originalPages(pages).find(p=>String(p.id)===String(row.page))||
+   (await legacy(pages)).find(r=>r.item.id===row.id);
+  if(!page)throw changed();
+  const id=page.page||page.id,old=await store.http('GET',path(id,'mi.item'));
+  const next=patched(old.value,row,patch);
+  await legacyWrite(route,id,next,{version:old.version.number});
+  if(JSON.stringify((await store.http('GET',path(id,'mi.item'))).value)!==JSON.stringify(next))throw changed();
+  MI_HISTORY.request(old.value,next);
+  return {...next,page:id};
+ }
+ async function create(row){
+  let route=await writableRoute();
+  const nextId=keys=>{
+   let max=2499;
+   for(const key of keys)if(/^R-\d+$/.test(key))max=Math.max(max,Number(key.slice(2)));
+   if(!Number.isSafeInteger(max+1))throw Error('요청 번호 범위를 확인해 주세요');
+   return 'R-'+(max+1);
+  };
+  if(!route.n&&!originalPages(await listPages()).length){
+   await migrate(()=>{});
+   route=await writableRoute();
+  }
+  if(route.v?.entity){
+   for(let i=0;i<4;i++){
+    const view=await repo.snapshot(route);
+    const id=nextId(view.versions.keys()),item={...row,id},raw=JSON.stringify(item);
+    try{
+     const saved=await repo.save(view.epoch,view.items,new Map([[id,raw]]),view.versions);
+     MI_HISTORY.request(null,item);
+     return {...item,page:saved.pages.get(id)};
+    }catch(e){
+     route=await writableRoute();
+     if(route.v?.entity?.epoch!==view.epoch)throw e;
+     const now=await repo.snapshot(route);
+     if(now.items.get(id)===raw)return {...item,page:now.pages.get(id)};
+     if(i===3||!now.items.has(id))throw e;
+    }
+   }
+  }
+  // mi-req 라벨을 붙이는 시점이 원본 목록에 공개되는 시점이다.
+  const id=nextId((await listPages()).map(p=>p.title.split(' ')[0])),item={...row,id};
+  await legacyWrite(route,store.s.pid,item,{create:token()});
+  const saved=(await load()).find(r=>r.id===id);
+  if(!saved||Object.keys(item).some(k=>JSON.stringify(saved[k])!==JSON.stringify(item[k])))throw changed();
+  MI_HISTORY.request(null,item);
+  return saved;
+ }
+ async function replace(page,value){
+  const before=await writableRoute();
+  let old;
+  if(before.v?.entity){
+   const view=await repo.snapshot(before),id=value.id;
+   if(!view.items.has(id)||(view.pages.get(id)!==String(page)&&view.origins.get(id)?.page!==String(page)))throw changed();
+   old={...JSON.parse(view.items.get(id)),page:view.pages.get(id)};
+  }else{
+   const prop=await store.http('GET',path(page,'mi.item'));
+   if(prop.value.id&&prop.value.id!==value.id)throw changed();
+   old={...prop.value,id:value.id,page};
+  }
+  const patch={...value};
+  for(const k of Object.keys(old))if(k!=='page'&&!Object.hasOwn(value,k))patch[k]=undefined;
+  const saved=await update(old,patch),route=await repo.settled();
+  const prop=await store.http('GET',path(saved.page,route.v?.entity?'mi-entity-'+route.v.entity.epoch:'mi.item'));
+  return {key:'mi.item',value,version:prop.version};
+ }
+ return {load,update,create,replace,migration:{run:migrate,auto:progress=>migrate(progress,true),rollback:repo.rollback,restore:repo.restore},
+  async search(page,legacyItem){
+   const route=await repo.settled();
+   if(!route.v?.entity){
+    if(legacyItem)return {...legacyItem,page};
+    const owner=(await store.http('GET',path(page,'mi-entity-owner'))).value;
+    if(owner?.dashboard===String(store.s.pid)&&owner.type==='requests')return (await load()).find(r=>r.id===owner.itemKey);
+    return;
+   }
+   const view=await repo.snapshot(route);
+   return entityRows(view).find(r=>legacyItem?view.origins.get(r.id)?.page===String(page):r.page===String(page));
+  }};
+}
+
+</script>
+<script>
 /* 앱 검색은 팔레트를 열 때만 색인과 이벤트를 만든다. */
-function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc, act, close, previous, openRequest}) {
+function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc, act, close, previous, resolveRequest, openRequest}) {
  const rows = index().filter(row => row.g !== '실행' && row.g !== '이동');
- for (const r of extra) rows.push({t:r.id+' '+r.t, s:[r.desc,r.from,r.who].filter(Boolean).join(' · '), a:'item:'+r.id});
  for (const t of todos) rows.push({t:t.id+' '+t.t, s:t.who, a:'item:'+t.id});
  for (const n of notes) rows.push({t:n.title, s:(journal[n.id] || []).map(l => l.t).join(' '), a:'go:notes/'+n.id.replace('/','-')});
  panel.innerHTML = '<section role="dialog" aria-label="통합 검색"><div class="pi"><input aria-label="통합 검색어" placeholder="앱과 Confluence 검색" autocomplete="off"><button class="kbd" data-find="close" aria-label="검색 닫기">Esc</button></div>'+
@@ -5996,8 +6356,10 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   const product = tag && byUid[tag[2]], step = tag && byUid[tag[3]];
   const copy = page.type==='page' && tag?.[1]===store.s.pid && product?.p &&
    page.ancestors?.some(p=>String(p.id)===store.s.pid);
-  if (known) row.a='item:'+known.id;
+  const entity=page.type==='page'&&page.ancestors?.some(p=>String(p.id)===store.s.pid)&&page.metadata?.labels?.results?.some(l=>l.name==='mi-entity-requests');
+  if (entity) row.request='entity';
   else if (own) row.request=true;
+  else if (known) row.a='item:'+known.id;
   else if (copy && !tag[3]) row.a='go:product/'+product.p;
   else if (copy && step?.p===product.p && step.s) row.a='gridrow:'+tag[3];
   else {
@@ -6052,12 +6414,16 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   cancel();
   const request=controller=new AbortController();
   try {
-   const res=await fetch(store.s.base+'/rest/api/content/'+encodeURIComponent(row.id)+'/property/mi.item',{signal:request.signal,credentials:'same-origin'});
-   if (!res.ok) throw Error('HTTP '+res.status);
-   const {value}=await res.json();
+   let original;
+   if(row.request!=='entity'){
+    const res=await fetch(store.s.base+'/rest/api/content/'+encodeURIComponent(row.id)+'/property/mi.item',{signal:request.signal,credentials:'same-origin'});
+    if(!res.ok)throw Error('HTTP '+res.status);
+    original=(await res.json()).value;
+   }
+   const value=await resolveRequest(row.id,original);
    if (controller!==request) return;
    if (!/^R-\d+$/.test(value?.id)) throw Error('요청 ID를 확인할 수 없습니다');
-   close(); openRequest({...value,page:row.id});
+   close(); openRequest(value);
   } catch (err) {
    if (controller===request) {message='항목 열기 실패 · '+err.message; draw();}
   }
@@ -7450,6 +7816,7 @@ function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?
  else t=MI_LANDING.status(m,root.dataset.host==='confluence');
  if(versionLabel())t+=' · '+esc(versionLabel());
  if(m.draftError)t+=' · '+esc(m.draftError);
+ if(m.migrationStatus)t+=' · '+esc(m.migrationStatus);
  if(productError)t+=' · '+esc(productError);
  return '<i class="'+c.trim()+'"></i><span>'+t+'</span>';}
 function sideHTML(){
@@ -7855,7 +8222,7 @@ VIEWS.requests=function(){
  var all=S.extraReq.concat(D.requests);
  var h=hd(!PLAIN&&S.lens==='req'?'내 요청':'요청','열림 '+all.filter(function(r){return r.stage<4;}).length+(PLAIN?' · 단계: 접수 → 담당 배정 → 진행 → 회신 → 완료':' · 오늘 기한 1 · 단계: 새 요청 → 담당 배정 → 진행 → 회신 → 완료'),'<button class="btn pri"'+A('ask')+'>'+I('plus')+'문의하기</button>');
  if(PLAIN&&!all.length)return h+'<div class="card t3">접수된 요청이 없어요.<span class="landing-guide"> 문의하기에서 첫 요청을 작성할 수 있어요.</span></div>';
- h+='<div class="card flush">'+all.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req')+'<div class="mn"><div class="tt"><span class="ell">'+esc(r.t)+'</span></div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(productLabel(r.p))+' '+esc(r.s)+'<span class="sep"></span>'+esc(r.type)+'<span class="sep"></span>'+esc(r.from)+' → '+esc(r.who)+'</div></div><div style="width:200px;flex:none"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=r.stage?(r.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="t3 ell" style="font-size:11.5px;margin-top:4px">'+esc(r.eta)+'</div></div><span style="width:84px;flex:none;display:flex;justify-content:flex-end">'+chip(r.due,r.due.indexOf('오늘')===0?'c-red':'c-gray')+'</span><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';
+ h+='<div class="card flush">'+all.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req')+'<div class="mn"><div class="tt"><span class="ell">'+esc(r.t)+'</span></div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(productLabel(r.p))+' '+esc(r.s)+'<span class="sep"></span>'+esc(r.type)+'<span class="sep"></span>'+esc(r.from)+' → '+esc(r.who)+'</div></div><div style="width:200px;flex:none"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=r.stage?(r.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="t3 ell" style="font-size:11.5px;margin-top:4px">'+esc(r.eta)+'</div></div><span style="width:84px;flex:none;display:flex;justify-content:flex-end">'+chip(r.due||'—',String(r.due||'').startsWith('오늘')?'c-red':'c-gray')+'</span><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';
  return h;
 };
 
@@ -7904,7 +8271,7 @@ VIEWS.td=function(){
   '<div class="t3" style="font-size:11.5px;font-weight:600;padding:4px 0 6px">다가오는 스텝</div>'+up.map(function(u){return '<div class="row-f" style="padding:8px 0;border-top:1px solid var(--sep);font-size:12.5px"><span class="dot d-'+u[5]+'"></span><span class="mono t3" style="width:38px">'+u[0]+'</span><span style="flex:1" class="ell">'+u[1]+'</span><span class="t3 num" style="width:150px;text-align:right">준비 '+u[2]+' · Lot '+u[3]+'</span>'+chip(u[4],u[5]==='green'?'c-green':'c-orange')+'</div>';}).join('')+
   '<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--orange) 9%,transparent)"><b style="font-size:12.5px;color:var(--orange-t)">MI가 기다리는 것</b>'+[['4210 본딩 후 X-ray','더미 스택 샘플 2개 · 12/15까지'],['3240 범프 브리지 X-ray','리플로우 테스트 웨이퍼 1장 · 12/16까지']].map(function(w){return '<div class="row-f" style="margin-top:8px;font-size:12.5px"><span style="flex:1">'+w[0]+' <span class="t3">· '+w[1]+'</span></span><button class="btn sm"'+A('toast:샘플 제공 일정을 MI 담당(윤본딩)에게 보냈어요')+'>일정 답하기</button></div>';}).join('')+'</div></div>';
  var mine=S.extraReq.concat(D.requests.filter(function(x){return x.from==='최TD';}));
- left+='<div class="card flush" style="margin-top:16px"><div class="h2 fh">내 요청</div>'+mine.map(function(q){return '<div class="rq"'+A('item:'+q.id)+'><div class="row-f"><b style="font-size:13px" class="ell">'+esc(q.t)+'</b><span class="sp"></span>'+chip(q.due,q.due.indexOf('오늘')===0?'c-red':'c-gray')+'</div><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=q.stage?(q.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="seg5-l"><span>새 요청</span><span>담당 배정</span><span>진행</span><span>회신</span><span>완료</span></div><div class="t3" style="font-size:12px">'+esc(q.id)+' · 담당 '+esc(q.who)+' · '+esc(q.eta)+'</div></div>';}).join('')+'</div>';
+ left+='<div class="card flush" style="margin-top:16px"><div class="h2 fh">내 요청</div>'+mine.map(function(q){return '<div class="rq"'+A('item:'+q.id)+'><div class="row-f"><b style="font-size:13px" class="ell">'+esc(q.t)+'</b><span class="sp"></span>'+chip(q.due||'—',String(q.due||'').startsWith('오늘')?'c-red':'c-gray')+'</div><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=q.stage?(q.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="seg5-l"><span>새 요청</span><span>담당 배정</span><span>진행</span><span>회신</span><span>완료</span></div><div class="t3" style="font-size:12px">'+esc(q.id)+' · 담당 '+esc(q.who)+' · '+esc(q.eta)+'</div></div>';}).join('')+'</div>';
  var right='<div class="card"><div class="h2">최근 회신</div><div style="font-size:12.5px"><b>R-2420 박막화 후 TTV 웨이퍼별 비교</b><p class="t2" style="margin-top:4px">W01~W12 모두 기준(±1.5µm) 안. W07만 1.3µm로 높아 다음 Lot에서 다시 봅니다. — 최계측</p><div class="row-f" style="margin-top:8px"><button class="btn sm"'+A('item:R-2420')+'>회신 보기</button></div></div></div>';
  right+='<div class="card"><div class="h2">자주 묻는 것</div>'+[['검사 결과는 어디서 보나요?','kc:K-0137'],['급한 요청은 어떻게 하나요?','toast:문의하기 3단계에서 급한 이유를 쓰면 담당이 순서를 조정해요'],['공정을 바꿀 때 왜 MI에 알려야 하나요?','toast:검사 레시피가 바뀐 표면에 맞춰져 있어서 알리지 않으면 오경보가 쏟아져요 (사례: I-0409)'],['TTV가 뭔가요?','kc:K-0137']].map(function(f){return '<button class="rw" style="width:100%"'+A(f[1])+'><div class="mn"><div class="tt" style="font-weight:500;font-size:12.5px">'+f[0]+'</div></div><span class="chev">'+I('chev')+'</span></button>';}).join('')+'</div>';
  right+='<div class="card"><div class="h2">MI 연락</div><div class="row-f" style="font-size:12.5px;padding:4px 0">'+av('홍길동')+'<span>HBM4-A MI PL <b>홍길동</b></span></div><p class="t3" style="font-size:12px;margin-top:6px">단톡방 대신 문의하기로 남기면 진행이 여기 보이고, 담당이 바뀌어도 이어져요.</p></div>';
@@ -8294,7 +8661,7 @@ function stepTab(x,rich){
   return csH+'<div class="grid g-2" style="margin-top:var(--gap)"><div class="card"><div class="h2">최근 30일 결함 Class</div>'+df.map(function(d){return '<div class="ld" style="grid-template-columns:90px 1fr 36px"><span class="t2">'+d[0]+'</span>'+bar(d[1]*2,'')+'<b>'+d[1]+'%</b></div>';}).join('')+'</div><div class="card"><div class="h2">같은 방식의 다른 제품</div><button class="rw" style="width:100%"'+A('toast:HBM3E-B 3150 광학 DF · PRP v6 · 안정 단계 (목업)')+'><div class="mn"><div class="tt">HBM3E-B 3150 · 광학 DF</div><div class="mt">PRP v6 · 안정 · 정광학</div></div><span class="chev">'+I('chev')+'</span></button><p class="t3" style="font-size:11.5px;margin-top:6px">새 제품 셋업 때 출발점으로 복사해요.</p></div></div>'+
    '<div class="h2" style="margin-top:14px">연결된 지식</div>'+D.know.filter(function(k){return k.links.some(function(l){return l.indexOf('3150')>=0;});}).map(function(k){return '<div class="rw"'+A('kc:'+k.id)+'>'+tile('know',1)+'<div class="mn"><div class="tt" style="font-size:12.5px">'+esc(k.t)+'</div><div class="mt">'+esc(k.ty)+' · '+esc(k.who)+' · 도움 '+k.help+'</div></div><span class="chev">'+I('chev')+'</span></div>';}).join('');
  }
- var rq=D.requests.filter(function(r){return r.p===x.pid&&r.s===x.code;});
+ var rq=S.extraReq.concat(D.requests).filter(function(r){return r.p===x.pid&&r.s===x.code;});
  if(rich)rq=rq.concat([{id:'R-2377',t:'W12 스크래치 확인',from:'최TD',stage:4,eta:'11/21 회신 완료',due:'11/21'}]);
  return rq.length?rq.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req',1)+'<div class="mn"><div class="tt" style="font-size:12.5px">'+esc(r.t)+'</div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(r.from)+'<span class="sep"></span>'+esc(r.eta)+'</div></div>'+chip(r.stage>=4?'완료':'진행',r.stage>=4?'c-green':'c-blue')+'</div>';}).join(''):'<div class="t3" style="padding:18px 4px;font-size:12.5px">이 스텝에 들어온 요청이 없어요.</div>';
 }
@@ -8478,9 +8845,8 @@ function askSend(){
  if(chosen){row.p=chosen.p;row.s=chosen.s;row.pk=chosen.pk;row.sk=chosen.sk;}
  var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
  if(MI_STORE.s.mode!=='online'){row.id='R-L'+String(Date.now()).slice(-4);done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
- var html='<table><tbody>'+[['종류',type],['스텝',a.step.trim()],['Lot',a.lot.trim()],['요청자',who],['기한',due],['급한 이유',a.why.trim()]].map(function(r){return '<tr><th>'+MI_STORE.esc(r[0])+'</th><td>'+MI_STORE.esc(r[1])+'</td></tr>';}).join('')+'</tbody></table><h3>설명</h3><p>'+MI_STORE.esc(a.desc.trim()).replace(/\n/g,'<br/>')+'</p>';
  toast('요청 페이지를 만드는 중…');
- MI_STORE.createItem({prefix:'R',title:row.t,labels:['mi-req','mi-open','mi-sk-'+(row.sk||row.pk||'x')],html:html,prop:function(id){row.id=id;return row;}}).then(function(r){row.id=r.id;row.page=r.pageId;MI_HISTORY.request(null,row);done(row);toast(r.id+' 접수 · 하위 페이지로 저장했어요 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
+ requestStore.create(row).then(function(r){done(r);toast(r.id+' 접수 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
 }
 function fbSend(){
  var t=host.querySelector('#mi-fbt'),k=host.querySelector('[data-fbk][aria-pressed="true"]'),txt=t?t.value.trim():'';
@@ -8874,12 +9240,18 @@ function reqSheetPlain(it){
   fieldRow('담당','<input class="in" id="rq-who" value="'+esc(it.who&&it.who!=='—'?it.who:'')+'" placeholder="담당자 이름" style="max-width:200px"> <button class="btn sm"'+A('reqwho:'+it.id)+'>저장</button>')+'</dl></div>'+
   '<div class="sh-f"><button class="btn"'+A('copylink:item/'+it.id)+'>'+I('link')+'링크 복사</button></div>');
 }
-function reqUpdate(id,patch){
+async function reqUpdate(id,patch){
  var it=S.extraReq.filter(function(r){return r.id===id;})[0];if(!it)return;
- Object.keys(patch).forEach(function(k){it[k]=patch[k];});
- if(it.page&&MI_STORE.s.mode==='online'){var v={};Object.keys(it).forEach(function(k){if(k!=='page')v[k]=it[k];});MI_STORE.itemSave(it.page,v).catch(function(e){toast('요청을 서버에 저장하지 못했어요 · '+e.message);});}
- else{var L=(LS.get('req',[])||[]).map(function(r){return r.id===id?it:r;});LS.set('req',L);}
- render(true);reqSheetPlain(it);
+ try{await updateRequest(it,patch);}
+ catch(e){toast('요청을 저장하지 못했어요 · '+e.message);return;}
+ if(S.sheet&&el.sheet.querySelector('[data-a="reqwho:'+CSS.escape(id)+'"]')){
+  const input=el.sheet.querySelector('#rq-who'),draft=input.value,focused=input===document.activeElement;
+  const start=input.selectionStart,end=input.selectionEnd;
+  render(true);reqSheetPlain(it);
+  const next=el.sheet.querySelector('#rq-who');
+  if(!Object.hasOwn(patch,'who')||draft!==(patch.who==='—'?'':patch.who))next.value=draft;
+  if(focused){next.focus();next.setSelectionRange(start,end);}
+ }
 }
 function connModal(){
  var m=MI_STORE.s;
@@ -8889,7 +9261,7 @@ function connModal(){
 }
 function entityTools(){
  openModal(mh('모듈 저장 전환')+'<div class="m-b"><label>유형 <select class="in" data-entity-type>'+
-  Object.entries(MI_ENTITY.types).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
+  Object.entries({...MI_ENTITY.types,requests:'요청'}).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
   '</select></label><p>기존 값을 항목 페이지에 복사하고 검증한 뒤 전환합니다. 중단되면 다시 눌러 이어갈 수 있습니다.</p>'+
   '<button class="btn pri" data-entity-op="run">전환 · 이어서</button> <button class="btn" data-entity-op="rollback">전환 전 원본 사용</button>'+
   '<p><label>항목 키 <input class="in" data-entity-key></label> <button class="btn" data-entity-op="restore">항목 직전 값 복원</button></p>'+
@@ -8901,7 +9273,7 @@ function entityTools(){
     if(op==='restore'&&(!key||!confirm('이 항목을 직전 값으로 복원할까요?')))return;
     const controls=dialog.querySelectorAll('input,select,[data-entity-op]');
     controls.forEach(el=>el.disabled=true);
-    const storage=miModuleStore(select.value,{hosted:true,toast},MI_STORE);
+    const storage=select.value==='requests'?requestStore:miModuleStore(select.value,{hosted:true,toast},MI_STORE);
     status.textContent='저장소 확인 중…';
     try{
      if(op==='run'){
@@ -8943,7 +9315,7 @@ function palIndex(){var L=[];
  D.products.forEach(function(p){L.push({g:'제품·스텝',t:productLabel(p.id),s:(p.type==='—'?'':p.type+' · ')+'셋업 '+rate(p.id).pct+'%',ic:'layers',a:'go:product/'+p.id});});
  D.products.forEach(function(pp){var pid=pp.id;pts(pid).forEach(function(x){L.push({g:'제품·스텝',t:productLabel(pid)+' '+x.code+' '+x.name,s:x.m+' · '+D.STAGES[x.stage]+' · '+x.who,ic:'layers',a:PLAIN?'gridrow:'+x.uid:'step:'+pid+'/'+x.code+'/his'});});});
  D.issues.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.p+' '+i.s+' · '+i.sev,ic:'iss',a:'item:'+i.id});});
- D.requests.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.p+' '+i.s+' · '+i.from,ic:'req',a:'item:'+i.id});});
+ S.extraReq.concat(D.requests).forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:[i.p,i.s,i.from,i.who,i.desc].filter(Boolean).join(' · '),ic:'req',a:'item:'+i.id});});
  D.vendors.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.v+' · '+i.tool,ic:'ven',a:'item:'+i.id});});
  D.evals.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.res,ic:'evl',a:'item:'+i.id});});
  D.know.concat(S.extraKnow).forEach(function(k){L.push({g:'지식',t:k.id+' '+k.t,s:k.ty,ic:'know',a:'kc:'+k.id});});
@@ -8960,7 +9332,7 @@ function openSearch(){
  var previous=document.activeElement;
  el.pal.classList.add('on');el.mscrim.classList.add('on');
  searchSession=miSearch({panel:el.pal,store:MI_STORE,index:palIndex,extra:S.extraReq,notes:orderedNotes(),journal:S.jr,todos:S.todos,byUid:D.byUid,
-  esc:esc,act:act,close:closePal,previous:previous,openRequest:function(row){
+  esc:esc,act:act,close:closePal,previous:previous,resolveRequest:requestStore.search,openRequest:function(row){
    var i=S.extraReq.findIndex(r=>r.id===row.id);
    if(i<0)S.extraReq.push(row);else S.extraReq[i]=row;
    openItem(row.id);
@@ -9375,6 +9747,17 @@ if(inConf){root.setAttribute('tabindex','-1');
 } else window.addEventListener('keydown',function(e){if(onKey(e))e.stopPropagation();},true);
 
 var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
+var requestStore=MI_STORE.requests=miRequestStore(MI_STORE,toast);
+async function updateRequest(row,patch){
+ if(row.page){
+  const saved=await requestStore.update(row,patch);
+  Object.assign(row,patch,{page:saved.page});
+ }else{
+  if(S.extraReq.includes(row))LS.set('req',(LS.get('req',[])||[]).map(r=>r.id===row.id?{...r,...patch}:r));
+  else MI_HISTORY.request(row,{...row,...patch});
+  Object.assign(row,patch);
+ }
+}
 var modules=MI_MODULES.mount(VIEWS,{
  structureSource:{
   me:function(){return meOf()[0];},prefs:LS,
@@ -9397,17 +9780,7 @@ var modules=MI_MODULES.mount(VIEWS,{
    await MI_IMPORT.save(MI_STORE,data,version);
    if(revision===productRevision){DATA=data;MI_IMPORT.apply(D,DATA);impAfterApply();MI_IMPORT.localSet(DATA);}
   },
-  async updateRequest(row,patch){
-   if(row.page){
-    var path='/rest/api/content/'+encodeURIComponent(row.page)+'/property/mi.item',current=await MI_STORE.http('GET',path);
-    for(var k of Object.keys(patch))if(current.value[k]!==row[k]&&!(k==='p'&&row.pk&&current.value.pk===row.pk))throw Error('다른 사용자가 요청을 변경했어요. 화면을 새로고침해 주세요');
-    const next=Object.assign({},current.value,patch);
-    await MI_STORE.http('PUT',path,{key:'mi.item',value:next,version:{number:current.version.number+1}});
-    MI_HISTORY.request(current.value,next);
-   }else if(S.extraReq.includes(row)){LS.set('req',(LS.get('req',[])||[]).map(r=>r.id===row.id?Object.assign({},r,patch):r));}
-   if(!row.page&&!S.extraReq.includes(row))MI_HISTORY.request(row,Object.assign({},row,patch));
-   Object.assign(row,patch);
-  },
+  updateRequest,
   async updateTodo(row,patch){
    Object.assign(row,patch);
    if('done' in patch)Object.values(S.jr).flat().filter(l=>l.t.includes(row.id)).forEach(l=>{l.m=row.done?'done':'todo';});
@@ -9435,10 +9808,8 @@ function requestListIfVisible(){
  var needsRows=['requests','td','structure','mod-structure','mod-requester'].includes(S.view);
  if(!needsRows&&(root.classList.contains('collapsed')||narrowNav.matches))return;
  requestListStarted=true;
- MI_STORE.listItems('mi-req').then(function(L){
-  var rows=L.map(function(x){var r=x.item||{},creator=x.page.history&&x.page.history.createdBy;
-   if(!r.requesterKey&&creator)r.requesterKey=creator.username||creator.userKey||creator.accountId;
-   r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});
+ requestStore.load().then(function(rows){
+  for(const r of rows){var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}}
   var ids=new Set(rows.map(r=>r.id));
   S.extraReq=rows.sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).concat(S.extraReq.filter(r=>!ids.has(r.id)&&/^R-L/.test(r.id)));
   if(['requests','td','structure','mod-structure','mod-requester'].includes(S.view))render(true);
@@ -9446,6 +9817,8 @@ function requestListIfVisible(){
    var count=el.side.querySelector('[data-a="go:requests"] .cn');
    if(count)count.textContent=D.requests.concat(S.extraReq).filter(r=>r.stage<4).length;
   }
+  const linked=/^#\/(?:item|k)\/(R-\d+)$/.exec(location.hash);
+  if(linked&&!S.sheet&&S.view==='requests'&&ids.has(linked[1]))openItem(linked[1]);
  }).catch(function(e){requestListStarted=false;MI_STORE.s.saved='요청 불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});
 }
 narrowNav.addEventListener('change',requestListIfVisible);
@@ -9483,6 +9856,7 @@ route();
    if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
    requestListReady=true;requestListIfVisible();jImgSync();MI_STEP_PAGES.resume(ST);
+   if(ST.s.canUpdate)miAutoMigrate(ST,requestStore);
   });
  }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});}
  if(DATA&&!document.hidden)requestAnimationFrame(()=>setTimeout(connect,0));else connect();

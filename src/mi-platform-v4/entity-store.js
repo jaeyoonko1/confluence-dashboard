@@ -10,7 +10,8 @@ const MI_ENTITY = (() => {
   body:'내용',memo:'메모',note:'메모',part:'파트',symptom:'증상',temp:'임시 조치',prevent:'재발 방지',evidence:'근거',
   conclusion:'결론',next:'다음 행동',need:'요청 내용',last:'마지막 회신일',follow:'다음 확인일',lot:'Lot',doi:'DOI',
   desc:'설명',tool:'설비',action:'조치',changes:'변경 내용',history:'이력',images:'이미지',links:'연결',steps:'스텝 목록',
-  created:'등록일',updated:'수정일',account:'계정',board:'진행판',dateType:'날짜 유형'};
+  created:'등록일',updated:'수정일',account:'계정',board:'진행판',dateType:'날짜 유형',
+  from:'요청자',requesterKey:'요청자 계정',s:'스텝',pk:'제품 키',sk:'스텝 키',eta:'진행 예정',why:'요청 사유'};
  const api='/rest/api/content', wait=ms=>new Promise(done=>setTimeout(done,ms));
  const conflict=e=>e.status===400||e.status===409;
  const random=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');
@@ -123,13 +124,14 @@ const MI_ENTITY = (() => {
   function updateBody(p,value){
    return call('PUT','/'+p.id,{type:'page',title:p.title,body:{storage:{representation:'storage',value}},version:{number:p.version.number+1,minorEdit:true}});
   }
-  async function report(e){
+  async function report(e,preparing){
    const cql='label = "'+tag+'" AND label = "'+tag+'-v'+e.epoch+'" AND ancestor = '+e.list;
    const body='<ac:structured-macro ac:name="detailssummary"><ac:parameter ac:name="cql">'+xml(cql)+'</ac:parameter></ac:structured-macro>';
    for(let i=0;;i++){
     const page=await call('GET','/'+e.list+'?expand=version,body.storage');
     if(page.body.storage.value===body)return;
-    if((await get(pid(),routeKey)).v?.entity?.epoch!==e.epoch)return;
+    const route=await get(pid(),routeKey);
+    if(route.v?.entity?.epoch!==e.epoch&&route.n!==preparing)return;
     try{await updateBody(page,body);return;}
     catch(err){if(!conflict(err)||i===4)throw err;}
    }
@@ -138,7 +140,11 @@ const MI_ENTITY = (() => {
    return pageFor('MI '+label+' · '+(compact(id)||'항목')+' · '+checksum(id)+' · '+pid(),e.list,id,'<p>항목 저장 중</p>');
   }
   // [항목 키, 페이지 ID, 개정 키, 한 줄 제목, 생성 순번, 일괄 저장 안의 순서, 삭제 여부]
-  function entry(page,h){return [h.id,String(page),h.rev,h.title,h.order,h.pos,h.deleted];}
+  function entry(page,h){
+   const row=[h.id,String(page),h.rev,h.title,h.order,h.pos,h.deleted];
+   if(h.origin)row.push(h.origin);
+   return row;
+  }
   async function children(e,heads=new Map()){
    const rows=[],key=headKey(e);
    for(let start=0;;){
@@ -185,14 +191,18 @@ const MI_ENTITY = (() => {
    }
    return rows;
   }
-  async function project(e,page){
+  async function project(e,page,preparing){
    for(let i=0;;i++){
     const p=await call('GET','/'+page+'?expand=version,body.storage,metadata.labels');
     const head=await get(page,headKey(e)),h=head.v;
     if(!h||(!i&&h.drawn===h.rev))return;
     const route=await get(pid(),routeKey);
-    if(route.v?.entity?.epoch!==e.epoch)return;
+    if(route.v?.entity?.epoch!==e.epoch&&route.n!==preparing)return;
     const item=JSON.parse(await unpack(page,h.current||h.previous));
+    if(type==='requests'&&h.origin){
+     if(!item.t)item.t=h.origin.title;
+     if(!item.requesterKey&&h.origin.creator)item.requesterKey=h.origin.creator;
+    }
     const body=details(item,h.deleted),wanted=h.deleted?tag+'-deleted':tag,other=h.deleted?tag:tag+'-deleted';
     try{
      if(p.body.storage.value!==body)await updateBody(p,body);
@@ -278,7 +288,7 @@ const MI_ENTITY = (() => {
     const e=route.v.entity;
     try{
      const all=await index(e),rows=ids?all.filter(row=>ids.has(row[0])):all;
-     return {epoch:e.epoch,items:await readItems(e,rows),versions:new Map(rows.map(r=>[r[0],r[2]]))};
+     return view(e,rows,await readItems(e,rows));
     }
     catch(err){
      const now=await settled();
@@ -286,6 +296,10 @@ const MI_ENTITY = (() => {
      route=now;
     }
    }
+  }
+  function view(e,rows,items){
+   return {epoch:e.epoch,items,versions:new Map(rows.map(r=>[r[0],r[2]])),
+    pages:new Map(rows.map(r=>[r[0],r[1]])),origins:new Map(rows.filter(r=>r[7]).map(r=>[r[0],r[7]]))};
   }
   async function prepare(e,row,id,raw,seq,pos){
    const page=row?row[1]:String((await itemPage(e,id)).id);
@@ -296,6 +310,7 @@ const MI_ENTITY = (() => {
    const item=current?JSON.parse(raw):{};
    const h={id,rev:random(),current,previous:old?.current||null,canRestore:true,deleted:!current,
     title:compact(item.title||item.t||item.name||old?.title||id),order:old?.order??seq,pos:old?.pos??pos};
+   if(old?.origin)h.origin=old.origin;
    return [page,h,old?.rev||null,old?.previous||null];
   }
   async function save(epoch,baseline,edits,versions){
@@ -320,7 +335,7 @@ const MI_ENTITY = (() => {
       audit.push([items.get(id),raw]);
       pending.push([id,raw]);
      }
-     if(!pending.length)return {epoch,items,versions:new Map(rows.map(r=>[r[0],r[2]])),audit};
+     if(!pending.length)return {...view(e,rows,items),audit};
      const results=await Promise.allSettled(pending.map(([id,raw],i)=>prepare(e,byId.get(id),id,raw,e.seq+1,i)));
      const staged=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
      const discard=()=>Promise.all(staged.map(([page,h])=>release(page,h.current)));
@@ -357,11 +372,13 @@ const MI_ENTITY = (() => {
     if(!saved.n){
      const h={id,rev:random(),current:await itemValue(page,raw),previous:null,canRestore:false,deleted:false,
       title:compact(item.title||item.t||item.name||id),order:0,pos:rows.length};
+     if(source.origins)h.origin=source.origins.get(id);
      try{await put(page,key,h,0);}
      catch(err){if(!conflict(err))throw err;await release(page,h.current);}
      saved=await get(page,key);
     }
-    if(saved.v.id!==id||await unpack(page,saved.v.current)!==raw)throw Error('이전 값 검증 실패 · '+id);
+    if(saved.v.id!==id||await unpack(page,saved.v.current)!==raw||
+      JSON.stringify(saved.v.origin)!==JSON.stringify(source.origins?.get(id)))throw Error('이전 값 검증 실패 · '+id);
     rows.push(entry(page,saved.v));
     progress(rows.length,items.size);
    }
@@ -375,14 +392,17 @@ const MI_ENTITY = (() => {
      if(!conflict(err)||JSON.stringify((await get(pid(),archive)).v)!==JSON.stringify(head))throw err;
     }
    }
+   // 본문이나 라벨을 쓸 수 없으면 원본 경로에서 계속 편집할 수 있어야 한다.
+   for(const row of rows)await project(e,row[1],n);
+   await report(e,n);
+   delete e.needsReport;
+   if(source.verify)await source.verify();
    // 구버전 탭도 전환 후에는 이 값을 레거시 색인으로 읽거나 조각을 지울 수 없다.
    try{await put(pid(),routeKey,{legacy:head||null,entity:e},n);}
    catch(err){
     const current=await settled();
     if(current.v?.entity?.epoch!==epoch)throw err;
    }
-   await settled();
-   await Promise.all(rows.map(row=>project(e,row[1])));
    return rows.length;
   }
   async function migrate(source,progress=()=>{}){
@@ -401,7 +421,10 @@ const MI_ENTITY = (() => {
   }
   async function rollback(){
    const route=await settled();
-   if(!route.v?.entity)return;
+   if(!route.v?.entity){
+    if(!route.v?.retained&&!route.v?.autoDisabled)await put(pid(),routeKey,{...(route.v||{empty:true}),autoDisabled:true},route.n);
+    return;
+   }
    const head=route.v.legacy;
    await put(pid(),routeKey,{...(head?.count?head:{empty:true}),retained:true},route.n);
   }

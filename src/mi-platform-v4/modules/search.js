@@ -1,7 +1,6 @@
 /* 앱 검색은 팔레트를 열 때만 색인과 이벤트를 만든다. */
-function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc, act, close, previous, openRequest}) {
+function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc, act, close, previous, resolveRequest, openRequest}) {
  const rows = index().filter(row => row.g !== '실행' && row.g !== '이동');
- for (const r of extra) rows.push({t:r.id+' '+r.t, s:[r.desc,r.from,r.who].filter(Boolean).join(' · '), a:'item:'+r.id});
  for (const t of todos) rows.push({t:t.id+' '+t.t, s:t.who, a:'item:'+t.id});
  for (const n of notes) rows.push({t:n.title, s:(journal[n.id] || []).map(l => l.t).join(' '), a:'go:notes/'+n.id.replace('/','-')});
  panel.innerHTML = '<section role="dialog" aria-label="통합 검색"><div class="pi"><input aria-label="통합 검색어" placeholder="앱과 Confluence 검색" autocomplete="off"><button class="kbd" data-find="close" aria-label="검색 닫기">Esc</button></div>'+
@@ -54,8 +53,10 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   const product = tag && byUid[tag[2]], step = tag && byUid[tag[3]];
   const copy = page.type==='page' && tag?.[1]===store.s.pid && product?.p &&
    page.ancestors?.some(p=>String(p.id)===store.s.pid);
-  if (known) row.a='item:'+known.id;
+  const entity=page.type==='page'&&page.ancestors?.some(p=>String(p.id)===store.s.pid)&&page.metadata?.labels?.results?.some(l=>l.name==='mi-entity-requests');
+  if (entity) row.request='entity';
   else if (own) row.request=true;
+  else if (known) row.a='item:'+known.id;
   else if (copy && !tag[3]) row.a='go:product/'+product.p;
   else if (copy && step?.p===product.p && step.s) row.a='gridrow:'+tag[3];
   else {
@@ -110,12 +111,16 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   cancel();
   const request=controller=new AbortController();
   try {
-   const res=await fetch(store.s.base+'/rest/api/content/'+encodeURIComponent(row.id)+'/property/mi.item',{signal:request.signal,credentials:'same-origin'});
-   if (!res.ok) throw Error('HTTP '+res.status);
-   const {value}=await res.json();
+   let original;
+   if(row.request!=='entity'){
+    const res=await fetch(store.s.base+'/rest/api/content/'+encodeURIComponent(row.id)+'/property/mi.item',{signal:request.signal,credentials:'same-origin'});
+    if(!res.ok)throw Error('HTTP '+res.status);
+    original=(await res.json()).value;
+   }
+   const value=await resolveRequest(row.id,original);
    if (controller!==request) return;
    if (!/^R-\d+$/.test(value?.id)) throw Error('요청 ID를 확인할 수 없습니다');
-   close(); openRequest({...value,page:row.id});
+   close(); openRequest(value);
   } catch (err) {
    if (controller===request) {message='항목 열기 실패 · '+err.message; draw();}
   }
