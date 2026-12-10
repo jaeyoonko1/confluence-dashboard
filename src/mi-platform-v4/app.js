@@ -229,7 +229,7 @@ function sideHTML(){
  h+='<button class="lens"'+A('lensmenu')+' title="렌즈 바꾸기"><span class="lz" style="background:'+L.c+'"></span><span>렌즈</span><b class="ell">'+esc(L.n)+'</b><span class="sp"></span>'+I('down').replace('<svg','<svg style="width:13px;height:13px;color:var(--text-3)"')+'</button>';
  h+='<nav class="nav">';
  var drafts=D.know.concat(S.extraKnow).filter(function(k){return k.st==='초안';}).length;
- var it={today:['today','오늘','today',qLive().length],overview:['overview','개요','overview',''],req:['requests','요청','req',D.requests.concat(S.extraReq).filter(function(r){return r.stage<4;}).length],
+ var it={today:['today','오늘','today',qLive().length],overview:['overview','개요','overview',''],req:['requests',S.lens==='req'?'요청자 화면':'요청','req',D.requests.concat(S.extraReq).filter(function(r){return r.stage<4;}).length],
   iss:['issues','이슈','iss',D.issues.filter(function(i){return (S.issSt[i.id]||i.st)!=='종결';}).length,true],ven:['vendor','설비사 · 합성 예시','ven',D.vendors.length,true],evl:['evals','평가','evl',PLAIN?D.evals.length:3],
   know:['know','지식','know',drafts?'검토 '+drafts:''],learn:['learn','공부','learn',''],struct:['structure','구조','tree',''],cases:['cases','결함 사례','target',D.cases.length],notes:['notes','노트','note','']};
  function sec(hd,keys){var s=hd?'<div class="nh">'+hd+'</div>':'';keys.forEach(function(k){var x=it[k];s+=navItem(x[0],x[1],x[2],x[3],x[4]);if(k==='notes'&&S.view==='notes')s+=noteSidebar();});return s;}
@@ -242,7 +242,7 @@ function sideHTML(){
  if(PLAIN){
   plainLens[S.lens].menu.forEach(function(k){h+=k==='products'?productsMenu():sec('',[k]);});
  } else if(S.lens==='req'){
-  h+=sec('',[]) + navItem('td','내 제품 준비','layers','')+navItem('requests','내 요청','req',3)+navItem('know','자주 묻는 것','know','')+navItem('learn','공부','learn','');
+  h+=sec('',[]) + navItem('td','내 제품 준비','layers','')+navItem('know','자주 묻는 것','know','')+navItem('learn','공부','learn','');
  } else {
   var top=S.lens==='lead'?['overview','today','notes']:S.lens==='learn'?['learn','today','notes']:['today','overview','notes'];
   var work=S.lens==='eval'?['struct','evl','ven','iss','req']:S.lens==='setup'?['struct','iss','ven','req','evl']:['struct','req','iss','ven','evl'];
@@ -251,7 +251,7 @@ function sideHTML(){
   h+=productsMenu();
   h+=sec('일',work)+(mem.length?sec('기억',mem):'');
  }
- h+=modules.sidebar(function(view,label,icon){return !PLAIN&&view==='mod-learn'?'':navItem(view,label,icon);});
+ h+=modules.sidebar(function(view,label,icon){return view==='mod-requester'||(!PLAIN&&view==='mod-learn')?'':navItem(view,label,icon);});
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
   '<button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
@@ -297,6 +297,7 @@ function route(){
  if(PLAIN&&v==='issues')v='mod-issues';
  if(PLAIN&&v==='vendor')v='mod-vendor';
  if(v==='learn')v='mod-learn';
+ if(PLAIN&&v==='td'&&S.lens==='req')v='requests';
  if(modules.has(v)){S.view=v;S.arg=h.slice(1).join('/')||null;}
  else if(PLAIN&&(v==='case'||((v==='k'||v==='item')&&!/^R-/.test(h[1])))){S.view='today';S.arg=null;}
  else if(v==='product'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];}
@@ -575,6 +576,7 @@ VIEWS.evals=function(){
 };
 
 VIEWS.requests=function(){
+ if(S.lens==='req')return VIEWS['mod-requester']();
  var all=S.extraReq.concat(D.requests);
  var h=hd(!PLAIN&&S.lens==='req'?'내 요청':'요청','열림 '+all.filter(function(r){return r.stage<4;}).length+(PLAIN?' · 단계: 접수 → 담당 배정 → 진행 → 회신 → 완료':' · 오늘 기한 1 · 단계: 새 요청 → 담당 배정 → 진행 → 회신 → 완료'),'<button class="btn pri"'+A('ask')+'>'+I('plus')+'문의하기</button>');
  if(PLAIN&&!all.length)return h+'<div class="card t3">접수된 요청이 없어요. 문의하기에서 첫 요청을 작성할 수 있어요.</div>';
@@ -618,6 +620,7 @@ VIEWS.learn=function(){
 function linkAct(l){var m=l.match(/^(HBM4-A|HB-TEST|HBM3E-B|IP-25|3DI-C) (\d{4})/);if(m)return 'step:'+m[1]+'/'+m[2]+'/his';if(/^K-/.test(l))return 'kc:'+l;if(/^I-/.test(l))return 'item:'+l;if(/^PRP/.test(l))return 'step:HBM4-A/3150/prp';return 'toast:'+l+' 설비 안내 페이지로 이동 (목업)';}
 
 VIEWS.td=function(){
+ if(S.lens==='req')return VIEWS['mod-requester']();
  var r=rate('HBM4-A');
  var h='<div class="row-f" style="margin:10px 0 0;padding:9px 12px;border-radius:10px;font-size:12px;background:color-mix(in srgb,var(--purple) 9%,transparent);color:var(--purple-t)">'+I('user').replace('<svg','<svg style="width:15px;height:15px"')+'요청자 화면 · 소속이 MI가 아닌 분에게는 이 화면이 열려요. MI는 렌즈에서 미리 볼 수 있어요.<span class="sp"></span><button class="btn sm"'+A('lens:work')+'>MI 화면으로</button></div>';
  h+=hd('최TD 님, 안녕하세요','HBM4-A 담당 TD · MI 준비 현황을 물어보지 않아도 여기서 바로 보여요','<button class="btn"'+A('change')+'>'+I('chg')+'공정 변경 알리기</button><button class="btn pri"'+A('ask')+'>'+I('plus')+'문의하기<span class="kbd" style="margin-left:4px;background:rgba(255,255,255,.2);color:#fff;box-shadow:none">N</span></button>');
@@ -1202,7 +1205,7 @@ function askSend(){
  askRead();var a=S.ask,m=a.step.trim().match(/^(\S+)\s+(\d{4})/);
  if(!a.step.trim()||!a.desc.trim()){askModal(2);toast('스텝과 설명을 적어 주세요');return;}
  var due=S.askDue||'내일',who=MI_STORE.s.name||'나',type=S.askType||'결과 확인';
- var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',pk:m?(D.uid.p[m[1]]||''):'',sk:m?(D.uid.s[m[1]+'/'+m[2]]||''):'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
+ var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',pk:m?(D.uid.p[m[1]]||''):'',sk:m?(D.uid.s[m[1]+'/'+m[2]]||''):'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,requesterKey:MI_STORE.s.user||'',who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
  var chosen=requestSteps().find(function(x){return x.label===a.step.trim();});
  if(chosen){row.p=chosen.p;row.s=chosen.s;row.pk=chosen.pk;row.sk=chosen.sk;}
  var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
@@ -1539,8 +1542,8 @@ function askModal(step){
  step=step||1;askRead();var types=[['결과 확인','검사 결과가 이상한지 봐 주세요','iss'],['측정 의뢰','이 웨이퍼를 재 주세요','set'],['셋업 요청','새 스텝에 검사를 걸어 주세요','layers'],['평가 의뢰','새 조건·설비를 비교해 주세요','evl']];
  var top=mh('문의하기','3단계면 끝나요',tile('req'))+'<div class="row-f" style="padding:0 18px 6px;gap:6px">'+['종류','내용','기한'].map(function(s,i){return chip((i+1)+' '+s,i+1===step?'c-blue':i+1<step?'c-green':'c-gray');}).join('')+'</div>';
  if(step===1)return openModal(top+'<div class="m-b"><div class="grid g-2" style="gap:10px">'+types.map(function(t){return '<button class="card click" style="text-align:left"'+A('askt:'+t[0])+'><div class="row-f"><span class="tile sm t-req">'+I(t[2])+'</span><b>'+t[0]+'</b></div><div class="t3" style="font-size:12px;margin-top:6px">'+t[1]+'</div></button>';}).join('')+'</div></div>');
- if(step===2)return openModal(top+'<div class="m-b"><dl class="fl"><dt>종류</dt><dd>'+chip(S.askType||'결과 확인','c-blue')+'</dd><dt>스텝</dt><dd><input class="in" id="mi-ask-step" list="request-steps" autofocus placeholder="예: HBM4-A 3210 범프 높이" value="'+esc(S.ask.step)+'"><datalist id="request-steps">'+requestSteps().map(function(x){return '<option value="'+esc(x.label)+'">';}).join('')+'</datalist></dd><dt>Lot</dt><dd><input class="in" id="mi-ask-lot" placeholder="예: LOT-T016 W01~W05" value="'+esc(S.ask.lot)+'"></dd><dt>설명</dt><dd><textarea class="ta" id="mi-ask-desc" style="min-height:80px" placeholder="무엇이 궁금한지 한두 줄로">'+esc(S.ask.desc)+'</textarea></dd><dt>필요한 것</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+chip('측정 맵 ✓','c-green')+chip('기준값 ✓','c-green')+chip('비교 Lot (선택)','c-gray')+'</div></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:1')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('askstep:3')+'>다음</button></div>');
- openModal(top+'<div class="m-b"><dl class="fl"><dt>기한</dt><dd><div class="seg">'+['오늘','내일','이번 주'].map(function(d){return '<button'+A('askdue:'+d)+' aria-pressed="'+((S.askDue||'내일')===d)+'">'+d+'</button>';}).join('')+'</div></dd><dt>예상 착수</dt><dd><div style="padding:9px 12px;border-radius:9px;background:var(--fill);font-size:12.5px">내일 오전 · 담당 최계측 · 지금 계측 파트 여유 있음</div></dd><dt>급한 이유</dt><dd><input class="in" id="mi-ask-why" value="'+esc(S.ask.why)+'" placeholder="(선택) 바쁠 때 순서를 정하는 근거가 돼요"></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:2')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('asksend')+'>'+I('send')+'보내기</button></div>');
+ if(step===2)return openModal(top+'<div class="m-b"><dl class="fl"><dt>종류</dt><dd>'+chip(S.askType||'결과 확인','c-blue')+'</dd><dt>스텝</dt><dd><input class="in" id="mi-ask-step" list="request-steps" autofocus placeholder="예: HBM4-A 3210 범프 높이" value="'+esc(S.ask.step)+'"><datalist id="request-steps">'+requestSteps().map(function(x){return '<option value="'+esc(x.label)+'">';}).join('')+'</datalist></dd><dt>Lot</dt><dd><input class="in" id="mi-ask-lot" placeholder="예: LOT-T016 W01~W05" value="'+esc(S.ask.lot)+'"></dd><dt>'+(S.askType==='공정 변경'?'변경 내용·적용일':'설명')+'</dt><dd><textarea class="ta" id="mi-ask-desc" style="min-height:80px" placeholder="무엇이 궁금한지 한두 줄로">'+esc(S.ask.desc)+'</textarea></dd><dt>필요한 것</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+(PLAIN?'관련 자료가 있으면 설명에 적어 주세요':chip('측정 맵 ✓','c-green')+chip('기준값 ✓','c-green')+chip('비교 Lot (선택)','c-gray'))+'</div></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:1')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('askstep:3')+'>다음</button></div>');
+ openModal(top+'<div class="m-b"><dl class="fl"><dt>기한</dt><dd><div class="seg">'+['오늘','내일','이번 주'].map(function(d){return '<button'+A('askdue:'+d)+' aria-pressed="'+((S.askDue||'내일')===d)+'">'+d+'</button>';}).join('')+'</div></dd><dt>예상 착수</dt><dd><div style="padding:9px 12px;border-radius:9px;background:var(--fill);font-size:12.5px">'+(PLAIN?'담당 배정 후 확인할 수 있어요':'합성 예시 · 내일 오전 착수 예정')+'</div></dd><dt>급한 이유</dt><dd><input class="in" id="mi-ask-why" value="'+esc(S.ask.why)+'" placeholder="(선택) 바쁠 때 순서를 정하는 근거가 돼요"></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:2')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('asksend')+'>'+I('send')+'보내기</button></div>');
 }
 function evCloseModal(id){
  openModal(mh('결론 쓰고 종료 · '+id,'결론 한 줄과 "이어서 하려면"이 있어야 닫혀요',tile('evl'))+'<div class="m-b"><dl class="fl"><dt>결과</dt><dd><div class="seg" id="mi-evres"><button'+A('evres:채택')+' aria-pressed="false">채택</button><button'+A('evres:기각')+' aria-pressed="false">기각</button><button'+A('evres:보류')+' aria-pressed="true">보류</button><button'+A('evres:중단')+' aria-pressed="false">중단</button></div></dd><dt>결론</dt><dd><input class="in" id="mi-evc" autofocus placeholder="예: 측정 2차까지 A·B 반복성 차이 없음(±0.3µm)"></dd><dt>이어서</dt><dd><input class="in" id="mi-evn" placeholder="예: 샘플 3장 확보 시 측정 3차부터 재개"></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px" id="mi-evhint">결론을 쓰면 종료할 수 있어요</span><span class="sp"></span><button class="btn pri" id="mi-evok" disabled style="opacity:.5"'+A('evdone:'+id)+'>종료</button></div>',function(m){var c=m.querySelector('#mi-evc'),ok=m.querySelector('#mi-evok');c.addEventListener('input',function(){var on=c.value.trim().length>3;ok.disabled=!on;ok.style.opacity=on?1:.5;});});S.evPick='보류';}
@@ -1639,7 +1642,7 @@ function act(a,node){
  case 'change':closePal();changeModal();break;
  case 'chsave':closeModal();toast('C-0058 등록 · 김MI·최계측에게 24시간 안에 확인 요청');break;
  case 'ask':closePal();S.ask=null;askModal(1);break;
- case 'askt':S.askType=v;askModal(2);break;
+ case 'askt':if(v==='공정 변경')S.ask=null;S.askType=v;askModal(2);break;
  case 'askstep':askModal(+v);break;
  case 'asksend':askSend();break;
  case 'newissue':toast('이슈 기록: 스텝을 고르면 비슷한 과거 이슈 3건을 먼저 보여 줘요 (2단계 구현)');break;
@@ -1901,6 +1904,10 @@ var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnec
 var modules=MI_MODULES.mount(VIEWS,{
  plain:PLAIN,lens:function(){return S.lens;},esc:esc,icon:I,A:A,go:go,render:render,
  openSheet:openSheet,closeSheet:closeSheet,openModal:openModal,closeModal:closeModal,toast:toast,
+ myRequests:function(){return S.extraReq.concat(D.requests).filter(function(r){
+  if(r.requesterKey)return r.requesterKey===MI_STORE.s.user;
+  return PLAIN?(root.getAttribute('data-host')!=='confluence'&&r.from==='나'):(r.from==='최TD'||r.from==='나');
+ });},
  prod:prod,pt:pt,pts:pts,products:function(){return D.products.slice();},
  hosted:root.getAttribute('data-host')==='confluence',connection:moduleConnection
 });
@@ -1932,7 +1939,9 @@ route();
    if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
    return ST.listItems('mi-req').then(function(L){
-    var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});
+    var rows=L.map(function(x){var r=x.item||{},creator=x.page.history&&x.page.history.createdBy;
+     if(!r.requesterKey&&creator)r.requesterKey=creator.username||creator.userKey||creator.accountId;
+     r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});
     var ids={};rows.forEach(function(r){ids[r.id]=1;});
     S.extraReq=rows.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));}).concat(S.extraReq.filter(function(r){return !ids[r.id]&&/^R-L/.test(r.id);}));
     render(true);jImgSync();
