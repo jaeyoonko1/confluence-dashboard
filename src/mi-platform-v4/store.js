@@ -50,6 +50,11 @@ function propPut(key,val){
             :http('POST','/rest/api/content/'+ST.s.pid+'/property',{key:key,value:val})).then(function(r){VER[key]=(r&&r.version&&r.version.number)||c.n+1;return r;});});};
  return go().catch(function(e){if(e.status===409||e.status===400)return go();throw e;});
 }
+ST.propCommit=function(key,value,version){
+ var path='/rest/api/content/'+ST.s.pid+'/property';
+ return version?http('PUT',path+'/'+key,{key:key,value:value,version:{number:version+1}}):http('POST',path,{key:key,value:value});
+};
+ST.propDelete=function(key){return http('DELETE','/rest/api/content/'+ST.s.pid+'/property/'+key);};
 ST.propGet=propGet;ST.propPut=propPut;
 
 /* ── 연결 확인과 처음 불러오기 ── */
@@ -68,7 +73,7 @@ ST.connect=function(){
 function snapshot(){
  var pref={},jr={};
  try{Object.keys(localStorage).forEach(function(k){if(k.indexOf(PREFIX)!==0)return;var n=k.slice(PREFIX.length),v=localStorage.getItem(k);
-  if(n==='rl'||n==='req'||n==='owner'||n==='data'||n.indexOf('journalCopy.')===0)return;(SYNC_KEYS[n]?jr:pref)[n]=v;});}catch(e){}
+  if(n==='rl'||n==='req'||n==='owner'||n==='data'||n.indexOf('productDraft.')===0||n.indexOf('journalCopy.')===0)return;(SYNC_KEYS[n]?jr:pref)[n]=v;});}catch(e){}
  return{pref:pref,jr:jr};
 }
 function keyOf(kind){return 'mi.'+kind+'.'+safe(ST.s.user);}
@@ -77,7 +82,7 @@ ST.pull=function(){
  return Promise.all([propGet(keyOf('pref')),propGet(keyOf('jr'))]).then(function(r){
   var changed=false,owner=ST.s.pid+':'+safe(ST.s.user);
   try{var ow=localStorage.getItem(PREFIX+'owner');
-   if(ow&&ow!==owner){Object.keys(localStorage).filter(function(k){return k.indexOf(PREFIX)===0;}).forEach(function(k){localStorage.removeItem(k);});changed=true;}
+   if(ow&&ow!==owner){Object.keys(localStorage).filter(function(k){return k.indexOf(PREFIX)===0&&k.indexOf(PREFIX+'productDraft.')!==0;}).forEach(function(k){localStorage.removeItem(k);});changed=true;}
    localStorage.setItem(PREFIX+'owner',owner);}catch(e){}
   [r[0].v,r[1].v].forEach(function(o){if(!o||!o.d)return;Object.keys(o.d).forEach(function(n){
    try{if(localStorage.getItem(PREFIX+n)!==o.d[n]){localStorage.setItem(PREFIX+n,o.d[n]);changed=true;}}catch(e){}});});
