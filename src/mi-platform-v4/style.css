@@ -658,3 +658,10 @@
 @container (max-width:1100px){}
 @media (max-width:1180px){#mi .g-21{grid-template-columns:1fr}#mi .g-3{grid-template-columns:repeat(2,minmax(0,1fr))}#mi .sr{grid-template-columns:50px minmax(150px,1.5fr) 84px 120px 92px 70px 70px}#mi .sr .pv{display:none}}
 @media (max-width:900px){#mi .app{--sw:60px}#mi .brand div,#mi .lens span,#mi .lens b,#mi .nh,#mi .ni .lb,#mi .ni .cn,#mi .me div,#mi .mode span{display:none}#mi .ni{justify-content:center;padding:0}#mi .content{padding:6px 18px 40px}#mi .g-2,#mi .g-3{grid-template-columns:1fr}}
+/* 저장소 상태 (store.js) */
+#mi .mode{background:none;border:0;padding:2px 0;text-align:left;cursor:pointer;width:100%;min-width:0;border-radius:6px}
+#mi .mode:hover{color:var(--text-2)}
+#mi .mode i{flex:none}
+#mi .mode span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#mi .mode i.off{background:var(--gray);box-shadow:none}
+#mi .mode i.warn{background:var(--orange);box-shadow:none}

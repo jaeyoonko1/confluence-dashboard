@@ -1,9 +1,9 @@
-/* MI 플랫폼 v4.1 목업 · 화면과 상호작용 (합성 데이터, 서버 저장 없음 · 설정·일지는 브라우저 localStorage) */
+/* MI 플랫폼 v4.1 · 화면과 상호작용 (합성 데이터 · 설정·일지·요청·의견은 store.js 로 Confluence 에 저장, 연결 안 되면 브라우저 localStorage) */
 (function(){
 'use strict';
 var root=document.getElementById('mi'); if(!root||root.getAttribute('data-ready')) return; root.setAttribute('data-ready','1');
 var D=MI_DATA;
-var LS={get:function(k,d){try{var v=localStorage.getItem('mi4.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set:function(k,v){try{localStorage.setItem('mi4.'+k,JSON.stringify(v));}catch(e){}}};
+var LS={get:function(k,d){try{var v=localStorage.getItem('mi4.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set:function(k,v){try{localStorage.setItem('mi4.'+k,JSON.stringify(v));}catch(e){}if(typeof MI_STORE!=='undefined')MI_STORE.queue(k);}};
 var qs=new URLSearchParams(location.search);
 var prefersDark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;
 var S={view:'today',arg:null,lens:qs.get('lens')||LS.get('lens','work'),theme:qs.get('theme')||LS.get('theme',prefersDark?'dark':'light'),
@@ -160,9 +160,14 @@ var el={side:$('.side'),tb:$('.tb'),content:$('.content'),scrim:$('.scrim'),shee
 function navItem(view,label,icon,cnt,hot){var cur=(S.view===view&&(!S.arg||view==='notes'))||(view.indexOf('/')>0&&S.view+'/'+S.arg===view);
   return '<button class="ni"'+A('go:'+view)+(cur?' aria-current="page"':'')+' title="'+esc(label)+'"><span class="ic">'+I(icon)+'</span><span class="lb ell">'+esc(label)+'</span>'+(cnt!==''&&cnt!=null?'<span class="cn'+(hot?' hot':'')+'">'+esc(cnt)+'</span>':'')+'</button>';}
 function meOf(){return {learn:['박계측','계측 파트 · 3주차'],req:['최TD','HBM4-A TD'],lead:['이파트장','광학검사 파트장'],pl:['홍길동','HBM4-A MI PL']}[S.lens]||['김MI','광학검사 파트'];}
+function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?' warn':' off',t;
+ if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'');
+ else if(m.mode==='checking')t='연결 확인 중…';
+ else t='로컬 모드 · 이 브라우저에만 저장';
+ return '<i class="'+c.trim()+'"></i><span>'+t+'</span>';}
 function sideHTML(){
  var L=LENS[S.lens],h='';
- h+='<div class="brand"><span class="logo">'+I('layers')+'</span><div><b>MI 플랫폼</b><small>v4.1 목업 · 합성 데이터</small></div></div>';
+ h+='<div class="brand"><span class="logo">'+I('layers')+'</span><div><b>MI 플랫폼</b><small>v4.1 · 합성 데이터</small></div></div>';
  h+='<button class="lens"'+A('lensmenu')+' title="렌즈 바꾸기"><span class="lz" style="background:'+L.c+'"></span><span>렌즈</span><b class="ell">'+esc(L.n)+'</b><span class="sp"></span>'+I('down').replace('<svg','<svg style="width:13px;height:13px;color:var(--text-3)"')+'</button>';
  h+='<nav class="nav">';
  var drafts=D.know.concat(S.extraKnow).filter(function(k){return k.st==='초안';}).length;
@@ -184,7 +189,7 @@ function sideHTML(){
  }
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
-  '<div class="mode"><i></i><span>빠른 모드 · 08:00 색인 · 합성 데이터</span></div></div>';
+  '<button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
  return h;
 }
 function tbHTML(){
@@ -940,12 +945,54 @@ function captureModal(phase){
 function changeModal(){
  openModal(mh('공정 변경 알리기','1분이면 끝나요 · 영향받는 MI 포인트 담당에게 자동으로 확인 요청이 가요',tile('chg'))+'<div class="m-b"><dl class="fl"><dt>스텝</dt><dd><input class="in" id="mi-chs" placeholder="스텝 코드나 이름 (예: 2160, CMP)" autofocus value="2160"><div id="mi-chlist" style="margin-top:6px"></div></dd><dt>바꾸는 것</dt><dd><input class="in" value="CMP 슬러리 A → B (선택비 개선)"></dd><dt>적용</dt><dd><div class="row-f"><input class="in" value="LOT-T020부터" style="flex:1"><input class="in" value="12/12" style="width:90px"></div></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px">MI 확인 기한: 24시간</span><span class="sp"></span><button class="btn pri"'+A('chsave')+'>알리기</button></div>',function(m){var inp=m.querySelector('#mi-chs');var up=function(){var q=inp.value.trim();var hits=[];D.products.forEach(function(p){if(p.id!=='HBM4-A'&&p.id!=='HB-TEST')return;pts(p.id).forEach(function(x){if(q&&(x.code.indexOf(q)===0||x.name.indexOf(q)>=0))hits.push(x);});});
   m.querySelector('#mi-chlist').innerHTML=hits.slice(0,4).map(function(x){return '<div class="row-f" style="font-size:12px;padding:5px 2px">'+chip(x.pid+' '+x.code,'c-blue')+'<span>'+esc(x.name)+' · '+esc(x.m)+'</span><span class="sp"></span><span class="t3">영향 · '+esc(x.who)+'에게 확인 요청</span></div>';}).join('')||'<span class="t3" style="font-size:12px">맞는 스텝이 없어요. 코드 4자리나 공정 이름으로 찾아 보세요.</span>';};inp.addEventListener('input',up);up();});}
+/* ── 저장소 연동 (store.js) ── */
+function askRead(){
+ var A0=S.ask||(S.ask={step:'',lot:'',desc:'',why:''});
+ [['mi-ask-step','step'],['mi-ask-lot','lot'],['mi-ask-desc','desc'],['mi-ask-why','why']].forEach(function(f){var e=host.querySelector('#'+f[0]);if(e)A0[f[1]]=e.value;});
+}
+function askSend(){
+ askRead();var a=S.ask,m=a.step.trim().match(/^(\S+)\s+(\d{4})/);
+ if(!a.step.trim()||!a.desc.trim()){askModal(2);toast('스텝과 설명을 적어 주세요');return;}
+ var due=S.askDue||'내일',who=MI_STORE.s.name||'나',type=S.askType||'결과 확인';
+ var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
+ var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
+ if(MI_STORE.s.mode!=='online'){row.id='R-L'+String(Date.now()).slice(-4);done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
+ var html='<table><tbody>'+[['종류',type],['스텝',a.step.trim()],['Lot',a.lot.trim()],['요청자',who],['기한',due],['급한 이유',a.why.trim()]].map(function(r){return '<tr><th>'+MI_STORE.esc(r[0])+'</th><td>'+MI_STORE.esc(r[1])+'</td></tr>';}).join('')+'</tbody></table><h3>설명</h3><p>'+MI_STORE.esc(a.desc.trim()).replace(/\n/g,'<br/>')+'</p>';
+ toast('요청 페이지를 만드는 중…');
+ MI_STORE.createItem({prefix:'R',title:row.t,labels:['mi-req','mi-open','mi-p-'+String(row.p).toLowerCase().replace(/[^a-z0-9]+/g,'')],html:html,prop:function(id){row.id=id;return row;}}).then(function(r){row.id=r.id;row.page=r.pageId;done(row);toast(r.id+' 접수 · 하위 페이지로 저장했어요 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
+}
+function fbSend(){
+ var t=host.querySelector('#mi-fbt'),k=host.querySelector('[data-fbk][aria-pressed="true"]'),txt=t?t.value.trim():'';
+ if(!txt){if(t)t.focus();toast('한 줄만 적어 주세요');return;}
+ if(MI_STORE.s.mode!=='online'){toast('저장소에 연결되지 않아 보내지 못했어요 · 왼쪽 아래 상태를 눌러 확인해 보세요');return;}
+ var kind=k?k.getAttribute('data-fbk'):'의견',E=MI_STORE.esc;
+ MI_STORE.comment('<p>[MI 플랫폼 의견 · '+E(kind)+'] '+E(txt)+'</p><p>화면 '+E(S.view)+' · 렌즈 '+E(LENS[S.lens].n)+' · 창 '+innerWidth+'×'+innerHeight+' · 밀도 '+E(DN[S.density])+' · v4.1</p>')
+  .then(function(){closeModal();toast('의견을 페이지 댓글로 남겼어요');}).catch(function(e){toast('댓글을 못 남겼어요 · '+e.message);});
+}
+function dgHTML(){
+ var L=S.dg||[];if(!L.length)return '<div class="t3" style="font-size:12px;padding:10px 0">아래 단추를 위에서부터 차례로 눌러 보세요. 결과는 복사해서 보내 주면 됩니다.</div>';
+ return '<div style="display:flex;flex-direction:column;gap:2px;margin:8px 0">'+L.map(function(r){return '<div class="row-f" style="gap:8px;align-items:flex-start;font-size:12.5px"><span style="color:var(--'+(r.ok?'green':'red')+'-t);font-weight:700;width:14px">'+(r.ok?'✓':'✕')+'</span><span style="min-width:150px">'+esc(r.l)+'</span><span class="t3" style="flex:1;word-break:break-all">'+esc(r.d)+'</span></div>';}).join('')+'</div>';
+}
+function connModal(){
+ var m=MI_STORE.s;
+ openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(m.mode==='online'?'연결됨':m.mode==='checking'?'확인 중':'로컬 모드',m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+dgHTML()+
+  '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
+  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+}
+function diagRun(step){
+ if(!S.dg)S.dg=[];if(step==='basic')S.dg=[];
+ MI_STORE.diagnose(step,function(l,ok,d){S.dg.push({l:l,ok:ok,d:d||''});}).then(function(){
+  S.dgText=S.dg.map(function(r){return (r.ok?'OK  ':'FAIL')+' '+r.l+(r.d?' — '+r.d:'');}).join('\n')+'\n(UA '+navigator.userAgent.replace(/\s+/g,' ').slice(0,80)+' · v4.1)';
+  connModal();render(true);
+ });
+}
+
 function askModal(step){
- step=step||1;var types=[['결과 확인','검사 결과가 이상한지 봐 주세요','iss'],['측정 의뢰','이 웨이퍼를 재 주세요','set'],['셋업 요청','새 스텝에 검사를 걸어 주세요','layers'],['평가 의뢰','새 조건·설비를 비교해 주세요','evl']];
+ step=step||1;askRead();var types=[['결과 확인','검사 결과가 이상한지 봐 주세요','iss'],['측정 의뢰','이 웨이퍼를 재 주세요','set'],['셋업 요청','새 스텝에 검사를 걸어 주세요','layers'],['평가 의뢰','새 조건·설비를 비교해 주세요','evl']];
  var top=mh('문의하기','3단계면 끝나요',tile('req'))+'<div class="row-f" style="padding:0 18px 6px;gap:6px">'+['종류','내용','기한'].map(function(s,i){return chip((i+1)+' '+s,i+1===step?'c-blue':i+1<step?'c-green':'c-gray');}).join('')+'</div>';
  if(step===1)return openModal(top+'<div class="m-b"><div class="grid g-2" style="gap:10px">'+types.map(function(t){return '<button class="card click" style="text-align:left"'+A('askt:'+t[0])+'><div class="row-f"><span class="tile sm t-req">'+I(t[2])+'</span><b>'+t[0]+'</b></div><div class="t3" style="font-size:12px;margin-top:6px">'+t[1]+'</div></button>';}).join('')+'</div></div>');
- if(step===2)return openModal(top+'<div class="m-b"><dl class="fl"><dt>종류</dt><dd>'+chip(S.askType||'결과 확인','c-blue')+'</dd><dt>스텝</dt><dd><input class="in" autofocus value="HBM4-A 3210 범프 높이"></dd><dt>Lot</dt><dd><input class="in" value="LOT-T016 W01~W05"></dd><dt>설명</dt><dd><textarea class="ta" style="min-height:80px">W03 범프 높이 산포가 커 보입니다. 기준 안인지 봐 주세요.</textarea></dd><dt>필요한 것</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+chip('측정 맵 ✓','c-green')+chip('기준값 ✓','c-green')+chip('비교 Lot (선택)','c-gray')+'</div></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:1')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('askstep:3')+'>다음</button></div>');
- openModal(top+'<div class="m-b"><dl class="fl"><dt>기한</dt><dd><div class="seg"><button aria-pressed="false">오늘</button><button aria-pressed="true">내일</button><button aria-pressed="false">이번 주</button><button aria-pressed="false">날짜</button></div></dd><dt>예상 착수</dt><dd><div style="padding:9px 12px;border-radius:9px;background:var(--fill);font-size:12.5px">내일 오전 · 담당 최계측 · 지금 계측 파트 여유 있음</div></dd><dt>급한 이유</dt><dd><input class="in" placeholder="(선택) 바쁠 때 순서를 정하는 근거가 돼요"></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:2')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('asksend')+'>'+I('send')+'보내기</button></div>');
+ if(step===2)return openModal(top+'<div class="m-b"><dl class="fl"><dt>종류</dt><dd>'+chip(S.askType||'결과 확인','c-blue')+'</dd><dt>스텝</dt><dd><input class="in" id="mi-ask-step" autofocus placeholder="예: HBM4-A 3210 범프 높이" value="'+esc(S.ask.step)+'"></dd><dt>Lot</dt><dd><input class="in" id="mi-ask-lot" placeholder="예: LOT-T016 W01~W05" value="'+esc(S.ask.lot)+'"></dd><dt>설명</dt><dd><textarea class="ta" id="mi-ask-desc" style="min-height:80px" placeholder="무엇이 궁금한지 한두 줄로">'+esc(S.ask.desc)+'</textarea></dd><dt>필요한 것</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+chip('측정 맵 ✓','c-green')+chip('기준값 ✓','c-green')+chip('비교 Lot (선택)','c-gray')+'</div></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:1')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('askstep:3')+'>다음</button></div>');
+ openModal(top+'<div class="m-b"><dl class="fl"><dt>기한</dt><dd><div class="seg">'+['오늘','내일','이번 주'].map(function(d){return '<button'+A('askdue:'+d)+' aria-pressed="'+((S.askDue||'내일')===d)+'">'+d+'</button>';}).join('')+'</div></dd><dt>예상 착수</dt><dd><div style="padding:9px 12px;border-radius:9px;background:var(--fill);font-size:12.5px">내일 오전 · 담당 최계측 · 지금 계측 파트 여유 있음</div></dd><dt>급한 이유</dt><dd><input class="in" id="mi-ask-why" value="'+esc(S.ask.why)+'" placeholder="(선택) 바쁠 때 순서를 정하는 근거가 돼요"></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:2')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('asksend')+'>'+I('send')+'보내기</button></div>');
 }
 function evCloseModal(id){
  openModal(mh('결론 쓰고 종료 · '+id,'결론 한 줄과 "이어서 하려면"이 있어야 닫혀요',tile('evl'))+'<div class="m-b"><dl class="fl"><dt>결과</dt><dd><div class="seg" id="mi-evres"><button'+A('evres:채택')+' aria-pressed="false">채택</button><button'+A('evres:기각')+' aria-pressed="false">기각</button><button'+A('evres:보류')+' aria-pressed="true">보류</button><button'+A('evres:중단')+' aria-pressed="false">중단</button></div></dd><dt>결론</dt><dd><input class="in" id="mi-evc" autofocus placeholder="예: 측정 2차까지 A·B 반복성 차이 없음(±0.3µm)"></dd><dt>이어서</dt><dd><input class="in" id="mi-evn" placeholder="예: 샘플 3장 확보 시 측정 3차부터 재개"></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px" id="mi-evhint">결론을 쓰면 종료할 수 있어요</span><span class="sp"></span><button class="btn pri" id="mi-evok" disabled style="opacity:.5"'+A('evdone:'+id)+'>종료</button></div>',function(m){var c=m.querySelector('#mi-evc'),ok=m.querySelector('#mi-evok');c.addEventListener('input',function(){var on=c.value.trim().length>3;ok.disabled=!on;ok.style.opacity=on?1:.5;});});S.evPick='보류';}
@@ -1041,10 +1088,10 @@ function act(a,node){
  case 'interview':interviewModal();break;
  case 'change':closePal();changeModal();break;
  case 'chsave':closeModal();toast('C-0058 등록 · 김MI·최계측에게 24시간 안에 확인 요청');break;
- case 'ask':closePal();askModal(1);break;
+ case 'ask':closePal();S.ask=null;askModal(1);break;
  case 'askt':S.askType=v;askModal(2);break;
  case 'askstep':askModal(+v);break;
- case 'asksend':closeModal();S.extraReq.unshift({id:'R-2437',p:'HBM4-A',s:'3210',t:'LOT-T016 W03 범프 높이 산포 확인',type:S.askType||'결과 확인',from:'최TD',who:'최계측',due:'내일',stage:1,eta:'내일 오전 착수 예상'});render(true);toast('R-2437 접수 · 예상 착수 내일 오전 · 진행은 내 요청에서 보여요');break;
+ case 'asksend':askSend();break;
  case 'newissue':toast('이슈 기록: 스텝을 고르면 비슷한 과거 이슈 3건을 먼저 보여 줘요 (2단계 구현)');break;
  case 'newven':toast('설비사 건: 설비·유형·다음 확인일만 넣으면 돼요 (2단계 구현)');break;
  case 'issp':S.issP=v;render(true);break;case 'issc':S.issC=v;render(true);break;case 'isss':S.issS=v;render(true);break;
@@ -1066,11 +1113,16 @@ function act(a,node){
  case 'chk':S.chk[v]=!S.chk[v];render(true);break;
  case 'focusask':var q=host.querySelector('#mi-ask');if(q){q.focus();q.scrollIntoView({block:'center'});}break;
  case 'askq':var qa=host.querySelector('#mi-ask');if(qa&&qa.value.trim()){S.asked=qa.value.trim();render(true);}else if(qa){qa.focus();toast('질문을 먼저 적어 주세요 · 예: 디싱이 크면 왜 본딩이 안 되나요?');}break;
- case 'feedback':openModal(mh('의견 남기기','지금 화면·렌즈·창 크기가 자동으로 붙어요',tile('req'))+'<div class="m-b"><div class="seg" style="margin-bottom:10px"><button aria-pressed="true">불편해요</button><button aria-pressed="false">이런 게 있으면</button><button aria-pressed="false">고장</button><button aria-pressed="false">좋아요</button></div><textarea class="ta" autofocus style="min-height:90px" placeholder="한 줄이면 충분해요"></textarea><div class="t3" style="font-size:11.5px;margin-top:8px">붙는 정보: 화면 '+esc(S.view)+' · 렌즈 '+esc(LENS[S.lens].n)+' · v4 목업</div></div><div class="m-f"><span class="sp"></span><button class="btn pri"'+A('fbsend')+'>보내기</button></div>');break;
- case 'fbsend':closeModal();toast('의견을 페이지 댓글로 남겼어요 (실제 환경 기준)');break;
+ case 'feedback':openModal(mh('의견 남기기','지금 화면·렌즈·창 크기가 자동으로 붙어요',tile('req'))+'<div class="m-b"><div class="seg" style="margin-bottom:10px">'+['불편해요','이런 게 있으면','고장','좋아요'].map(function(k,i){return '<button data-fbk="'+k+'"'+A('fbk')+' aria-pressed="'+(i===0)+'">'+k+'</button>';}).join('')+'</div><textarea class="ta" id="mi-fbt" autofocus style="min-height:90px" placeholder="한 줄이면 충분해요"></textarea><div class="t3" style="font-size:11.5px;margin-top:8px">붙는 정보: 화면 '+esc(S.view)+' · 렌즈 '+esc(LENS[S.lens].n)+' · v4.1</div></div><div class="m-f"><span class="sp"></span><button class="btn pri"'+A('fbsend')+'>보내기</button></div>');break;
+ case 'fbk':host.querySelectorAll('[data-fbk]').forEach(function(b){b.setAttribute('aria-pressed',String(b===node));});break;
+ case 'fbsend':fbSend();break;
+ case 'conn':connModal();break;
+ case 'dg':diagRun(v);break;
+ case 'dgcopy':copyText(S.dgText||'');toast('결과를 복사했어요 · 그대로 붙여 넣어 주세요');break;
+ case 'askdue':S.askDue=v;askModal(3);break;
  case 'shortcuts':shortcutsModal();break;
  case 'undo':if(S.undo){var u=S.undo;S.undo=null;u();el.toast.classList.remove('on');}break;
- case 'demoreset':try{Object.keys(localStorage).filter(function(k){return k.indexOf('mi4.')===0;}).forEach(function(k){localStorage.removeItem(k);});}catch(x){}location.reload();break;
+ case 'demoreset':try{Object.keys(localStorage).filter(function(k){return k.indexOf('mi4.')===0&&k!=='mi4.owner';}).forEach(function(k){localStorage.removeItem(k);});}catch(x){}location.reload();break;
  case 'density':var DS=['compact','normal','cozy'];S.density=DS.indexOf(v)>=0?v:DS[(DS.indexOf(S.density)+1)%3];LS.set('density',S.density);render(true);toast('밀도: '+DN[S.density]+' · Ctrl+Shift+. 로 바꿔요');break;
  case 'wedit':S.wEdit=!S.wEdit;closePal();if(S.view!=='today')go('today');else render(true);if(!S.wEdit)toast('오늘 화면 배치를 저장했어요 · 렌즈 「'+LENS[S.lens].n+'」');break;
  case 'wgallery':if(!S.wEdit){S.wEdit=true;if(S.view!=='today')go('today');else render(true);}wGallery(v);break;
@@ -1190,6 +1242,27 @@ if(inConf){root.setAttribute('tabindex','-1');
 
 /* 시작 */
 route();
+/* 저장소 연결: Confluence 페이지 안에서만 (단독 목업은 로컬 모드) */
+(function(){
+ var ST=MI_STORE;
+ try{var rq=LS.get('req',null);if(rq&&rq.length)S.extraReq=rq.concat(S.extraReq);}catch(e){}
+ ST.on(function(){var m=host.querySelector('.mode');if(m)m.innerHTML=modeHTML();});
+ if(root.getAttribute('data-host')!=='confluence')return;
+ ST.connect().then(function(ok){
+  if(!ok)return;
+  return ST.pull().then(function(ch){
+   if(ch&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');location.reload();return;}
+   sessionStorage.removeItem('mi4.rl');
+   return ST.listItems('mi-req').then(function(L){
+    var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;return r;});
+    var ids={};rows.forEach(function(r){ids[r.id]=1;});
+    S.extraReq=rows.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));}).concat(S.extraReq.filter(function(r){return !ids[r.id]&&/^R-L/.test(r.id);}));
+    render(true);
+   });
+  });
+ }).catch(function(e){});
+})();
+
 var demo=qs.get('demo');
 if(demo){setTimeout(function(){
  if(demo==='palette'){openPal();var q=host.querySelector('#mi-pq');q.value='3150';palList('3150');}
