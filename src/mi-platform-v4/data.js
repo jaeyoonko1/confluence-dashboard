@@ -297,5 +297,10 @@ var MI_DATA = (function(){
     {id:'n-ven',t:'설비사 A 방문 준비',sp:'개인 노트',who:'김MI',ed:'12/09',ver:3,body:[
       ['todo',[[1,'레시피 전체 내보내기 (K-0159)'],[0,'V-0115 재현 절차 출력'],[0,'DF-02 초점 맵 오류 로그 (V-0116)']]]]}
   ];
-  return {NOW:NOW,people:people,MODS:MODS,STAGES:STAGES,products:products,P:P,heat:heat,issues:issues,closed:closed,vendors:vendors,VSTAGES:VSTAGES,tools:tools,evals:evals,requests:requests,know:know,prp:prp,history3150:history3150,glossary:glossary,learn:learn,dois:dois,CAUSES:CAUSES,cases:cases,journal:journal,notes:notes};
+  // 내부 키(불변): Confluence 페이지 ID. 제품·스텝 코드는 표시 이름이라 바뀌어도 링크·저장 값이 깨지지 않는다.
+  // 목업에서는 합성 페이지 ID를 순서대로 붙이고, 실제 연결 때는 제품·스텝 페이지의 ID를 그대로 쓴다.
+  var uid = {p:{}, s:{}}, byUid = {}, un = 200000;
+  products.forEach(function(p, i){ var k = String(100100 + i); uid.p[p.id] = k; byUid[k] = {p:p.id};
+    (P[p.id]||[]).forEach(function(r){ var s = String(++un); uid.s[p.id+'/'+r[0]] = s; byUid[s] = {p:p.id, s:r[0]}; }); });
+  return {uid:uid,byUid:byUid,NOW:NOW,people:people,MODS:MODS,STAGES:STAGES,products:products,P:P,heat:heat,issues:issues,closed:closed,vendors:vendors,VSTAGES:VSTAGES,tools:tools,evals:evals,requests:requests,know:know,prp:prp,history3150:history3150,glossary:glossary,learn:learn,dois:dois,CAUSES:CAUSES,cases:cases,journal:journal,notes:notes};
 })();

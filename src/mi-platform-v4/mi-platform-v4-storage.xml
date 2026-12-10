@@ -970,7 +970,12 @@ var MI_DATA = (function(){
     {id:'n-ven',t:'설비사 A 방문 준비',sp:'개인 노트',who:'김MI',ed:'12/09',ver:3,body:[
       ['todo',[[1,'레시피 전체 내보내기 (K-0159)'],[0,'V-0115 재현 절차 출력'],[0,'DF-02 초점 맵 오류 로그 (V-0116)']]]]}
   ];
-  return {NOW:NOW,people:people,MODS:MODS,STAGES:STAGES,products:products,P:P,heat:heat,issues:issues,closed:closed,vendors:vendors,VSTAGES:VSTAGES,tools:tools,evals:evals,requests:requests,know:know,prp:prp,history3150:history3150,glossary:glossary,learn:learn,dois:dois,CAUSES:CAUSES,cases:cases,journal:journal,notes:notes};
+  // 내부 키(불변): Confluence 페이지 ID. 제품·스텝 코드는 표시 이름이라 바뀌어도 링크·저장 값이 깨지지 않는다.
+  // 목업에서는 합성 페이지 ID를 순서대로 붙이고, 실제 연결 때는 제품·스텝 페이지의 ID를 그대로 쓴다.
+  var uid = {p:{}, s:{}}, byUid = {}, un = 200000;
+  products.forEach(function(p, i){ var k = String(100100 + i); uid.p[p.id] = k; byUid[k] = {p:p.id};
+    (P[p.id]||[]).forEach(function(r){ var s = String(++un); uid.s[p.id+'/'+r[0]] = s; byUid[s] = {p:p.id, s:r[0]}; }); });
+  return {uid:uid,byUid:byUid,NOW:NOW,people:people,MODS:MODS,STAGES:STAGES,products:products,P:P,heat:heat,issues:issues,closed:closed,vendors:vendors,VSTAGES:VSTAGES,tools:tools,evals:evals,requests:requests,know:know,prp:prp,history3150:history3150,glossary:glossary,learn:learn,dois:dois,CAUSES:CAUSES,cases:cases,journal:journal,notes:notes};
 })();
 
 </script>
@@ -1010,7 +1015,7 @@ function http(method,url,body,opt){
  var h={Accept:'application/json'};
  if(method!=='GET')h['X-Atlassian-Token']='no-check';
  if(body&&!opt.form)h['Content-Type']='application/json';
- return fetch(ST.s.base+url,{method:method,credentials:'same-origin',cache:'no-store',headers:h,body:body?(opt.form?body:JSON.stringify(body)):undefined}).then(function(r){
+ return fetch(ST.s.base+url,{method:method,credentials:'same-origin',cache:'no-store',headers:h,body:body?(opt.form?body:JSON.stringify(body)):undefined,keepalive:!!opt.keepalive}).then(function(r){
   if(r.ok)return r.status===204?{}:r.json();
   return r.text().then(function(t){var m=t;try{m=JSON.parse(t).message||t;}catch(_){}
    var e=new Error('HTTP '+r.status+(m?' · '+String(m).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,140):''));e.status=r.status;throw e;});
@@ -1019,11 +1024,12 @@ function http(method,url,body,opt){
 ST.http=http;
 
 /* ── 속성(content property) ── */
-function propGet(key){return http('GET','/rest/api/content/'+ST.s.pid+'/property/'+key).then(function(j){return{v:j.value,n:j.version.number};}).catch(function(e){if(e.status===404)return{v:null,n:0};throw e;});}
+var VER={};
+function propGet(key){return http('GET','/rest/api/content/'+ST.s.pid+'/property/'+key).then(function(j){VER[key]=j.version.number;return{v:j.value,n:j.version.number};}).catch(function(e){if(e.status===404)return{v:null,n:0};throw e;});}
 function propPut(key,val){
  var go=function(){return propGet(key).then(function(c){
-  return c.n?http('PUT','/rest/api/content/'+ST.s.pid+'/property/'+key,{key:key,value:val,version:{number:c.n+1}})
-            :http('POST','/rest/api/content/'+ST.s.pid+'/property',{key:key,value:val});});};
+  return(c.n?http('PUT','/rest/api/content/'+ST.s.pid+'/property/'+key,{key:key,value:val,version:{number:c.n+1}})
+            :http('POST','/rest/api/content/'+ST.s.pid+'/property',{key:key,value:val})).then(function(r){VER[key]=(r&&r.version&&r.version.number)||c.n+1;return r;});});};
  return go().catch(function(e){if(e.status===409||e.status===400)return go();throw e;});
 }
 ST.propGet=propGet;ST.propPut=propPut;
@@ -1063,8 +1069,20 @@ ST.pull=function(){
 var pushT=0;
 ST.queue=function(name){
  if(ST.s.mode!=='online')return;
- ST.s.pending++;ST.s.saved='저장 중…';emit();
+ ST.s.pending++;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 중…';emit();
  clearTimeout(pushT);pushT=setTimeout(ST.push,1200);
+};
+/* 입력 직후: 기기에는 이미 저장됨, 서버 전송은 대기 */
+ST.dirty=function(){if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
+/* 화면을 떠나거나 숨길 때: 대기 중인 것을 바로 전송 (keepalive 로 페이지가 닫혀도 요청이 끝까지 감, 속성 버전은 마지막으로 안 값 사용) */
+ST.flush=function(){
+ if(ST.s.mode!=='online'||!ST.s.dirty)return;clearTimeout(pushT);
+ var sn=snapshot(),t=new Date().toISOString(),jobs=[['pref',{d:sn.pref,t:t}]];
+ if(Object.keys(sn.jr).length){var jj={d:sn.jr,t:t};if(JSON.stringify(jj).length<=30000)jobs.push(['jr',jj]);}
+ jobs.forEach(function(j){var key=keyOf(j[0]),n=VER[key];
+  var req=n?http('PUT','/rest/api/content/'+ST.s.pid+'/property/'+key,{key:key,value:j[1],version:{number:n+1}},{keepalive:true})
+           :http('POST','/rest/api/content/'+ST.s.pid+'/property',{key:key,value:j[1]},{keepalive:true});
+  req.then(function(r){VER[key]=(r&&r.version&&r.version.number)||(n||0)+1;ST.s.dirty=false;}).catch(function(){});});
 };
 ST.push=function(){
  var sn=snapshot(),pj={d:sn.pref,t:new Date().toISOString()},jj={d:sn.jr,t:pj.t};
@@ -1074,7 +1092,7 @@ ST.push=function(){
   if(big>30000)over=Math.round(big/1024);
   else jobs.push(propPut(keyOf('jr'),jj));
  }
- return Promise.all(jobs).then(function(){ST.s.pending=0;
+ return Promise.all(jobs).then(function(){ST.s.pending=0;ST.s.dirty=false;
   if(over){ST.s.saved='⚠ 일지 '+over+'KB가 한도(32KB)를 넘어 일지는 서버에 저장 안 됨 · 옛 줄을 지워 주세요';ST.s.err=ST.s.saved;}
   else ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);
   emit();return !over;})
@@ -1181,7 +1199,11 @@ if(!Array.isArray(S.stG)||!S.stG.length)S.stG=['p','kind'];
 Object.keys(D.journal).forEach(function(d){S.jr[d]=D.journal[d].map(function(l){return {d:l[0],b:l[1],m:l[2],t:l[3]};});});
 /* 목업: 일지·할일은 이 브라우저에만 저장 (설계: 월별 일지 페이지 + 주별 속성) */
 (function(){var j=LS.get('jr',null);if(j&&typeof j==='object'&&Object.keys(j).every(function(d){return Array.isArray(j[d]);}))S.jr=j;S.todos=LS.get('todos',[])||[];S.tseq=LS.get('tseq',511)||511;})();
-var jSaveT=0;function jSave(){clearTimeout(jSaveT);jSaveT=setTimeout(function(){LS.set('jr',S.jr);LS.set('todos',S.todos);LS.set('tseq',S.tseq);},250);}
+/* 일지 저장: 기기(localStorage)에는 입력 즉시, 서버 전송만 뒤로 미룸 (새로고침·창 닫기 직전에도 줄이 남도록) */
+var jSaveT=0;function jLocal(){try{localStorage.setItem('mi4.jr',JSON.stringify(S.jr));localStorage.setItem('mi4.todos',JSON.stringify(S.todos));localStorage.setItem('mi4.tseq',JSON.stringify(S.tseq));}catch(e){}if(typeof MI_STORE!=='undefined')MI_STORE.dirty();}
+function jSave(){jLocal();setTimeout(jLocal,0);clearTimeout(jSaveT);jSaveT=setTimeout(function(){jLocal();MI_STORE.queue('jr');},250);}
+addEventListener('pagehide',function(){jLocal();MI_STORE.flush();});
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'){jLocal();MI_STORE.flush();}});
 var DN={compact:'촘촘',normal:'보통',cozy:'여유'};
 
 /* ── 아이콘 ── */
@@ -2119,12 +2141,12 @@ function askSend(){
  askRead();var a=S.ask,m=a.step.trim().match(/^(\S+)\s+(\d{4})/);
  if(!a.step.trim()||!a.desc.trim()){askModal(2);toast('스텝과 설명을 적어 주세요');return;}
  var due=S.askDue||'내일',who=MI_STORE.s.name||'나',type=S.askType||'결과 확인';
- var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
+ var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',pk:m?(D.uid.p[m[1]]||''):'',sk:m?(D.uid.s[m[1]+'/'+m[2]]||''):'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
  var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
  if(MI_STORE.s.mode!=='online'){row.id='R-L'+String(Date.now()).slice(-4);done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
  var html='<table><tbody>'+[['종류',type],['스텝',a.step.trim()],['Lot',a.lot.trim()],['요청자',who],['기한',due],['급한 이유',a.why.trim()]].map(function(r){return '<tr><th>'+MI_STORE.esc(r[0])+'</th><td>'+MI_STORE.esc(r[1])+'</td></tr>';}).join('')+'</tbody></table><h3>설명</h3><p>'+MI_STORE.esc(a.desc.trim()).replace(/\n/g,'<br/>')+'</p>';
  toast('요청 페이지를 만드는 중…');
- MI_STORE.createItem({prefix:'R',title:row.t,labels:['mi-req','mi-open','mi-p-'+String(row.p).toLowerCase().replace(/[^a-z0-9]+/g,'')],html:html,prop:function(id){row.id=id;return row;}}).then(function(r){row.id=r.id;row.page=r.pageId;done(row);toast(r.id+' 접수 · 하위 페이지로 저장했어요 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
+ MI_STORE.createItem({prefix:'R',title:row.t,labels:['mi-req','mi-open','mi-sk-'+(row.sk||row.pk||'x')],html:html,prop:function(id){row.id=id;return row;}}).then(function(r){row.id=r.id;row.page=r.pageId;done(row);toast(r.id+' 접수 · 하위 페이지로 저장했어요 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
 }
 function fbSend(){
  var t=host.querySelector('#mi-fbt'),k=host.querySelector('[data-fbk][aria-pressed="true"]'),txt=t?t.value.trim():'';
@@ -2419,7 +2441,7 @@ route();
    if(ch&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
    return ST.listItems('mi-req').then(function(L){
-    var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;return r;});
+    var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});
     var ids={};rows.forEach(function(r){ids[r.id]=1;});
     S.extraReq=rows.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));}).concat(S.extraReq.filter(function(r){return !ids[r.id]&&/^R-L/.test(r.id);}));
     render(true);

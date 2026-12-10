@@ -16,7 +16,11 @@ if(!Array.isArray(S.stG)||!S.stG.length)S.stG=['p','kind'];
 Object.keys(D.journal).forEach(function(d){S.jr[d]=D.journal[d].map(function(l){return {d:l[0],b:l[1],m:l[2],t:l[3]};});});
 /* 목업: 일지·할일은 이 브라우저에만 저장 (설계: 월별 일지 페이지 + 주별 속성) */
 (function(){var j=LS.get('jr',null);if(j&&typeof j==='object'&&Object.keys(j).every(function(d){return Array.isArray(j[d]);}))S.jr=j;S.todos=LS.get('todos',[])||[];S.tseq=LS.get('tseq',511)||511;})();
-var jSaveT=0;function jSave(){clearTimeout(jSaveT);jSaveT=setTimeout(function(){LS.set('jr',S.jr);LS.set('todos',S.todos);LS.set('tseq',S.tseq);},250);}
+/* 일지 저장: 기기(localStorage)에는 입력 즉시, 서버 전송만 뒤로 미룸 (새로고침·창 닫기 직전에도 줄이 남도록) */
+var jSaveT=0;function jLocal(){try{localStorage.setItem('mi4.jr',JSON.stringify(S.jr));localStorage.setItem('mi4.todos',JSON.stringify(S.todos));localStorage.setItem('mi4.tseq',JSON.stringify(S.tseq));}catch(e){}if(typeof MI_STORE!=='undefined')MI_STORE.dirty();}
+function jSave(){jLocal();setTimeout(jLocal,0);clearTimeout(jSaveT);jSaveT=setTimeout(function(){jLocal();MI_STORE.queue('jr');},250);}
+addEventListener('pagehide',function(){jLocal();MI_STORE.flush();});
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'){jLocal();MI_STORE.flush();}});
 var DN={compact:'촘촘',normal:'보통',cozy:'여유'};
 
 /* ── 아이콘 ── */
@@ -954,12 +958,12 @@ function askSend(){
  askRead();var a=S.ask,m=a.step.trim().match(/^(\S+)\s+(\d{4})/);
  if(!a.step.trim()||!a.desc.trim()){askModal(2);toast('스텝과 설명을 적어 주세요');return;}
  var due=S.askDue||'내일',who=MI_STORE.s.name||'나',type=S.askType||'결과 확인';
- var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
+ var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',pk:m?(D.uid.p[m[1]]||''):'',sk:m?(D.uid.s[m[1]+'/'+m[2]]||''):'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
  var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
  if(MI_STORE.s.mode!=='online'){row.id='R-L'+String(Date.now()).slice(-4);done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
  var html='<table><tbody>'+[['종류',type],['스텝',a.step.trim()],['Lot',a.lot.trim()],['요청자',who],['기한',due],['급한 이유',a.why.trim()]].map(function(r){return '<tr><th>'+MI_STORE.esc(r[0])+'</th><td>'+MI_STORE.esc(r[1])+'</td></tr>';}).join('')+'</tbody></table><h3>설명</h3><p>'+MI_STORE.esc(a.desc.trim()).replace(/\n/g,'<br/>')+'</p>';
  toast('요청 페이지를 만드는 중…');
- MI_STORE.createItem({prefix:'R',title:row.t,labels:['mi-req','mi-open','mi-p-'+String(row.p).toLowerCase().replace(/[^a-z0-9]+/g,'')],html:html,prop:function(id){row.id=id;return row;}}).then(function(r){row.id=r.id;row.page=r.pageId;done(row);toast(r.id+' 접수 · 하위 페이지로 저장했어요 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
+ MI_STORE.createItem({prefix:'R',title:row.t,labels:['mi-req','mi-open','mi-sk-'+(row.sk||row.pk||'x')],html:html,prop:function(id){row.id=id;return row;}}).then(function(r){row.id=r.id;row.page=r.pageId;done(row);toast(r.id+' 접수 · 하위 페이지로 저장했어요 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
 }
 function fbSend(){
  var t=host.querySelector('#mi-fbt'),k=host.querySelector('[data-fbk][aria-pressed="true"]'),txt=t?t.value.trim():'';
@@ -1254,7 +1258,7 @@ route();
    if(ch&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
    return ST.listItems('mi-req').then(function(L){
-    var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;return r;});
+    var rows=L.map(function(x){var r=x.item||{};r.id=r.id||x.page.title.split(' ')[0];r.t=r.t||x.page.title;r.page=x.page.id;var u=D.byUid[r.sk]||D.byUid[r.pk];if(u){r.p=u.p;if(u.s)r.s=u.s;}return r;});
     var ids={};rows.forEach(function(r){ids[r.id]=1;});
     S.extraReq=rows.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));}).concat(S.extraReq.filter(function(r){return !ids[r.id]&&/^R-L/.test(r.id);}));
     render(true);
