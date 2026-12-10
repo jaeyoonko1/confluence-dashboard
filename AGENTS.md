@@ -16,6 +16,7 @@
 ## 빌드와 테스트
 1. `python tools/build-v4.py` (src 를 고치면 항상 실행하고 생성물도 함께 커밋)
 2. `python tools/check.py` (통과해야 완료)
+3. 배포 커밋 직전: `python tools/stamp.py` (버전 = 푸시 시각)
 - 화면 동작을 바꾸면 `tools/check.py` 에 그 동작을 확인하는 검사를 추가한다.
 
 ## 규칙
