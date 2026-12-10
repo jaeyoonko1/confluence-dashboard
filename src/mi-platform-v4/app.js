@@ -267,7 +267,7 @@ async function saveAudience(){
 }
 function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?' warn':' off',t;
  if(m.mode==='online'&&(m.writeDenied?.prop||m.writeDenied?.page)){c=' warn';t=MI_LANDING.status(m,true);}
- else if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.stepCopyError?' · '+esc(m.stepCopyError):'')+(m.copyError?' · '+esc(m.copyError):'');
+ else if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.productMigration?' · '+esc(m.productMigration):'')+(m.copyError?' · '+esc(m.copyError):'');
  else if(m.mode==='checking')t='연결 확인 중…';
  else t=MI_LANDING.status(m,root.dataset.host==='confluence');
  if(versionLabel())t+=' · '+esc(versionLabel());
@@ -1713,11 +1713,11 @@ function connModal(){
  var m=MI_STORE.s;
  openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(MI_LANDING.status(m,root.dataset.host==='confluence'),m.writeDenied?.prop||m.writeDenied?.page?'c-orange':m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
-  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('entitytools')+'>모듈 저장 전환</button><button class="btn"'+A('stepcopies')+'>기존 제품·스텝 사본 채우기</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
+  '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('entitytools')+'>모듈 저장 전환</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
 }
 function entityTools(){
  openModal(mh('모듈 저장 전환')+'<div class="m-b"><label>유형 <select class="in" data-entity-type>'+
-  Object.entries({...MI_ENTITY.types,requests:'요청'}).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
+  Object.entries({...MI_ENTITY.types,requests:'요청',products:'제품·스텝'}).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
   '</select></label><p>기존 값을 항목 페이지에 복사하고 검증한 뒤 전환합니다. 중단되면 다시 눌러 이어갈 수 있습니다.</p>'+
   '<button class="btn pri" data-entity-op="run">전환 · 이어서</button> <button class="btn" data-entity-op="rollback">전환 전 원본 사용</button>'+
   '<p><label>항목 키 <input class="in" data-entity-key></label> <button class="btn" data-entity-op="restore">항목 직전 값 복원</button></p>'+
@@ -1729,14 +1729,14 @@ function entityTools(){
     if(op==='restore'&&(!key||!confirm('이 항목을 직전 값으로 복원할까요?')))return;
     const controls=dialog.querySelectorAll('input,select,[data-entity-op]');
     controls.forEach(el=>el.disabled=true);
-    const storage=select.value==='requests'?requestStore:miModuleStore(select.value,{hosted:true,toast},MI_STORE);
+    const migration=select.value==='products'?MI_IMPORT.migration(MI_STORE):select.value==='requests'?requestStore.migration:miModuleStore(select.value,{hosted:true,toast},MI_STORE).migration;
     status.textContent='저장소 확인 중…';
     try{
      if(op==='run'){
-      const count=await storage.migration.run((done,total)=>{status.textContent='값 검증 '+done+' / '+total;});
+      const count=await migration.run((done,total)=>{status.textContent='값 검증 '+done+' / '+total;});
       status.textContent='전환 완료 · '+count+'건';
-     }else if(op==='rollback'){await storage.migration.rollback();status.textContent='기존 속성을 사용합니다.';}
-     else {await storage.migration.restore(key);status.textContent='직전 값을 복원했습니다.';}
+     }else if(op==='rollback'){await migration.rollback();status.textContent='기존 속성을 사용합니다.';}
+     else {await migration.restore(key);status.textContent='직전 값을 복원했습니다.';}
      status.textContent+=' 열려 있는 업무 화면은 새로고침해 주세요.';
     }catch(e){status.textContent=e.message;}
     finally{controls.forEach(el=>el.disabled=false);}
@@ -1796,7 +1796,7 @@ function openSearch(){
 }
 function openPal(){if(searchSession)closePal();el.pal.innerHTML='<div class="pi">'+I('search')+'<input id="mi-pq" placeholder="제품, 스텝 코드, 일 번호, 지식, 명령…" autocomplete="off"><span class="kbd">Esc</span></div><div class="pl"></div><div class="pf"><span>↑↓ 이동</span><span>Enter 열기</span><span>예: 3150, I-0409, 오버레이, 다크</span></div>';
  el.pal.classList.add('on');el.mscrim.classList.add('on');var q=el.pal.querySelector('#mi-pq');palSel=0;palList('');q.addEventListener('input',function(){palSel=0;palList(q.value);});
- q.addEventListener('keydown',function(e){if(e.key==='ArrowDown'){palSel=Math.min(palItems.length-1,palSel+1);palList(q.value,1);e.preventDefault();}else if(e.key==='ArrowUp'){palSel=Math.max(0,palSel-1);palList(q.value,1);e.preventDefault();}else if(e.key==='Enter'&&palItems[palSel]){var a=palItems[palSel].a;closePal();act(a);}});setTimeout(function(){q.focus();},30);}
+ q.addEventListener('keydown',function(e){if(e.key==='ArrowDown'){palSel=Math.min(palItems.length-1,palSel+1);palList(q.value,1);e.preventDefault();}else if(e.key==='ArrowUp'){palSel=Math.max(0,palSel-1);palList(q.value,1);e.preventDefault();}else if(e.key==='Enter'&&palItems[palSel]){var a=palItems[palSel].a;closePal();act(a);}});q.focus();}
 function palList(q,keep){var all=palIndex(),t=q.trim().toLowerCase();var res=t?all.filter(function(x){return (x.t+' '+x.s).toLowerCase().indexOf(t)>=0;}):all.filter(function(x){return x.g==='이동'||x.a==='capture'||x.a==='ask'||x.a==='step:HBM4-A/3150/his'||x.a==='weekly';});
  var groups={},order=[];res.forEach(function(x){if(!groups[x.g]){groups[x.g]=[];order.push(x.g);}if(groups[x.g].length<6)groups[x.g].push(x);});palItems=[];order.forEach(function(g){palItems=palItems.concat(groups[g]);});
  var i=0,h='';order.forEach(function(g){h+='<div class="pg">'+g+'</div>';groups[g].forEach(function(x){h+='<button class="po"'+A('pal:'+i)+' aria-selected="'+(i===palSel)+'"><span class="ic">'+I(x.ic)+'</span><span class="ell" style="flex:1">'+esc(x.t)+'</span><span class="t3 ell" style="font-size:12px;max-width:45%">'+esc(x.s)+'</span></button>';i++;});});
@@ -1917,7 +1917,6 @@ function act(a,node){
  case 'guideoff':LS.set('guideoff',1);render(true);toast('시작 가이드를 닫았어요 · 검색(Ctrl+K)에서 "시작 가이드"로 다시 볼 수 있어요');break;
  case 'guide':LS.set('guideoff',0);if(S.view!=='today')go('today');else render(true);break;
  case 'guidechk':var gg=LS.get('guide',{})||{};gg[v]=!gg[v];LS.set('guide',gg);render(true);break;
- case 'stepcopies':MI_STEP_PAGES.fillMissing(MI_STORE).then(toast).catch(e=>toast(e.message));break;
  case 'imp':closePop();impOpen();break;
  case 'impsource':IMP.source=v;LS.set('impSource',v);el.modal.querySelectorAll('[data-a^="impsource:"]').forEach(function(b){b.setAttribute('aria-pressed',b===node);});break;
  case 'impnext':impParse(host.querySelector('#mi-imp-ta').value);break;
@@ -2233,7 +2232,8 @@ var modules=MI_MODULES.mount(VIEWS,{
    var fields={name:1,stage:4,who:5};
    if(revision!==productRevision||Object.keys(patch).some(f=>row.r[fields[f]]!==expected[f]))throw Error('스텝이 변경됐어요. 새로고침 후 다시 시도해 주세요');
    Object.keys(patch).forEach(f=>{row.r[fields[f]]=patch[f];});
-   await MI_IMPORT.save(MI_STORE,data,version);
+   const result=await MI_IMPORT.save(MI_STORE,data,version);
+   if(result&&typeof result==='object')data=result;
    if(revision===productRevision){DATA=data;MI_IMPORT.apply(D,DATA);impAfterApply();MI_IMPORT.localSet(DATA);}
   },
   updateRequest,
@@ -2311,7 +2311,7 @@ route();
   }).catch(function(e){productMessage('제품 불러오기 실패 · '+e.message);}).then(function(){return ST.pull();}).then(function(ch){
    if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
-   requestListReady=true;requestListIfVisible();jImgSync();MI_STEP_PAGES.resume(ST);
+   requestListReady=true;requestListIfVisible();jImgSync();MI_IMPORT.scheduleMigration(ST);
    if(ST.s.canUpdate)miAutoMigrate(ST,requestStore);
   });
  }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});}

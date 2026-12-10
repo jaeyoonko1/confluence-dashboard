@@ -55,3 +55,11 @@ Confluence에 연결한 경우 아래쪽에서 현재 공간 또는 전체 Confl
 - 관리 화면은 `summary(true)`로 삭제 항목과 `deleted`·`epoch`도 조회한다. `snapshot(route, ids)`에 키 Set을 넘기면 해당 키만 읽는다. `restore(id, {epoch,revision})`은 목록 조회 후 개정이 바뀌면 복원을 중단한다.
 - 전환된 유형은 `const view = await repo.snapshot(await repo.settled())`로 연다. `view.items`는 항목 키에서 JSON 문자열로의 Map이다. `await repo.save(view.epoch, view.items, edits, view.versions)`는 바뀐 키만 병합한다. `edits`의 값은 JSON 문자열이며 삭제는 `undefined`다. 성공하면 반환된 스냅샷을 다음 편집 기준으로 사용한다.
 - `repo.migrate({n,head,items}, progress)`의 `n`과 `head`는 앱 페이지의 전환 경로 속성 `mi.module.<type>`의 버전과 값이다. 신규 유형은 `{n:0,head:null,items:new Map()}`으로 시작한다. 다른 원본에서 이전하는 어댑터는 그 원본의 동시 쓰기와 전환 시점을 조정해야 한다. `repo.restore(id)`는 한 항목의 직전 값, `repo.rollback()`은 유형의 기존 속성 경로를 복원한다.
+
+### 제품·상세·스텝
+
+제품은 기존 작성자와 같은 버전으로 충돌을 검사하기 위해 `mi.data.idx`에서 경로를 전환한다. 관리 화면에서 제품 전체를 읽을 때는 `MI_IMPORT.load(MI_STORE)`, 편집할 때는 읽은 값과 버전을 기준으로 `MI_IMPORT.save(MI_STORE, data, version)`를 사용한다. 전환·재개와 원본 복귀는 각각 `MI_IMPORT.migration(MI_STORE).run(progress)`와 `.rollback()`이다.
+
+`MI 제품·스텝 목록` 아래에 제품·상세·스텝별 페이지가 생긴다. `catalog`는 제품 순서를, 제품 항목은 상세·스텝 순서를 보관한다. 스텝은 상세 키와 전체 원본 필드를 보관한다. 키 형식은 `p:<제품키>`, `d:<제품키>/<상세키>`, `s:<제품키>/<스텝키>`이며 각 키 구성 요소는 URL 인코딩한다. 원래 미러가 있으면 그 페이지를 목록으로 이동해 같은 ID와 페이지 이력을 이어 쓴다.
+
+자동 전환은 첫 화면을 표시하고 편집 권한을 확인한 뒤 유휴 시간에 시작한다. 원본과 전체 순서, 항목 값, 목록 보고서 쓰기를 확인한 뒤 경로를 공개한다. 전환 당시 색인은 `mi.entity.legacy.products.<세대>`에 보관한다. 원본 사용을 선택하면 기존 색인의 `retained`가 이후 저장에서도 유지되어 자동 전환을 건너뛴다. 기존 색인이 32 KiB 한도에 닿으면 제외 표시를 별도 속성 `mi.entity.original.products`에 보관한다.

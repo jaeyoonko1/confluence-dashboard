@@ -10,7 +10,7 @@ from check_mod_entity import fixture_for
 
 
 def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False,
-               init_script=None, copy_pages=None):
+               init_script=None, copy_pages=None, operations=()):
     xml = '<root xmlns:ac="urn:ac">' + storage.read_text("utf-8") + '</root>'
     macro = ET.fromstring(xml).find(".//{urn:ac}plain-text-body").text
     page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -34,7 +34,7 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
         if path.endswith("/user/current"):
             value = {"username": account, "displayName": "합성 사용자"}
         elif path.endswith("/content/101"):
-            value = {"title": "합성 앱", "space": {"key": "TEST"}}
+            value = {"title": "합성 앱", "space": {"key": "TEST"}, "operations": list(operations)}
         elif path.endswith("/child/page"):
             value = {"results": [{"id": "201", "title": "R-2500 합성 요청",
                                   "metadata": {"labels": {"results": [{"name": "mi-req"}]}}}] if "mi.item" in props else []}

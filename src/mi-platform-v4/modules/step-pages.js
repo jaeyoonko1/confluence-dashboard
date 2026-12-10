@@ -1,123 +1,6 @@
-/* 속성에 공개된 제품과 스텝의 읽기용 Confluence 사본. 화면을 열 때는 실행하지 않는다. */
+/* 제품·상세·스텝 항목 어댑터 */
 var MI_STEP_PAGES=(function(){
 'use strict';
-const api='/rest/api/content', delay=3000;
-const notice='<p>앱에서 자동으로 만드는 읽기용 사본입니다. 수정은 앱에서 해 주세요.</p>';
-let timer,running=false;
-function escape(value){
- return MI_STORE.esc(String(value??'').replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,''));
-}
-function table(rows){
- return notice+'<table><tbody>'+rows.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>
-  '<tr><th>'+k+'</th><td>'+escape(v).replace(/\r?\n/g,'<br/>')+'</td></tr>').join('')+'</tbody></table>';
-}
-function productBody(p){
- return table([['제품',p.id],['출처',p.source],['종류',p.type],['TD',p.td],['PL',p.pl],['계획 준비율',p.plan==null?'':p.plan+'%']]);
-}
-function stepBody(s,d){
- const r=s.r;
- return table([['스텝 코드',r[0]],['공정 시점',r[1]],['MI 포인트',r[2]],['상세',d?.name],['상세 PLAN',d?.plan],
-  ['상세 한도견본',d?.link],['모듈',r[3]],['셋업 단계',MI_DATA.STAGES[r[4]]],['담당',r[5]],['Lot 도착',s.lot],
-  ['PRP',r[7]],['상태',({orange:'주의',red:'위험',green:'정상'})[r[8]]||r[8]],['메모',r[9]],['EQP TYPE',s.eqp],
-  ['PPID',(s.ppid||[]).join(', ')],['한도견본',s.link]]);
-}
-function prefix(st){return 'mi-step-pages:'+encodeURIComponent(JSON.stringify([st.s.space,st.s.pid,st.s.user]))+':';}
-function enqueue(st,version,changes){
- if(!changes.length)return false;
- try{localStorage.setItem(prefix(st)+version,JSON.stringify(changes));resume(st);return true;}
- catch(e){report(st,e);return false;}
-}
-function report(st,error){
- st.s.stepCopyError=error?'스텝 사본 갱신 실패 · '+error.message:'';
- if(error)console.warn(st.s.stepCopyError);
- st.notify();
-}
-function resume(st,wait=delay){
- clearTimeout(timer);
- timer=setTimeout(()=>run(st),wait);
-}
-async function children(st,parent){
- const pages=new Map();
- let start=0;
- for(;;){
-  const list=await st.http('GET',api+'/'+parent+'/child/page?limit=100&start='+start);
-  for(const page of list.results){
-   const suffix=page.title.match(/ · \[MI [^\]]+\]$/);
-   if(suffix)pages.set(suffix[0],page);
-  }
-  if(!list._links?.next||!list.results.length)return pages;
-  start+=list.results.length;
- }
-}
-async function upsert(st,parent,page,title,html,version){
- const payload={type:'page',title,body:{storage:{representation:'storage',value:html}}};
- if(!page)return st.http('POST',api,{...payload,space:{key:st.s.space},ancestors:[{id:parent}]});
- const current=await st.http('GET',api+'/'+page.id+'?expand=version,body.storage,ancestors');
- if(String(current.ancestors.at(-1)?.id)!==String(parent))throw Error('사본의 상위 페이지가 변경됐습니다');
- if(current.title===title&&current.body.storage.value===html)return current;
- // 다른 사용자가 더 최근 원본을 공개했다면 최신 색인으로 다시 시작한다.
- if((await st.propGet('mi.data.idx')).n!==version)throw Error('원본이 변경되어 다시 확인합니다');
- payload.version={number:current.version.number+1,minorEdit:true};
- return st.http('PUT',api+'/'+page.id,payload);
-}
-function title(name,suffix){return Array.from(name).slice(0,Math.max(1,115-suffix.length)).join('')+suffix;}
-async function synchronize(st,keys){
- const touched=new Map();
- for(const key of keys){
-  for(const [pk,steps] of JSON.parse(localStorage.getItem(key)||'[]')){
-   if(!touched.has(pk))touched.set(pk,new Set());
-   for(const sk of steps)touched.get(pk).add(sk);
-  }
- }
- const head=await st.propGet('mi.data.idx');
- const products=(head.v?.prods||[]).filter(p=>touched.has(p.key));
- if(!products.length)return;
- const rootTitle='스텝·MI 포인트 · '+st.s.pid;
- const found=await st.http('GET',api+'?type=page&spaceKey='+encodeURIComponent(st.s.space)+'&title='+encodeURIComponent(rootTitle)+'&expand=ancestors');
- let root=found.results[0];
- if(root&&String(root.ancestors.at(-1)?.id)!==String(st.s.pid))throw Error('같은 제목의 부모 페이지가 다른 위치에 있습니다');
- if(!root)root=await upsert(st,st.s.pid,null,rootTitle,notice,head.n);
- const parents=await children(st,root.id);
- // 한 번에 한 요청만 보낸다. 목록은 변경된 제품마다 한 번씩 페이지 단위로 읽는다.
- for(const p of products){
-  const suffix=' · [MI '+st.s.pid+' '+p.key+']';
-  const parent=await upsert(st,root.id,parents.get(suffix),title(p.id,suffix),productBody(p),head.n);
-  const dirty=touched.get(p.key);
-  if(!dirty.size)continue;
-  const steps=await MI_IMPORT.copySteps(st,p);
-  const existing=await children(st,parent.id),details=new Map((p.details||[]).map(d=>[d.key,d]));
-  const finished=new Set();
-  for(const s of steps){
-   const tag=' · [MI '+st.s.pid+' '+p.key+' '+s.key+']';
-   if(!dirty.has(s.key)&&(!dirty.has(null)||existing.has(tag)))continue;
-   await upsert(st,parent.id,existing.get(tag),title(s.r[0]+' '+s.r[1],tag),stepBody(s,details.get(s.detail)),head.n);
-   finished.add(s.key);
-   // 대량 가져오기 도중 탭이 닫히면 마지막 묶음부터 이어 간다.
-   if(finished.size===50){
-    for(const key of keys){
-     const pending=localStorage.getItem(key);
-     if(!pending)continue;
-     const rows=JSON.parse(pending).map(([pk,ids])=>[pk,pk===p.key?ids.filter(id=>!finished.has(id)):ids]);
-     localStorage.setItem(key,JSON.stringify(rows));
-    }
-    finished.clear();
-   }
-  }
- }
-}
-async function run(st){
- if(running||st.s.mode!=='online'||st.s.reloading)return;
- running=true;
- let retry=false;
- try{
-  const keys=Object.keys(localStorage).filter(k=>k.startsWith(prefix(st)));
-  if(!keys.length)return;
-  await synchronize(st,keys);
-  keys.forEach(k=>localStorage.removeItem(k));
-  report(st,null);
- }catch(e){report(st,e);retry=true;}
- finally{running=false;if(retry||Object.keys(localStorage).some(k=>k.startsWith(prefix(st))))resume(st,retry?30000:delay);}
-}
 // 두 사용자의 저장 기준이 다르면 제품·상세·스텝의 고정 키로 병합한다.
 function merge(base,local,remote){
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -134,7 +17,19 @@ function merge(base,local,remote){
    const value=combine&&prev&&left&&right?combine(prev,left,right):field(prev,left,right);
    if(value)result.push(value);
   }
-  return result;
+  const common=b.map(x=>x.key).filter(k=>ours.has(k)&&theirs.has(k)),shared=new Set(common);
+  const leftOrder=l.map(x=>x.key).filter(k=>shared.has(k)),rightOrder=r.map(x=>x.key).filter(k=>shared.has(k));
+  if(!same(leftOrder,common)&&!same(rightOrder,common)&&!same(leftOrder,rightOrder))throw Error('같은 제품 항목의 순서가 변경됐어요');
+  const preferLocal=!same(leftOrder,common)||same(r.map(x=>x.key),b.map(x=>x.key));
+  const primary=preferLocal?l:r,secondary=preferLocal?r:l;
+  const byKey=map(result),order=primary.map(x=>x.key).filter(k=>byKey.has(k)),included=new Set(order);
+  let previous=null;
+  for(const {key} of secondary){
+   if(!byKey.has(key))continue;
+   if(!included.has(key)){order.splice(previous===null?0:order.indexOf(previous)+1,0,key);included.add(key);}
+   previous=key;
+  }
+  return order.map(k=>byKey.get(k));
  }
  function product(b,l,r){
   const p={...r};
@@ -146,12 +41,131 @@ function merge(base,local,remote){
  return {...remote,seq:Math.max(local.seq,remote.seq),mods:[...new Set([...remote.mods,...local.mods])],
   prods:records(base.prods,local.prods,remote.prods,product)};
 }
-async function fillMissing(st){
- const head=await st.propGet('mi.data.idx');
- const changes=(head.v?.prods||[]).map(p=>[p.key,[null]]);
- if(!changes.length)return '저장된 제품이 없습니다';
- if(!enqueue(st,'seed-'+head.n,changes))throw Error(st.s.stepCopyError);
- return '누락된 제품·스텝 사본을 순서대로 만듭니다';
+const kindKey=(kind,...keys)=>kind+':'+keys.map(encodeURIComponent).join('/');
+function encode(data){
+ const items=new Map();
+ function add(item){
+  if(items.has(item.id))throw Error('제품 데이터의 고정 키가 겹칩니다 · '+item.id);
+  items.set(item.id,JSON.stringify(item));
+ }
+ const {prods,...header}=data;
+ add({id:'catalog',value:header,order:prods.map(p=>p.key)});
+ for(const p of prods){
+  const {steps,details,...product}=p;
+  // 사본을 이동하다 중단돼도 남은 스텝을 원래 제품 밑에서 찾도록 제품은 마지막에 처리한다.
+  for(const step of steps)add({id:kindKey('s',p.key,step.key),product:p.key,title:step.r[0],value:step});
+  for(const detail of details)add({id:kindKey('d',p.key,detail.key),product:p.key,title:detail.name,value:detail});
+  add({id:kindKey('p',p.key),title:p.id,value:product,details:details.map(d=>d.key),steps:steps.map(s=>s.key)});
+ }
+ return items;
 }
-return {enqueue,resume,merge,fillMissing};
+function decode(items){
+ const read=id=>{
+  if(!items.has(id))throw Error('제품 항목이 없습니다 · '+id);
+  return JSON.parse(items.get(id));
+ };
+ const catalog=read('catalog');
+ return {...catalog.value,prods:catalog.order.map(pk=>{
+  const p=read(kindKey('p',pk));
+  return {...p.value,details:p.details.map(k=>read(kindKey('d',pk,k)).value),steps:p.steps.map(k=>read(kindKey('s',pk,k)).value)};
+ })};
+}
+// 단일 항목 복원도 소속 목록의 순서와 같은 트랜잭션에서 공개한다.
+async function restoreEdits(items,id,raw,previous){
+ const edits=new Map([[id,raw]]),was=items.get(id);
+ if(id!=='catalog'&&(raw===undefined||was===undefined)){
+  const item=JSON.parse(raw??was),key=item.value.key,isProduct=id.startsWith('p:');
+  const parentId=isProduct?'catalog':kindKey('p',item.product),list=isProduct?'order':id.startsWith('d:')?'details':'steps';
+  if(!items.has(parentId))throw Error('상위 제품을 먼저 복원해 주세요');
+  const parent=JSON.parse(items.get(parentId));
+  parent[list]=parent[list].filter(k=>k!==key);
+  if(raw!==undefined){
+   const order=(await previous(parentId))?.[list]||[],at=order.indexOf(key);
+   const next=at<0?undefined:order.slice(at+1).find(k=>parent[list].includes(k));
+   parent[list].splice(next===undefined?parent[list].length:parent[list].indexOf(next),0,key);
+  }
+  edits.set(parentId,JSON.stringify(parent));
+ }
+ const next=new Map(items);
+ for(const [key,value] of edits){if(value===undefined)next.delete(key);else next.set(key,value);}
+ const data=decode(next);
+ if(encode(data).size!==next.size||data.prods.some(p=>{
+  const details=new Set(p.details.map(d=>d.key));return p.steps.some(s=>!details.has(s.detail));
+ }))throw Error('연결된 제품·상세·스텝을 확인한 뒤 복원해 주세요');
+ return edits;
+}
+function columns(item){
+ const v=item.value;
+ if(item.id==='catalog')return {'유형':'제품 목록','제품 수':item.order.length};
+ if(item.id.startsWith('p:'))return {'유형':'제품','제품':v.id,'제품 키':v.key,'출처':v.source,'종류':v.type,TD:v.td,PL:v.pl,'계획 준비율':v.plan};
+ if(item.id.startsWith('d:'))return {'유형':'상세','제품 키':item.product,'상세 키':v.key,'상세':v.name,PLAN:v.plan,'한도견본':v.link};
+ const {key,detail,r,lot,eqp,ppid,link,...extra}=v;
+ const fields={'유형':'스텝','제품 키':item.product,'상세 키':detail,'스텝 키':key,STEP:r[0],'STEP DESC':r[1],'MI 포인트':r[2],
+  '모듈':r[3],'단계':MI_DATA.STAGES[r[4]]??r[4],'담당':r[5],'남은 일수':r[6],'Lot 도착':lot,PRP:r[7],
+  '상태':({red:'위험',orange:'주의',green:'정상','':'정상'})[r[8]]??r[8],'메모':r[9],'EQP TYPE':eqp,PPID:ppid,'한도견본':link};
+ if(r.length>10)fields['추가 열']=r.slice(10);
+ if(Object.keys(extra).length)fields['추가 필드']=extra;
+ return fields;
+}
+// 32 KiB에 딱 맞는 옛 색인도 복귀할 수 있도록 큰 색인의 자동 전환 제외 표시는 별도 속성에 둔다.
+const keepKey='mi.entity.original.products';
+const fitsRetained=head=>new Blob([JSON.stringify({...head,retained:true})]).size<=32768;
+async function retained(st,head){
+ return !!head&&(head.retained||(!fitsRetained(head)&&(await st.propGet(keepKey)).v===true));
+}
+async function retainOriginal(st,head){
+ if(fitsRetained(head))return {...head,retained:true};
+ await st.propPut(keepKey,true);
+ return head;
+}
+let repository;
+function repo(st){
+ return repository||=MI_ENTITY.open('products','제품·스텝',st,m=>{st.s.productMigration=m;st.notify();},
+  {routeKey:'mi.data.idx',archiveRoute:true,bulkRead:true,stageReport:true,columns,restoreEdits,retainOriginal:head=>retainOriginal(st,head)});
+}
+async function legacyMirrors(st,data){
+ const api='/rest/api/content',links=new Map();
+ const title='스텝·MI 포인트 · '+st.s.pid;
+ const found=await st.http('GET',api+'?type=page&spaceKey='+encodeURIComponent(st.s.space)+'&title='+encodeURIComponent(title)+'&expand=ancestors');
+ const root=found.results[0];
+ if(!root)return links;
+ if(String(root.ancestors?.at(-1)?.id)!==String(st.s.pid))throw Error('기존 제품 사본의 위치를 확인해 주세요');
+ async function scan(parent,keys){
+  for(let start=0;;){
+   const list=await st.http('GET',api+'/'+parent+'/child/page?limit=100&start='+start);
+   for(const page of list.results){
+    const suffix=page.title.match(/ · \[MI [^\]]+\]$/)?.[0],key=keys.get(suffix);
+    if(!key)continue;
+    if(links.has(key))throw Error('같은 고정 키의 사본이 두 개 있습니다 · '+key);
+    links.set(key,{id:page.id,title:page.title,parent});
+   }
+   if(!list._links?.next||!list.results.length)break;
+   start+=list.results.length;
+  }
+ }
+ const tag=(...keys)=>' · [MI '+[st.s.pid,...keys].join(' ')+']';
+ await scan(root.id,new Map(data.prods.map(p=>[tag(p.key),kindKey('p',p.key)])));
+ for(const p of data.prods){
+  const parent=links.get(kindKey('p',p.key));
+  if(parent)await scan(parent.id,new Map(p.steps.map(s=>[tag(p.key,s.key),kindKey('s',p.key,s.key)])));
+ }
+ return links;
+}
+function adopter(links){
+ return async(id,{call,get,put,owner,parent,title})=>{
+  const old=links.get(id);
+  if(!old)return null;
+  const p=await call('GET','/'+old.id+'?expand=ancestors,version,body.storage');
+  if(String(p.ancestors.at(-1)?.id)!==String(old.parent)||p.title!==old.title)throw Error('기존 사본이 이동됐어요 · '+id);
+  const prop=await get(p.id,'mi-entity-owner');
+  if(!prop.n){
+   if(!p.body.storage.value.startsWith('<p>앱에서 자동으로 만드는 읽기용 사본입니다.'))throw Error('기존 사본의 본문을 확인해 주세요 · '+id);
+   await put(p.id,'mi-entity-owner',owner,0);
+  }else if(prop.v?.dashboard!==owner.dashboard||prop.v?.type!==owner.type||prop.v?.itemKey!==id)throw Error('다른 항목이 사용하는 페이지입니다 · '+id);
+  const body={storage:{representation:'storage',value:p.body.storage.value}};
+  await call('PUT','/'+p.id,{type:'page',title,ancestors:[{id:parent}],body,version:{number:p.version.number+1,minorEdit:true}});
+  return {...p,title,ancestors:[{id:parent}]};
+ };
+}
+return {merge,encode,decode,repo,legacyMirrors,adopter,retained,retainOriginal};
 })();

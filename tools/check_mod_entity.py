@@ -15,6 +15,7 @@ class EntityPages:
         self.properties = {}
         self.calls = []
         self.fault = None
+        self.page_limit = 2
 
     def route(self, route):
         url = urlsplit(route.request.url)
@@ -73,9 +74,10 @@ class EntityPages:
             rows = [p for p in self.pages.values() if p["ancestors"][-1]["id"] == parts[0]]
             start = int(query.get("start", ["0"])[0])
             # 작은 페이지 크기로 실제 페이지네이션을 검증한다.
-            limit = 2
-            results = [{**p, "metadata": {**p["metadata"], "properties": {
-                k: v for k, v in self.properties[p["id"]].items() if k.startswith("mi-entity-")}}}
+            limit = min(self.page_limit, int(query.get("limit", ["100"])[0]))
+            expanded = query.get("expand", [""])[0].removeprefix("metadata.properties.")
+            results = [{"id": p["id"], "title": p["title"], "metadata": {"properties": {
+                k: v for k, v in self.properties[p["id"]].items() if k == expanded}}}
                        for p in rows[start:start + limit]]
             return send({"results": results, "_links": {"next": start + limit < len(rows)}})
         if parts[1:] == ["label"]:

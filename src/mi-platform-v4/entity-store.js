@@ -23,11 +23,12 @@ const MI_ENTITY = (() => {
   for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);
   return (h>>>0).toString(36);
  }
- function details(item,deleted){
+ function details(item,deleted,reportFields=false){
   const table=rows=>'<table><tbody>'+rows.join('')+'</tbody></table>';
   const label=k=>Object.hasOwn(fields,k)?fields[k]:k;
   function cell(v){
    if(v===null||v===undefined)return '—';
+   if(reportFields&&typeof v==='string'&&/^https?:\/\//i.test(v))return '<a href="'+xml(v)+'">'+xml(v)+'</a>';
    if(typeof v!=='object')return xml(v).replace(/\r?\n/g,'<br/>');
    if(Array.isArray(v))return v.length?'<ol>'+v.map(x=>'<li>'+cell(x)+'</li>').join('')+'</ol>':'[]';
    const entries=Object.entries(v);
@@ -36,7 +37,7 @@ const MI_ENTITY = (() => {
   const row=(k,v)=>'<tr><th>'+xml(k)+'</th><td>'+cell(v)+'</td></tr>';
   const main=[row('저장 상태',deleted?'삭제됨':'사용 중')],extra=[];
   for(const [key,v] of Object.entries(item)){
-   if(Object.hasOwn(fields,key)&&typeof v!=='object'&&String(v).length<=200)main.push(row(fields[key],v));
+   if(reportFields||(Object.hasOwn(fields,key)&&typeof v!=='object'&&String(v).length<=200))main.push(row(label(key),v));
    else extra.push(row(label(key),v));
   }
 
@@ -62,9 +63,9 @@ const MI_ENTITY = (() => {
    catch(e){if(e.status!==429||i===4)throw e;await wait(100*2**i);}
   }
  }
- function open(type,label,store,notice=console.warn){
+ function open(type,label,store,notice=console.warn,options={}){
   if(!/^[a-z][a-z0-9-]*$/.test(type))throw Error('저장 유형 오류');
-  const pid=()=>String(store.s.pid),routeKey='mi.module.'+type,tag='mi-entity-'+type;
+  const pid=()=>String(store.s.pid),routeKey=options.routeKey||'mi.module.'+type,tag='mi-entity-'+type;
   const indexKey=e=>'mi.entity.index.'+type+'.'+e.epoch,headKey=e=>'mi-entity-'+e.epoch;
   const call=(m,url,body)=>request(store,m,api+url,body);
   const cache=new Map();
@@ -105,12 +106,13 @@ const MI_ENTITY = (() => {
     catch(err){if(err.status!==404)notice(label+' 이전 조각 정리 실패 · '+err.message);}
    }
   }
-  async function pageFor(title,parent,itemKey,body){
+  async function pageFor(title,parent,itemKey,body,adopt){
    const query='?type=page&spaceKey='+encodeURIComponent(store.s.space)+'&title='+encodeURIComponent(title)+'&expand=ancestors,version,body.storage';
    const owner={dashboard:pid(),type,itemKey};
    for(let i=0;;i++){
     try{
      let page=(await call('GET',query)).results[0];
+     if(!page&&adopt)page=await adopt({title,parent,owner,call,get,put});
      const creating=!page;
      if(creating)page=await call('POST','',{type:'page',title,space:{key:store.s.space},ancestors:[{id:parent}],body:{storage:{representation:'storage',value:body}}});
      else if(String(page.ancestors?.at(-1)?.id)!==String(parent))throw Error('같은 제목의 페이지가 다른 위치에 있어요 · '+title);
@@ -124,20 +126,20 @@ const MI_ENTITY = (() => {
   function updateBody(p,value){
    return call('PUT','/'+p.id,{type:'page',title:p.title,body:{storage:{representation:'storage',value}},version:{number:p.version.number+1,minorEdit:true}});
   }
-  async function report(e,preparing){
+  async function report(e,stagingVersion){
    const cql='label = "'+tag+'" AND label = "'+tag+'-v'+e.epoch+'" AND ancestor = '+e.list;
    const body='<ac:structured-macro ac:name="detailssummary"><ac:parameter ac:name="cql">'+xml(cql)+'</ac:parameter></ac:structured-macro>';
    for(let i=0;;i++){
     const page=await call('GET','/'+e.list+'?expand=version,body.storage');
     if(page.body.storage.value===body)return;
     const route=await get(pid(),routeKey);
-    if(route.v?.entity?.epoch!==e.epoch&&route.n!==preparing)return;
+    if(route.v?.entity?.epoch!==e.epoch&&route.n!==stagingVersion)return;
     try{await updateBody(page,body);return;}
     catch(err){if(!conflict(err)||i===4)throw err;}
    }
   }
-  function itemPage(e,id){
-   return pageFor('MI '+label+' · '+(compact(id)||'항목')+' · '+checksum(id)+' · '+pid(),e.list,id,'<p>항목 저장 중</p>');
+  function itemPage(e,id,adopt){
+   return pageFor('MI '+label+' · '+(compact(id)||'항목')+' · '+checksum(id)+' · '+pid(),e.list,id,'<p>항목 저장 중</p>',adopt);
   }
   // [항목 키, 페이지 ID, 개정 키, 한 줄 제목, 생성 순번, 일괄 저장 안의 순서, 삭제 여부]
   function entry(page,h){
@@ -147,15 +149,32 @@ const MI_ENTITY = (() => {
   }
   async function children(e,heads=new Map()){
    const rows=[],key=headKey(e);
-   for(let start=0;;){
-    const result=await call('GET','/'+e.list+'/child/page?expand=metadata.properties.'+key+'&limit=100&start='+start);
+   const limit=options.bulkRead?200:100;
+   const fetchPage=start=>call('GET','/'+e.list+'/child/page?expand=metadata.properties.'+key+'&limit='+limit+'&start='+start);
+   let start=0;
+   async function collect(result){
     for(const page of result.results){
      const h=page.metadata?.properties?.[key]?.value||(await get(page.id,key)).v;
      if(h){rows.push(entry(page.id,h));heads.set(String(page.id),h);}
     }
     start+=result.results.length;
-    if(!result.results.length||!result._links?.next)break;
+    return result.results.length&&result._links?.next;
    }
+   do{
+    const batchSize=options.bulkRead?Math.min(4,Math.max(1,Math.ceil(((e.count||0)-start)/limit))):1;
+    const batch=await Promise.all(Array.from({length:batchSize},(_,i)=>fetchPage(start+i*limit)));
+    let more=false;
+    for(const result of batch){
+     more=await collect(result);
+     if(!more||result.results.length!==limit)break;
+    }
+    if(!more)break;
+    // Confluence가 더 작은 페이지 크기를 강제하면 실제로 받은 위치에서 이어 간다.
+    if(batch[0].results.length!==limit){
+     while(await collect(await fetchPage(start))){}
+     break;
+    }
+   }while(true);
    return rows.sort((a,b)=>a[4]-b[4]||a[5]-b[5]);
   }
   const signature=rows=>checksum(JSON.stringify(rows));
@@ -191,19 +210,19 @@ const MI_ENTITY = (() => {
    }
    return rows;
   }
-  async function project(e,page,preparing){
+  async function project(e,page,stagingVersion){
    for(let i=0;;i++){
     const p=await call('GET','/'+page+'?expand=version,body.storage,metadata.labels');
     const head=await get(page,headKey(e)),h=head.v;
     if(!h||(!i&&h.drawn===h.rev))return;
     const route=await get(pid(),routeKey);
-    if(route.v?.entity?.epoch!==e.epoch&&route.n!==preparing)return;
+    if(route.v?.entity?.epoch!==e.epoch&&route.n!==stagingVersion)return;
     const item=JSON.parse(await unpack(page,h.current||h.previous));
     if(type==='requests'&&h.origin){
      if(!item.t)item.t=h.origin.title;
      if(!item.requesterKey&&h.origin.creator)item.requesterKey=h.origin.creator;
     }
-    const body=details(item,h.deleted),wanted=h.deleted?tag+'-deleted':tag,other=h.deleted?tag:tag+'-deleted';
+    const body=details(options.columns?options.columns(item):item,h.deleted,!!options.columns),wanted=h.deleted?tag+'-deleted':tag,other=h.deleted?tag:tag+'-deleted';
     try{
      if(p.body.storage.value!==body)await updateBody(p,body);
      const names=p.metadata?.labels?.results?.map(l=>l.name)||[];
@@ -225,9 +244,8 @@ const MI_ENTITY = (() => {
    };
    projections.set(key,{timer:setTimeout(flush,350),flush});
   }
-  async function readItems(e,rows){
-   const heads=new Map();
-   if(rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
+  async function readItems(e,rows,heads=new Map()){
+   if(!heads.size&&rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
    const pairs=await Promise.all(rows.map(async row=>{
     const [id,page,rev]=row,saved=cache.get(page);
     if(saved?.rev===rev)return [id,saved.value];
@@ -258,7 +276,7 @@ const MI_ENTITY = (() => {
     schedule(e,page);
    }
    await writeIndex(e,tx.rows,e.seq);
-   const settledEntity={...e,sum:signature(tx.rows)};
+   const settledEntity={...e,...(options.bulkRead?{count:tx.rows.length}:{}),sum:signature(tx.rows)};
    delete settledEntity.tx;
    try{
     await put(pid(),routeKey,{...route.v,entity:settledEntity},route.n);
@@ -287,8 +305,12 @@ const MI_ENTITY = (() => {
    for(let i=0;;i++){
     const e=route.v.entity;
     try{
-     const all=await index(e),rows=ids?all.filter(row=>ids.has(row[0])):all;
-     return view(e,rows,await readItems(e,rows));
+     const heads=new Map();
+     const cold=options.bulkRead&&!cache.size;
+     const all=cold?await children(e,heads):await index(e);
+     if(cold&&signature(all)!==e.sum)throw Error('제품 항목 색인이 변경됐어요. 다시 불러와 주세요');
+     const rows=ids?all.filter(row=>ids.has(row[0])):all;
+     return view(route,rows,await readItems(e,rows,heads));
     }
     catch(err){
      const now=await settled();
@@ -297,8 +319,8 @@ const MI_ENTITY = (() => {
     }
    }
   }
-  function view(e,rows,items){
-   return {epoch:e.epoch,items,versions:new Map(rows.map(r=>[r[0],r[2]])),
+  function view(route,rows,items){
+   return {version:route.n,epoch:route.v.entity.epoch,items,versions:new Map(rows.map(r=>[r[0],r[2]])),
     pages:new Map(rows.map(r=>[r[0],r[1]])),origins:new Map(rows.filter(r=>r[7]).map(r=>[r[0],r[7]]))};
   }
   async function prepare(e,row,id,raw,seq,pos){
@@ -335,7 +357,7 @@ const MI_ENTITY = (() => {
       audit.push([items.get(id),raw]);
       pending.push([id,raw]);
      }
-     if(!pending.length)return {...view(e,rows,items),audit};
+     if(!pending.length)return {...view(route,rows,items),audit};
      const results=await Promise.allSettled(pending.map(([id,raw],i)=>prepare(e,byId.get(id),id,raw,e.seq+1,i)));
      const staged=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
      const discard=()=>Promise.all(staged.map(([page,h])=>release(page,h.current)));
@@ -367,7 +389,7 @@ const MI_ENTITY = (() => {
    for(const [id,raw] of items){
     const item=JSON.parse(raw);
     if(typeof id!=='string'||!id||item?.id!==id)throw Error('이전할 항목 키를 확인해 주세요');
-    const page=String((await itemPage(e,id)).id),key=headKey(e);
+    const page=String((await itemPage(e,id,source.adopt&&((ctx)=>source.adopt(id,ctx)))).id),key=headKey(e);
     let saved=await get(page,key);
     if(!saved.n){
      const h={id,rev:random(),current:await itemValue(page,raw),previous:null,canRestore:false,deleted:false,
@@ -381,8 +403,10 @@ const MI_ENTITY = (() => {
       JSON.stringify(saved.v.origin)!==JSON.stringify(source.origins?.get(id)))throw Error('이전 값 검증 실패 · '+id);
     rows.push(entry(page,saved.v));
     progress(rows.length,items.size);
+    if(options.archiveRoute&&rows.length%50===0&&(await get(pid(),routeKey)).n!==n)throw Error('제품 원본 버전이 변경됐어요');
    }
    if(JSON.stringify(await children(e))!==JSON.stringify(rows))throw Error('이전 목록 검증 실패');
+   if(options.bulkRead)e.count=rows.length;
    e.sum=signature(rows);
    await writeIndex(e,rows,0);
    if(head){
@@ -393,12 +417,13 @@ const MI_ENTITY = (() => {
     }
    }
    // 본문이나 라벨을 쓸 수 없으면 원본 경로에서 계속 편집할 수 있어야 한다.
-   for(const row of rows)await project(e,row[1],n);
+   const batchSize=options.stageReport?8:1;
+   for(let i=0;i<rows.length;i+=batchSize)await Promise.all(rows.slice(i,i+batchSize).map(row=>project(e,row[1],n)));
    await report(e,n);
    delete e.needsReport;
    if(source.verify)await source.verify();
    // 구버전 탭도 전환 후에는 이 값을 레거시 색인으로 읽거나 조각을 지울 수 없다.
-   try{await put(pid(),routeKey,{legacy:head||null,entity:e},n);}
+   try{await put(pid(),routeKey,options.archiveRoute?{archive:'mi.entity.legacy.'+type+'.'+epoch,entity:e}:{legacy:head||null,entity:e},n);}
    catch(err){
     const current=await settled();
     if(current.v?.entity?.epoch!==epoch)throw err;
@@ -425,8 +450,10 @@ const MI_ENTITY = (() => {
     if(!route.v?.retained&&!route.v?.autoDisabled)await put(pid(),routeKey,{...(route.v||{empty:true}),autoDisabled:true},route.n);
     return;
    }
-   const head=route.v.legacy;
-   await put(pid(),routeKey,{...(head?.count?head:{empty:true}),retained:true},route.n);
+   const head=route.v.archive?(await get(pid(),route.v.archive)).v:route.v.legacy;
+   if(route.v.archive&&!head)throw Error('전환 전 원본 색인이 없습니다');
+   const restored=options.retainOriginal?await options.retainOriginal(head):{...(head?.count?head:{empty:true}),retained:true};
+   await put(pid(),routeKey,restored,route.n);
   }
   async function restore(id,expected){
    const route=await settled(),e=route.v?.entity;
@@ -438,6 +465,18 @@ const MI_ENTITY = (() => {
    if(h.rev!==row[2])throw Error('항목이 변경됐어요. 다시 불러와 주세요');
    if(!h.canRestore)throw Error('전환 후 변경이 없어 복원할 직전 값이 없습니다.');
    const raw=h.previous?await unpack(row[1],h.previous):undefined;
+   if(options.restoreEdits){
+    const items=await readItems(e,rows),versions=new Map(rows.map(r=>[r[0],r[2]]));
+    const previous=async parent=>{
+     const row=rows.find(r=>r[0]===parent);
+     if(!row)return null;
+     const head=(await get(row[1],headKey(e))).v;
+     if(head.rev!==row[2])throw Error('상위 항목이 변경됐어요. 다시 시도해 주세요');
+     return head.previous?JSON.parse(await unpack(row[1],head.previous)):null;
+    };
+    const edits=await options.restoreEdits(items,id,raw,previous);
+    return save(e.epoch,items,edits,versions);
+   }
    const baseline=new Map([[id,h.current?await unpack(row[1],h.current):undefined]]);
    return save(e.epoch,baseline,new Map([[id,raw]]),new Map([[id,h.rev]]));
   }

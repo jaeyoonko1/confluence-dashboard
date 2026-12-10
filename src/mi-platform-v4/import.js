@@ -282,11 +282,11 @@ function apply(D,data){
 
 /* ── 저장: 속성(공용) + localStorage 캐시 ── */
 var CH=28000,chunkCache=new Map();
-var editHead,draftAncestor;
-async function copySteps(ST,p){
+var editHead,draftAncestor,entityBase,migrationTask,migrationTimer;
+async function copySteps(ST,p,fresh=false){
  var rows=[];
  for(var k of chunkKeys(p)){
-  var cached=chunkCache.get(cacheKey(ST,k));
+  var cached=!fresh&&chunkCache.get(cacheKey(ST,k));
   var value=cached?JSON.parse(cached):(await ST.propGet('mi.data.p.'+k)).v;
   if(!value||!Array.isArray(value.s))throw Error('스텝 조각을 읽지 못했어요 · '+k);
   if(!cached)chunkCache.set(cacheKey(ST,k),JSON.stringify(value));
@@ -294,12 +294,13 @@ async function copySteps(ST,p){
  }
  return rows;
 }
-async function fromHead(ST,head){
+async function fromHead(ST,head,fresh=false){
  if(!head.v)return empty();
- var data={...head.v,prods:[]};
+ var {retained,...source}=head.v;
+ var data={...source,seq:source.seq||0,mods:source.mods||DEF_MODS.slice(),prods:[]};
  for(var p of head.v.prods){
   var {parts,chunks,...fields}=p;
-  data.prods.push({...fields,steps:await copySteps(ST,p)});
+  data.prods.push({...fields,steps:await copySteps(ST,p,fresh)});
  }
  return migrate(data);
 }
@@ -334,19 +335,92 @@ function localEdit(data){
  if(previous!==undefined)try{var old=JSON.parse(previous);MI_HISTORY.products(old&&old.data||old,data);}catch(e){MI_HISTORY.fail(e);}
 }
 function bytes(v){return new TextEncoder().encode(JSON.stringify(v)).length;}
+async function entityView(ST,head){
+ const repo=MI_STEP_PAGES.repo(ST);
+ if(head.v.entity.tx||head.v.entity.needsReport)head=await repo.settled();
+ if(!head.v?.entity)throw Error('제품 저장 경로가 변경됐어요. 다시 불러와 주세요');
+ return repo.snapshot(head);
+}
+async function saveEntity(ST,data,head,expectedVersion){
+ const view=await entityView(ST,head),remote=MI_STEP_PAGES.decode(view.items);
+ const editing=committed.get(data);
+ if(editHead?.v?.entity&&editHead.v.entity.epoch!==view.epoch&&!editing)throw Error('제품 저장 경로가 변경됐어요. 새로고침해 주세요');
+ if(expectedVersion!==undefined&&editing?.version!==expectedVersion)throw Error('제품 목록이 변경됐어요. 새로고침해 주세요');
+ const base=draftAncestor||editing?.base||entityBase||(editHead&&!editHead.v?.entity?await fromHead(ST,editHead):null);
+ if(!base)throw Error('제품 편집 기준을 다시 불러와 주세요');
+ const next=JSON.stringify(base)===JSON.stringify(remote)?data:MI_STEP_PAGES.merge(base,data,remote);
+ if(!next.prods.length)next.seq=Math.max(next.seq,remote.seq);
+ const items=MI_STEP_PAGES.encode(next),edits=new Map();
+ for(const id of new Set([...view.items.keys(),...items.keys()]))if(items.get(id)!==view.items.get(id))edits.set(id,items.get(id));
+ const saved=await MI_STEP_PAGES.repo(ST).save(view.epoch,view.items,edits,view.versions);
+ const result=MI_STEP_PAGES.decode(saved.items);
+ entityBase=structuredClone(result);draftAncestor=null;
+ editHead={n:saved.version,v:{entity:{epoch:saved.epoch}}};
+ committed.set(result,{version:saved.version,base:entityBase});
+ try{MI_HISTORY.products(remote,next);}catch(e){MI_HISTORY.fail(e);}
+ return result;
+}
+function migration(ST){
+ const repo=MI_STEP_PAGES.repo(ST);
+ return {
+  run(progress=()=>{},automatic=false){
+   if(migrationTask)return migrationTask;
+   migrationTask=(async()=>{
+    const head=await ST.propGet('mi.data.idx');
+    if(head.v?.entity)return automatic?0:repo.resumeReport();
+    if(!head.v?.prods?.length||(automatic&&await MI_STEP_PAGES.retained(ST,head.v)))return 0;
+    const data=await fromHead(ST,head,true),items=MI_STEP_PAGES.encode(data);
+    const check=MI_STEP_PAGES.decode(items);
+    const canonical=(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v;
+    if(JSON.stringify(check,canonical)!==JSON.stringify(data,canonical))throw Error('제품 값·순서 검증 실패');
+    const links=await MI_STEP_PAGES.legacyMirrors(ST,data);
+    const count=await repo.migrate({n:head.n,head:head.v,items,adopt:MI_STEP_PAGES.adopter(links)},progress);
+    const done=await ST.propGet('mi.data.idx');
+    if(done.v?.entity?.epoch===String(head.n+1)&&done.v.entity.seq===0&&localVersion===head.n&&!draftAncestor){
+     try{localSet(data,done.n);}catch(e){console.warn('전환 후 제품 캐시 저장 실패',e.name);}
+    }
+    return count;
+   })().finally(()=>{migrationTask=null;});
+   return migrationTask;
+  },
+  async rollback(){
+   const head=await repo.settled();
+   if(head.v?.entity)return repo.rollback();
+   if(head.v?.prods&&!head.v.retained)await ST.propCommit('mi.data.idx',await MI_STEP_PAGES.retainOriginal(ST,head.v),head.n);
+  },
+  restore:key=>repo.restore(key)
+ };
+}
+function scheduleMigration(ST,delay=500){
+ if(ST.s.mode!=='online'||!ST.s.productWritable||!editHead?.v?.prods?.length||editHead.v.retained||ST.s.reloading)return;
+ clearTimeout(migrationTimer);
+ migrationTimer=setTimeout(()=>{
+  const run=async()=>{
+   if(ST.s.reloading||ST.s.writeDenied?.prop||ST.s.writeDenied?.page)return;
+   const status=m=>{ST.s.productMigration=m;ST.notify();};
+   try{
+    const n=await migration(ST).run((done,total)=>{if(done===0||done===total||done%25===0)status('제품 전환 '+done+'/'+total);},true);
+    if(n)status('제품 전환 완료');
+   }catch(e){status('제품 전환 대기 · '+e.message);if(e.status!==403)scheduleMigration(ST,Math.min(delay*4,60000));}
+  };
+  if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:2500});else setTimeout(run,0);
+ },delay);
+}
 async function save(ST,data,expectedVersion,retried){
  if(ST.s.mode!=='online'){localEdit(data);return 'local';}
- var idx={v:2,seq:data.seq,mods:data.mods,prods:[]},jobs=[],sizes=[];
+ var idx={...data,v:2,prods:[]},jobs=[],sizes=[];
  var previous=await ST.propGet('mi.data.idx');
+ if(expectedVersion!==undefined&&previous.n!==expectedVersion)throw Error('제품 목록이 변경됐어요. 새로고침 후 다시 시도해 주세요');
+ if(previous.v?.entity)return saveEntity(ST,data,previous,expectedVersion);
+ if(editHead?.v?.entity)throw Error('제품 원본 사용으로 경로가 바뀌었어요. 새로고침해 주세요');
+ const keepOriginal=await MI_STEP_PAGES.retained(ST,previous.v);
  // 전체 비우기 후 새 제품이 보존된 사본의 고정 키를 재사용하지 않게 한다.
  if(!data.prods.length)idx.seq=Math.max(idx.seq,previous.v?.seq||0);
- if(expectedVersion!==undefined&&previous.n!==expectedVersion)throw new Error('제품 목록이 변경됐어요. 새로고침 후 다시 시도해 주세요');
  var submitted=data;
  if(expectedVersion===undefined&&(draftAncestor||(editHead&&editHead.n!==previous.n))){
   data=MI_STEP_PAGES.merge(draftAncestor||await fromHead(ST,editHead),data,await fromHead(ST,previous));
   idx.seq=data.seq;idx.mods=data.mods;
  }
- var changes=[];
  var stamp=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
  for(var p of data.prods){
   var parts=[[]],size=bytes({s:[]});
@@ -365,18 +439,11 @@ async function save(ST,data,expectedVersion,retried){
    var chunk=p.key+'.'+stamp+'.'+i;
    keys.push(chunk);jobs.push([chunk,value]);
   }
-  idx.prods.push({key:p.key,id:p.id,source:p.source,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,chunks:keys});
-  var oldKeys=prior?chunkKeys(prior):[],dirty=[];
-  if(!prior||JSON.stringify(keys)!==JSON.stringify(oldKeys)||JSON.stringify(prior.details)!==JSON.stringify(p.details)){
-   var oldRows=new Map((prior?await copySteps(ST,prior):[]).map(s=>[s.key,JSON.stringify(s)]));
-   var details=new Map((prior?.details||[]).map(d=>[d.key,JSON.stringify(d)]));
-   var changedDetails=new Set((p.details||[]).filter(d=>details.get(d.key)!==JSON.stringify(d)).map(d=>d.key));
-   dirty=p.steps.filter(s=>oldRows.get(s.key)!==JSON.stringify(s)||changedDetails.has(s.detail)).map(s=>s.key);
-  }
-  if(dirty.length||!prior||['id','source','type','td','pl','plan'].some(k=>prior[k]!==p[k]))changes.push([p.key,dirty]);
+  var {steps,...fields}=p;idx.prods.push({...fields,chunks:keys});
   sizes.push(parts.map(rows=>rows.length));
  }
  if(bytes(idx)>32768)throw new Error('제품·상세 목록이 속성 한도 32KB를 넘어요');
+ if(keepOriginal)idx=await MI_STEP_PAGES.retainOriginal(ST,idx);
  var priorRows=MI_HISTORY.priorProducts(previous.v,k=>chunkCache.get(cacheKey(ST,k)),k=>ST.propGet('mi.data.p.'+k),chunkKeys);
  var staged=[],publishing=false;
  try{
@@ -385,7 +452,7 @@ async function save(ST,data,expectedVersion,retried){
   committed.set(data,{version:published&&published.version?published.version.number:0,parts:sizes});
   editHead={v:structuredClone(idx),n:published?.version?.number||previous.n+1};
   draftAncestor=null;
-  MI_STEP_PAGES.enqueue(ST,editHead.n,changes);
+  scheduleMigration(ST);
  }catch(e){
   // 응답이 끊겨 목록 교체 여부가 불명확하면 참조 중일 수 있는 조각은 보존한다.
   if(!publishing||[400,401,403,409,413].includes(e.status)){
@@ -401,7 +468,7 @@ async function save(ST,data,expectedVersion,retried){
  // 목록 교체 후 참조가 끝난 조각만 정리한다.
  var retained=new Set(idx.prods.flatMap(function(p){return p.chunks;}));
  for(var old of (previous.v||{}).prods||[]){
-  for(var k of chunkKeys(old))if(!retained.has(k)){
+  for(var k of chunkKeys(old))if(!keepOriginal&&!retained.has(k)){
    chunkCache.delete(cacheKey(ST,k));
    try{await ST.propDelete('mi.data.p.'+k);}catch(e){if(e.status!==404)throw new Error('제품 저장 완료 · 이전 조각 정리 실패 · '+e.message);}
   }
@@ -416,6 +483,21 @@ async function load(ST,useCache,restoreDraft){
   var head=await ST.propGet('mi.data.idx'),idx=head.v;
   if(useCache)editHead=structuredClone(head);
   if(!idx)return null;
+  if(idx.entity){
+   if(useCache&&localData&&head.n===localVersion&&!idx.entity.tx&&!idx.entity.needsReport){
+    entityBase=structuredClone(localData);
+    return localData;
+   }
+   const view=await entityView(ST,head),result=MI_STEP_PAGES.decode(view.items);
+   const base=structuredClone(result);
+   committed.set(result,{version:view.version,base});
+   if(useCache){
+    entityBase=base;
+    if(!restoreDraft)try{localSet(result);}catch(e){console.warn('제품 캐시 저장 실패',e.name);}
+   }
+   return result;
+  }
+  if(useCache)entityBase=null;
   if(useCache&&localData&&head.n===localVersion&&Array.isArray(localParts)&&idx.prods.length===localData.prods.length&&idx.prods.every((p,i)=>p.key===localData.prods[i].key&&Array.isArray(localParts[i])&&localParts[i].length===chunkKeys(p).length)){
    // 다음 편집에서도 변경되지 않은 조각을 그대로 참조할 수 있게 원본 경계를 복원한다.
    idx.prods.forEach(function(p,i){
@@ -428,7 +510,8 @@ async function load(ST,useCache,restoreDraft){
    });
    return localData;
   }
-  var data={v:idx.v,seq:idx.seq||0,mods:idx.mods||DEF_MODS.slice(),prods:[]};
+  var {retained,...source}=idx;
+  var data={...source,seq:idx.seq||0,mods:idx.mods||DEF_MODS.slice(),prods:[]};
   var keys=idx.prods.flatMap(chunkKeys),pieces=new Map();
   for(var i=0;i<keys.length;i+=6){
    await Promise.all(keys.slice(i,i+6).map(async function(k){
@@ -437,7 +520,7 @@ async function load(ST,useCache,restoreDraft){
     chunkCache.set(cacheKey(ST,k),JSON.stringify(value));pieces.set(k,value.s);
    }));
   }
-  data.prods=idx.prods.map(function(p){return {key:p.key,id:p.id,source:p.source,type:p.type,td:p.td,pl:p.pl,plan:p.plan,details:p.details,steps:chunkKeys(p).flatMap(k=>pieces.get(k))};});
+  data.prods=idx.prods.map(function(p){var {chunks,parts,...fields}=p;return {...fields,steps:chunkKeys(p).flatMap(k=>pieces.get(k))};});
   migrate(data);
   if(useCache&&!restoreDraft){
    var parts=idx.prods.map(p=>chunkKeys(p).map(k=>pieces.get(k).length));
@@ -459,5 +542,5 @@ function mapKey(source){return source==='PKG'?'mi4.impmap.PKG':'mi4.impmap';}
 function mapGet(source){try{var s=localStorage.getItem(mapKey(source));return s?JSON.parse(s):null;}catch(e){return null;}}
 function mapSet(rows,hdr,map,defProd,source){try{localStorage.setItem(mapKey(source),JSON.stringify({sig:sig(rows,hdr),hdr:hdr,map:map,defProd:defProd||''}));}catch(e){}}
 
-return {copySteps:copySteps,routeId:routeId,localEdit:localEdit,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
+return {migration:migration,scheduleMigration:scheduleMigration,copySteps:copySteps,routeId:routeId,localEdit:localEdit,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
 })();

@@ -78,7 +78,8 @@ ST.connect=function(){
  });
  return Promise.all([user,page]).then(function(result){var c=result[1];
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
-  s.canUpdate=!!c.operations?.some(o=>o.operation==='update'&&o.targetType==='page');
+  s.canUpdate=Array.isArray(c.operations)&&c.operations.some(o=>o.operation==='update'&&o.targetType==='page');
+  s.productWritable=s.canUpdate;
   s.requestRoute=properties?.['mi.module.requests']||properties?._expandable?.['mi.module.requests'];
   s.legacyModules=c.metadata?.properties?Object.keys(MI_ENTITY.types).filter(id=>{
    const key='mi.module.'+id,head=properties[key]?.value;

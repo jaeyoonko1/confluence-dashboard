@@ -50,15 +50,20 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   const row = {t:page.title,s:page.space?.name || page.space?.key || '',id:page.id};
   // 읽기용 제품·스텝 사본의 제목에는 원본 앱 페이지와 고정 키가 들어간다.
   const tag = / · \[MI (\d+) ([^\s\]]+)(?: ([^\s\]]+))?\]$/.exec(page.title);
-  const product = tag && byUid[tag[2]], step = tag && byUid[tag[3]];
-  const copy = page.type==='page' && tag?.[1]===store.s.pid && product?.p &&
+  const owner=page.metadata?.properties?.['mi-entity-owner']?.value;
+  let pk=tag?.[2],sk=tag?.[3],dashboard=tag?.[1];
+  if(owner?.type==='products'&&/^[ps]:/.test(owner.itemKey)){
+   [pk,sk]=owner.itemKey.slice(2).split('/').map(decodeURIComponent);dashboard=owner.dashboard;
+  }
+  const product=byUid[pk],step=byUid[sk];
+  const copy = page.type==='page' && dashboard===store.s.pid && product?.p &&
    page.ancestors?.some(p=>String(p.id)===store.s.pid);
   const entity=page.type==='page'&&page.ancestors?.some(p=>String(p.id)===store.s.pid)&&page.metadata?.labels?.results?.some(l=>l.name==='mi-entity-requests');
   if (entity) row.request='entity';
   else if (own) row.request=true;
   else if (known) row.a='item:'+known.id;
-  else if (copy && !tag[3]) row.a='go:product/'+product.p;
-  else if (copy && step?.p===product.p && step.s) row.a='gridrow:'+tag[3];
+  else if (copy && !sk) row.a='go:product/'+product.p;
+  else if (copy && step?.p===product.p && step.s) row.a='gridrow:'+sk;
   else {
    const link = page._links?.webui;
    const url = new URL(link ? store.s.base+link : store.s.base+'/pages/viewpage.action?pageId='+encodeURIComponent(page.id), location.href);
@@ -74,7 +79,7 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   message='검색 중…'; draw();
   try {
    const cql=(scope==='space'?'space='+cqlString(store.s.space)+' AND ':'')+'text ~ '+cqlString(query);
-   const params=new URLSearchParams({cql,start,limit,expand:'ancestors,metadata.labels,space'});
+   const params=new URLSearchParams({cql,start,limit,expand:'ancestors,metadata.labels,metadata.properties.mi-entity-owner,space'});
    const res=await fetch(store.s.base+'/rest/api/content/search?'+params,{signal:request.signal,credentials:'same-origin',headers:{Accept:'application/json'}});
    if (!res.ok) throw Error('HTTP '+res.status);
    const data=await res.json();

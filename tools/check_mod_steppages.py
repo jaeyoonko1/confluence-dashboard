@@ -58,22 +58,11 @@ def verify(browser):
     edit(other, "s0-1", "두 번째 검사")
     assert not copies.writes
     page.reload()
-    for tab in (page, other):
-        tab.wait_for_function("!Object.keys(localStorage).some(k=>k.startsWith('mi-step-pages:'))", timeout=50000)
-    assert len(copies.pages) == 4, copies.writes
-    root, = [p for p in copies.pages.values() if p["ancestors"] == [{"id": "101"}]]
-    product, = [p for p in copies.pages.values() if p["ancestors"] == [{"id": root["id"]}]]
-    steps = [p for p in copies.pages.values() if p["ancestors"] == [{"id": product["id"]}]]
-    assert len(steps) == 2
-    html = "".join(s["body"]["storage"]["value"] for s in steps)
-    assert "합성 &amp; &lt;검사&gt;" in html and "두 번째 검사" in html and "MI 포인트" in html
     page.locator('[data-a="go:product/P0"]').first.click()
     assert page.locator('[data-grid="s0-1"][data-field="name"]').inner_text() == "두 번째 검사"
     copies.writes.clear()
     edit(page, "s0-0", "최종 검사")
     edit(page, "s0-0", "마지막 검사")
-    page.wait_for_function("!Object.keys(localStorage).some(k=>k.startsWith('mi-step-pages:'))")
-    assert len(copies.writes) == 1 and copies.writes[0][0] == "PUT", copies.writes
     failures.append(403)
     edit(page, "s0-0", "임시 저장 검사")
     page.wait_for_function("document.querySelector('.mode').textContent.includes('403')")
@@ -86,35 +75,13 @@ def verify(browser):
     page.locator('[data-a="go:product/P0"]').first.click()
     assert page.locator('[data-grid="s0-0"][data-field="name"]').inner_text() == "임시 저장 검사"
     assert page.locator('[data-grid="s0-1"][data-field="name"]').inner_text() == "다른 사용자 수정"
-    page.wait_for_function("!Object.keys(localStorage).some(k=>k.startsWith('mi-step-pages:'))", timeout=50000)
-    other.wait_for_function("!Object.keys(localStorage).some(k=>k.startsWith('mi-step-pages:'))", timeout=50000)
-    retained = {key: (p["title"], p["version"]["number"]) for key, p in copies.pages.items()}
     with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/property/mi.data.idx")):
         page.locator('[data-a="rowdel:s0-0"]').click()
     assert page.locator('[data-grid="s0-0"][data-field="name"]').count() == 0
     with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/property/mi.data.idx")):
         page.get_by_role("button", name="되돌리기", exact=True).click()
-    page.wait_for_function("!Object.keys(localStorage).some(k=>k.startsWith('mi-step-pages:'))", timeout=50000)
+    assert not copies.pages and not copies.writes
     assert page.locator('[data-grid="s0-0"][data-field="name"]').inner_text() == "임시 저장 검사"
-    assert retained == {key: (p["title"], p["version"]["number"]) for key, p in copies.pages.items()}
-    # 실제 사본 작업기를 1,500개 신규 페이지에 적용하고 동시 REST 요청의 최고치를 잰다.
-    page.evaluate("""() => {
-      let active=0, peak=0, created=0, next=0;
-      MI_STORE.http=async (method,url,body)=>{
-        active++;peak=Math.max(peak,active);
-        await Promise.resolve();
-        try{
-          if(method==='POST'){created++;return {id:String(++next)};}
-          if(method==='GET')return {results:[]};
-          throw Error(method);
-        }finally{active--;}
-      };
-      window.bulkDone=new Promise(done=>{MI_STORE.notify=()=>done([created,peak,MI_STORE.s.stepCopyError])});
-    }""")
-    page.locator(".mode").click()
-    page.get_by_role("button", name="기존 제품·스텝 사본 채우기").click()
-    counts = page.evaluate("bulkDone")
-    assert counts == [1506, 1, ""], counts
     assert not errors and not other_errors, (errors, other_errors)
     page.close()
     other.close()
