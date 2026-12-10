@@ -98,7 +98,7 @@ var MI_DATA = (function(){
   }
   var issues = [
     {id:'I-0412',p:'HB-TEST',s:'1310',m:'오버레이',t:'본딩 후 오버레이 마크 인식 실패 23%',cat:'레시피',sev:'S1',st:'조치 중',who:'최계측',open:'12/03',age:7,link:'V-0118'},
-    {id:'I-0410',p:'HB-TEST',s:'1320',m:'SAT 보이드',t:'SAT-01 트랜스듀서 신호 저하로 설비 다운',cat:'설비',sev:'S1',st:'열림',who:'윤본딩',open:'12/07',age:3,link:'V-0121'},
+    {id:'I-0410',p:'HB-TEST',s:'1320',also:[['HBM4-A','4230'],['IP-25','4220'],['3DI-C','4220']],m:'SAT 보이드',t:'SAT-01 트랜스듀서 신호 저하로 설비 다운',cat:'설비',sev:'S1',st:'열림',who:'윤본딩',open:'12/07',age:3,link:'V-0121'},
     {id:'I-0409',p:'HBM4-A',s:'3150',m:'광학 DF',t:'공정 변경 후 오경보 급증 (결함 수 3.1배)',cat:'레시피',sev:'S2',st:'조치 중',who:'김MI',open:'12/04',age:6,link:'C-0052'},
     {id:'I-0411',p:'3DI-C',s:'2110',m:'광학 DF',t:'초기 셋업 감도 부족 (작은 파티클 미검출)',cat:'레시피',sev:'S3',st:'조치 중',who:'정광학',open:'12/08',age:2},
     {id:'I-0407',p:'HBM3E-B',s:'4110',m:'엣지 치핑',t:'다이싱 후 치핑 증가 · 공정 확인 중',cat:'공정 이상',sev:'S3',st:'모니터링',who:'이검사',open:'12/02',age:8},
@@ -143,11 +143,11 @@ var MI_DATA = (function(){
     {id:'R-2420',p:'HBM4-A',s:'3110',t:'박막화 후 TTV 웨이퍼별 비교',type:'결과 확인',from:'최TD',who:'최계측',due:'12/08',stage:4,eta:'12/08 회신 완료'}
   ];
   var know = [
-    {id:'K-0153',ty:'디펙 노하우',t:'Backside Reveal 후 Cu 돌출 vs 잔여 Si 구분법',s:'DF에서는 둘 다 밝게 보이지만, 돌출은 원형·TSV 위치에 정렬되고 잔여 Si는 불규칙한 띠로 나온다. BF 겹쳐 보기로 90% 구분.',links:['HBM4-A 3150','DF-03','C02·C05'],who:'정광학',ok:'12/05',help:12,st:'게시',src:'메신저'},
-    {id:'K-0149',ty:'트러블슈팅',t:'오버레이 마크 인식 실패 시 1차 점검 5가지',s:'조명 세기 → 초점 오프셋 → 마크 템플릿 → 스테이지 정렬 → 상부 막질 순서. 본딩 후에는 상부 웨이퍼 막질 영향이 가장 크다.',links:['HB-TEST 1310','OVL-02'],who:'최계측',ok:'11/30',help:9,st:'게시',src:'인터뷰'},
-    {id:'K-0141',ty:'매뉴얼',t:'IR 보이드 검사 레시피 셋업 절차 (SOP)',s:'준비물, 초점 맵, 감도 기준 웨이퍼, 판정 기준, 자주 하는 실수 7가지. IR-01·02 공통.',links:['IR-01','IR-02','HBM4-A 2140'],who:'윤본딩',ok:'11/18',help:15,st:'재확인 필요',src:'인터뷰'},
-    {id:'K-0137',ty:'FAQ',t:'TTV가 뭐고 왜 박막화 직후에 보나요?',s:'웨이퍼 한 장 안에서 가장 두꺼운 곳과 얇은 곳의 차이. 얇게 깎은 뒤 차이가 크면 TSV가 고르게 드러나지 않는다.',links:['HBM4-A 3110'],who:'최계측',ok:'11/02',help:21,st:'게시',src:'질문하기'},
-    {id:'K-0130',ty:'결정 기록',t:'HB-TEST SAT 보이드 판정 기준: 직경 20µm 이상',s:'10/20 그룹 회의 결정. 20µm 미만은 IR 보조 검사로 기록만. SAT 다운 시 IR로 임시 대체 가능.',links:['HB-TEST 1320','E-0022'],who:'그룹장',ok:'10/20',help:7,st:'게시',src:'메일'},
+    {id:'K-0153',lv:'검증',ty:'디펙 노하우',t:'Backside Reveal 후 Cu 돌출 vs 잔여 Si 구분법',s:'DF에서는 둘 다 밝게 보이지만, 돌출은 원형·TSV 위치에 정렬되고 잔여 Si는 불규칙한 띠로 나온다. BF 겹쳐 보기로 90% 구분.',links:['HBM4-A 3150','DF-03','C02·C05'],who:'정광학',ok:'12/05',help:12,st:'게시',src:'메신저'},
+    {id:'K-0149',lv:'표준',ty:'트러블슈팅',t:'오버레이 마크 인식 실패 시 1차 점검 5가지',s:'조명 세기 → 초점 오프셋 → 마크 템플릿 → 스테이지 정렬 → 상부 막질 순서. 본딩 후에는 상부 웨이퍼 막질 영향이 가장 크다.',links:['HB-TEST 1310','OVL-02'],who:'최계측',ok:'11/30',help:9,st:'게시',src:'인터뷰'},
+    {id:'K-0141',lv:'표준',ty:'매뉴얼',t:'IR 보이드 검사 레시피 셋업 절차 (SOP)',s:'준비물, 초점 맵, 감도 기준 웨이퍼, 판정 기준, 자주 하는 실수 7가지. IR-01·02 공통.',links:['IR-01','IR-02','HBM4-A 2140'],who:'윤본딩',ok:'11/18',help:15,st:'재확인 필요',src:'인터뷰'},
+    {id:'K-0137',lv:'표준',ty:'FAQ',t:'TTV가 뭐고 왜 박막화 직후에 보나요?',s:'웨이퍼 한 장 안에서 가장 두꺼운 곳과 얇은 곳의 차이. 얇게 깎은 뒤 차이가 크면 TSV가 고르게 드러나지 않는다.',links:['HBM4-A 3110'],who:'최계측',ok:'11/02',help:21,st:'게시',src:'질문하기'},
+    {id:'K-0130',lv:'검증',ty:'결정 기록',t:'HB-TEST SAT 보이드 판정 기준: 직경 20µm 이상',s:'10/20 그룹 회의 결정. 20µm 미만은 IR 보조 검사로 기록만. SAT 다운 시 IR로 임시 대체 가능.',links:['HB-TEST 1320','E-0022'],who:'그룹장',ok:'10/20',help:7,st:'게시',src:'메일'},
     {id:'K-0156',ty:'디펙 노하우',t:'Cu 돌출 높이와 DF 신호 세기의 상관',s:'돌출 높이 40nm 이상부터 DF 신호가 급격히 커진다. 3160 계측값과 겹쳐 보면 임계값 근거가 된다.',links:['HBM4-A 3150','HBM4-A 3160'],who:'정광학',ok:'12/09',help:2,st:'게시',src:'직접'},
     {id:'K-0144',ty:'트러블슈팅',t:'SAT 트랜스듀서 신호 저하 판별법',s:'기준 시편 반사 신호가 15% 이상 떨어지면 교체 대상. 수조 온도 먼저 확인.',links:['SAT-01','SAT-02'],who:'윤본딩',ok:'12/08',help:4,st:'게시',src:'메신저'},
     {id:'K-0158',ty:'트러블슈팅',t:'DF 리뷰 초점 맵 다시 잡는 법',s:'파장대를 바꾼 뒤에는 기존 초점 맵을 지우고 9점 → 25점으로 다시 만든다.',links:['DF-02','DF-03'],who:'이검사',ok:'—',help:0,st:'초안',src:'메신저',ai:true},
@@ -297,5 +297,12 @@ var MI_DATA = (function(){
     {id:'n-ven',t:'설비사 A 방문 준비',sp:'개인 노트',who:'김MI',ed:'12/09',ver:3,body:[
       ['todo',[[1,'레시피 전체 내보내기 (K-0159)'],[0,'V-0115 재현 절차 출력'],[0,'DF-02 초점 맵 오류 로그 (V-0116)']]]]}
   ];
-  return {NOW:NOW,people:people,MODS:MODS,STAGES:STAGES,products:products,P:P,heat:heat,issues:issues,closed:closed,vendors:vendors,VSTAGES:VSTAGES,tools:tools,evals:evals,requests:requests,know:know,prp:prp,history3150:history3150,glossary:glossary,learn:learn,dois:dois,CAUSES:CAUSES,cases:cases,journal:journal,notes:notes};
+  // 내부 키(불변): Confluence 페이지 ID. 제품·스텝 코드는 표시 이름이라 바뀌어도 링크·저장 값이 깨지지 않는다.
+  // 목업에서는 합성 페이지 ID를 순서대로 붙이고, 실제 연결 때는 제품·스텝 페이지의 ID를 그대로 쓴다.
+  var uid = {p:{}, s:{}}, byUid = {}, un = 200000;
+  products.forEach(function(p, i){ var k = String(100100 + i); uid.p[p.id] = k; byUid[k] = {p:p.id};
+    (P[p.id]||[]).forEach(function(r){ var s = String(++un); uid.s[p.id+'/'+r[0]] = s; byUid[s] = {p:p.id, s:r[0]}; }); });
+  var jiraBase = 'https://jira.example.com/browse/'; // 합성 주소 · 실제 주소는 설정에서
+  var jiraProj = ['MIP','FABX','EQP']; // Jira 프로젝트 키(설정) · 설비 이름(DF-03 등)과 구분하려고 등록된 키만 칩으로
+  return {jiraProj:jiraProj,jiraBase:jiraBase,uid:uid,byUid:byUid,NOW:NOW,people:people,MODS:MODS,STAGES:STAGES,products:products,P:P,heat:heat,issues:issues,closed:closed,vendors:vendors,VSTAGES:VSTAGES,tools:tools,evals:evals,requests:requests,know:know,prp:prp,history3150:history3150,glossary:glossary,learn:learn,dois:dois,CAUSES:CAUSES,cases:cases,journal:journal,notes:notes};
 })();
