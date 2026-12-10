@@ -1,0 +1,106 @@
+{
+  "environment": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12400",
+    "os": "Windows",
+    "browser": "msedge 158.0.4370.61",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "headless": true
+  },
+  "pages": 5000,
+  "metrics": {
+    "cold_start": {
+      "n": 3,
+      "median_ms": 185.7,
+      "p95_ms": 207.6,
+      "max_ms": 207.6
+    },
+    "warm_start": {
+      "n": 9,
+      "median_ms": 81.6,
+      "p95_ms": 184.4,
+      "max_ms": 184.4
+    },
+    "warm_switch": {
+      "n": 32,
+      "median_ms": 32.9,
+      "p95_ms": 33.9,
+      "max_ms": 33.9
+    },
+    "search": {
+      "n": 32,
+      "median_ms": 22.8,
+      "p95_ms": 29.3,
+      "max_ms": 30.3
+    }
+  },
+  "baseline_comparison": {
+    "gptv01": {
+      "incident_from_notes": {
+        "complete": true,
+        "elapsed_automation_ms": 67,
+        "clicks": 0,
+        "shortcuts": [
+          "Ctrl+K",
+          "Enter"
+        ],
+        "query_inputs": 1
+      },
+      "edit_switch_reload_reopen": {
+        "complete": true,
+        "elapsed_automation_ms": 209,
+        "clicks": 3,
+        "bulk_text_inputs": 1,
+        "reloads": 1,
+        "delay_ms": 0
+      },
+      "delayed_400ms_control": {
+        "complete": true,
+        "elapsed_automation_ms": 614,
+        "clicks": 3,
+        "bulk_text_inputs": 1,
+        "reloads": 1,
+        "delay_ms": 400
+      }
+    },
+    "opus_v4_1": {
+      "incident_from_notes": {
+        "complete": true,
+        "elapsed_automation_ms": 74,
+        "clicks": 0,
+        "shortcuts": [
+          "Ctrl+K",
+          "Enter"
+        ],
+        "query_inputs": 1
+      },
+      "edit_switch_reload_reopen": {
+        "complete": false,
+        "elapsed_automation_ms": 672,
+        "clicks": 3,
+        "bulk_text_inputs": 1,
+        "reloads": 1,
+        "delay_ms": 0
+      },
+      "delayed_400ms_control": {
+        "complete": true,
+        "elapsed_automation_ms": 1058,
+        "clicks": 3,
+        "bulk_text_inputs": 1,
+        "reloads": 1,
+        "delay_ms": 400
+      }
+    }
+  },
+  "artifacts_sha256": {
+    "gptv1/preview/index.html": "587c8edd782f921f5a65ec1fae6e180d5659956c565f9c5575f04f269a179a5c",
+    "preview/mi-platform-v4-mockup.html": "aec33e5b706728c7694120ad3da97b62201d799ed5843377a920ce22f0e99bed"
+  },
+  "targets_met": {
+    "warm_start": true,
+    "warm_switch": true,
+    "search": true
+  }
+}

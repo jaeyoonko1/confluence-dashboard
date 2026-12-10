@@ -119,7 +119,7 @@ def run(channel: str) -> None:
         print("PASS  배포 XML에서 노트 → 공개 문단 선택 → 게시 403 → 재실행 후 초안 복구 → 팀 게시")
         app.locator('#dialog [data-a="published"]').click()
         expect(app.get_by_text("검토 대기", exact=True)).to_be_visible()
-        app.locator("#reviewer").fill("합성 근거 검토자")
+        expect(app.locator("#reviewer")).to_have_value("합성 검토자")
         app.locator("#review-scope").fill("합성 검증 범위 A")
         app.locator('[data-a="approve"]').click()
         expect(app.locator("#dialog")).not_to_be_visible()
