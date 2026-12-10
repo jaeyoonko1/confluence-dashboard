@@ -286,10 +286,11 @@ function cacheKey(ST,k){return ST.s.pid+'/'+k;}
 function localGet(){try{var s=localStorage.getItem('mi4.data');return s?migrate(JSON.parse(s)):null;}catch(e){return null;}}
 function localSet(d){if(d)localStorage.setItem('mi4.data',JSON.stringify(d));else localStorage.removeItem('mi4.data');}
 function bytes(v){return new TextEncoder().encode(JSON.stringify(v)).length;}
-async function save(ST,data){
+async function save(ST,data,expectedVersion){
  if(ST.s.mode!=='online'){localSet(data);return 'local';}
  var idx={v:2,seq:data.seq,mods:data.mods,prods:[]},jobs=[];
  var previous=await ST.propGet('mi.data.idx');
+ if(expectedVersion!==undefined&&previous.n!==expectedVersion)throw new Error('제품 목록이 변경됐어요. 새로고침 후 다시 시도해 주세요');
  var stamp=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
  for(var p of data.prods){
   var parts=[[]],size=bytes({s:[]});

@@ -12,6 +12,10 @@ var MI_MODULES=(function(){
   for(const def of definitions.values()){
    const route='mod-'+def.id;
    const ctx=Object.assign({},app,miModuleStore(def.id,app,MI_STORE),{route:route,
+    workSources:()=>active().filter(e=>e.def!==def).map(e=>({
+     id:e.def.id,label:e.def.label,project:e.def.workRow,
+     load:miModuleStore(e.def.id,app,MI_STORE).load,route:e.route
+    })),
     action:value=>'mod:'+def.id+':'+value,sheet:value=>'modsheet:'+def.id+':'+value});
    entries.set(route,{route,def,ctx});
    views[route]=arg=>def.render(ctx,arg);

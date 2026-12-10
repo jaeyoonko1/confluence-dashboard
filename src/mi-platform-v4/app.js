@@ -245,7 +245,7 @@ function sideHTML(){
   h+=sec('',[]) + navItem('td','내 제품 준비','layers','')+navItem('know','자주 묻는 것','know','')+navItem('learn','공부','learn','');
  } else {
   var top=S.lens==='lead'?['overview','today','notes']:S.lens==='learn'?['learn','today','notes']:['today','overview','notes'];
-  var work=S.lens==='eval'?['struct','evl','ven','iss','req']:S.lens==='setup'?['struct','iss','ven','req','evl']:['struct','req','iss','ven','evl'];
+  var work=S.lens==='eval'?['evl','ven','iss','req']:S.lens==='setup'?['iss','ven','req','evl']:['req','iss','ven','evl'];
   var mem=S.lens==='learn'?['know','cases']:['know','cases','learn'];
   h+=sec('',top);
   h+=productsMenu();
@@ -272,6 +272,7 @@ var lastView='';
 /* jSkip: 화면을 다시 그리는 동안 사라지는 일지 줄의 focusout 이 옛 번호로 상태를 덮어쓰지 않게 막음 */
 var jSkip=0;
 function render(keep){if(gridEdit&&S.view==='product'&&S.arg===gridEdit.pid)return;
+ if(S.view==='mod-structure'&&el.content.querySelector('mi-structure [data-composing]'))return;
  gridEdit=null;jSkip++;try{
  root.setAttribute('data-theme',S.theme);root.setAttribute('data-density',S.density);
  var restoreFocus=inConf&&root.contains(document.activeElement);
@@ -298,6 +299,7 @@ function route(){
  if(PLAIN&&v==='vendor')v='mod-vendor';
  if(v==='learn')v='mod-learn';
  if(PLAIN&&v==='td'&&S.lens==='req')v='requests';
+ if(v==='structure'&&modules.has('mod-structure'))v='mod-structure';
  if(modules.has(v)){S.view=v;S.arg=h.slice(1).join('/')||null;}
  else if(PLAIN&&(v==='case'||((v==='k'||v==='item')&&!/^R-/.test(h[1])))){S.view='today';S.arg=null;}
  else if(v==='product'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];}
@@ -1864,7 +1866,7 @@ function onKey(e){
   if(!item)return false;
   e.preventDefault();act(item.dataset.a,item);if(inConf)root.focus({preventScroll:true});return true;
  }
- if(ae.classList&&(ae.classList.contains('srw')||ae.classList.contains('st-tree'))){var rows=[].slice.call(host.querySelectorAll('.st-tree .srw')),ix=rows.indexOf(ae);
+ if(S.view==='structure'&&ae.classList&&(ae.classList.contains('srw')||ae.classList.contains('st-tree'))){var rows=[].slice.call(host.querySelectorAll('.st-tree .srw')),ix=rows.indexOf(ae);
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){var nx=rows[ix<0?0:Math.max(0,Math.min(rows.length-1,ix+(e.key==='ArrowDown'?1:-1)))];if(nx)nx.focus();e.preventDefault();return true;}
   if(ix>=0&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){var g=ae.classList.contains('grp');e.preventDefault();
    if(g&&((e.key==='ArrowRight')===(ae.getAttribute('aria-expanded')==='false'))){act('sfold:'+ae.getAttribute('data-k'));return true;}
@@ -1883,6 +1885,43 @@ if(inConf){root.setAttribute('tabindex','-1');
 
 var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
 var modules=MI_MODULES.mount(VIEWS,{
+ structureSource:{
+  me:function(){return meOf()[0];},prefs:LS,
+  requests:function(){return S.extraReq.concat(PLAIN?[]:D.requests);},todos:function(){return S.todos;},
+  demos:function(){return PLAIN?[]:stItems().filter(x=>['이슈','설비사','평가'].includes(x.kind));},
+  part:function(who){return (D.people[who]||{}).part||'';},
+  productKey:function(pid){return D.uid&&D.uid.p[pid]||'';},
+  async updateStep(pid,key,patch,expected){
+   if(!canEditProduct())throw Error('제품을 불러오는 중이에요');
+   await saveChain;
+   if(productError)throw Error(productError);
+   var online=MI_STORE.s.mode==='online',revision=productRevision;
+   var version=online?(await MI_STORE.propGet('mi.data.idx')).n:undefined;
+   var data=await MI_IMPORT.load(MI_STORE),p=data&&data.prods.find(p=>MI_IMPORT.routeId(p)===pid);
+   var row=p&&p.steps.find(s=>s.key===key);
+   if(!row)throw Error('스텝을 찾지 못했어요');
+   var fields={name:1,stage:4,who:5};
+   if(revision!==productRevision||Object.keys(patch).some(f=>row.r[fields[f]]!==expected[f]))throw Error('스텝이 변경됐어요. 새로고침 후 다시 시도해 주세요');
+   Object.keys(patch).forEach(f=>{row.r[fields[f]]=patch[f];});
+   await MI_IMPORT.save(MI_STORE,data,version);
+   if(revision===productRevision){DATA=data;MI_IMPORT.apply(D,DATA);impAfterApply();MI_IMPORT.localSet(DATA);}
+  },
+  async updateRequest(row,patch){
+   if(row.page){
+    var path='/rest/api/content/'+encodeURIComponent(row.page)+'/property/mi.item',current=await MI_STORE.http('GET',path);
+    for(var k of Object.keys(patch))if(current.value[k]!==row[k]&&!(k==='p'&&row.pk&&current.value.pk===row.pk))throw Error('다른 사용자가 요청을 변경했어요. 화면을 새로고침해 주세요');
+    await MI_STORE.http('PUT',path,{key:'mi.item',value:Object.assign({},current.value,patch),version:{number:current.version.number+1}});
+   }else if(S.extraReq.includes(row)){LS.set('req',(LS.get('req',[])||[]).map(r=>r.id===row.id?Object.assign({},r,patch):r));}
+   Object.assign(row,patch);
+  },
+  async updateTodo(row,patch){
+   Object.assign(row,patch);
+   if('done' in patch)Object.values(S.jr).flat().filter(l=>l.t.includes(row.id)).forEach(l=>{l.m=row.done?'done':'todo';});
+   jLocal();
+   if(MI_STORE.s.draftError)throw Error(MI_STORE.s.draftError);
+   if(MI_STORE.s.mode==='online'&&!await MI_STORE.push())throw Error(MI_STORE.s.saved);
+  }
+ },
  plain:PLAIN,lens:function(){return S.lens;},esc:esc,icon:I,A:A,go:go,render:render,
  openSheet:openSheet,closeSheet:closeSheet,openModal:openModal,closeModal:closeModal,toast:toast,
  myRequests:function(){return S.extraReq.concat(D.requests).filter(function(r){
