@@ -273,11 +273,11 @@ const MI_ENTITY = (() => {
    }
    throw Error('다른 사용자가 저장 중이에요. 다시 시도해 주세요');
   }
-  async function snapshot(route){
+  async function snapshot(route,ids){
    for(let i=0;;i++){
     const e=route.v.entity;
     try{
-     const rows=await index(e);
+     const all=await index(e),rows=ids?all.filter(row=>ids.has(row[0])):all;
      return {epoch:e.epoch,items:await readItems(e,rows),versions:new Map(rows.map(r=>[r[0],r[2]]))};
     }
     catch(err){
@@ -405,11 +405,12 @@ const MI_ENTITY = (() => {
    const head=route.v.legacy;
    await put(pid(),routeKey,{...(head?.count?head:{empty:true}),retained:true},route.n);
   }
-  async function restore(id){
+  async function restore(id,expected){
    const route=await settled(),e=route.v?.entity;
    if(!e)throw Error('항목 페이지 전환 후 사용할 수 있어요');
    const rows=await index(e),row=rows.find(r=>r[0]===id);
    if(!row)throw Error('항목 키를 찾지 못했어요');
+   if(expected&&(expected.epoch!==e.epoch||expected.revision!==row[2]))throw Error('항목이 변경됐어요. 다시 불러와 주세요');
    const h=(await get(row[1],headKey(e))).v;
    if(h.rev!==row[2])throw Error('항목이 변경됐어요. 다시 불러와 주세요');
    if(!h.canRestore)throw Error('전환 후 변경이 없어 복원할 직전 값이 없습니다.');
@@ -417,10 +418,11 @@ const MI_ENTITY = (() => {
    const baseline=new Map([[id,h.current?await unpack(row[1],h.current):undefined]]);
    return save(e.epoch,baseline,new Map([[id,raw]]),new Map([[id,h.rev]]));
   }
-  async function summary(){
+  async function summary(includeDeleted=false){
    const e=(await settled()).v?.entity;
    if(!e)return [];
-   return (await index(e)).filter(row=>!row[6]).map(([id,page,revision,title])=>({id,page,revision,title}));
+   return (await index(e)).filter(row=>includeDeleted||!row[6]).map(([id,page,revision,title,,,deleted])=>
+    includeDeleted?{id,page,revision,title,deleted,epoch:e.epoch}:{id,page,revision,title});
   }
   return {settled,snapshot,save,migrate,resumeReport,rollback,restore,summary,readProperty:key=>get(pid(),key)};
  }

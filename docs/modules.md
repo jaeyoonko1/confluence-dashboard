@@ -41,6 +41,8 @@ Confluence에 연결한 경우 아래쪽에서 현재 공간 또는 전체 Confl
 
 ## 항목 페이지 저장 API
 
+저장 데이터 화면은 앱 페이지의 활성 유형을 찾아 유형·항목 키·제목으로 검색한다. 삭제한 항목도 페이지 열기와 직전 값 복원을 지원한다. 전체 내보내기에는 검색 조건과 관계없이 활성 항목의 유형·키·JSON 값이 들어간다. 파일 복원은 대상 유형의 항목 페이지 저장이 활성화된 상태에서 실행한다.
+
 앱 페이지 아래에 유형별 목록이 있고 각 항목은 그 목록의 자식이다. 원본과 직전 값은 항목의 숨은 속성에 보관한다. Confluence에서 목록을 열면 Page Properties Report가 활성 항목을 표로 모은다. 삭제한 페이지는 보존한다. **항목 직전 값 복원**에 키를 입력하면 수정·삭제를 되돌린다. **전환 전 원본 사용**은 해당 유형의 전환 당시 값으로 돌아간다. 전환 이후 값은 항목 페이지에 남는다. 전환 전 색인 사본은 `mi.entity.legacy.<유형>.<세대>`에, 원래 조각은 기존 키에 보관한다.
 
 본문 표는 저장 후 350ms 동안 연속 변경을 모아 minor edit로 반영한다. 반영 전에 탭을 닫아도 항목 속성의 개정 번호가 남아 다음 조회에서 이어진다. 읽기 전용 사용자는 복구한 색인을 메모리에서 조회할 수 있다. [Confluence Data Center의 Page Properties Report](https://confluence.atlassian.com/conf93/page-properties-report-macro-1502350489.html)
@@ -48,5 +50,6 @@ Confluence에 연결한 경우 아래쪽에서 현재 공간 또는 전체 Confl
 다음 단계의 제품·스텝·요청 어댑터는 `MI_ENTITY.open(type, 한국어유형명, MI_STORE, toast)`로 저장소를 만든다. 유형 키는 영문 소문자로 시작하며 앱 페이지마다 고유해야 한다. 생성 시 REST 호출은 0건이다.
 
 - `await repo.summary()`는 본문을 읽지 않고 활성 항목의 `{id,page,revision,title}` 목록을 반환한다.
+- 관리 화면은 `summary(true)`로 삭제 항목과 `deleted`·`epoch`도 조회한다. `snapshot(route, ids)`에 키 Set을 넘기면 해당 키만 읽는다. `restore(id, {epoch,revision})`은 목록 조회 후 개정이 바뀌면 복원을 중단한다.
 - 전환된 유형은 `const view = await repo.snapshot(await repo.settled())`로 연다. `view.items`는 항목 키에서 JSON 문자열로의 Map이다. `await repo.save(view.epoch, view.items, edits, view.versions)`는 바뀐 키만 병합한다. `edits`의 값은 JSON 문자열이며 삭제는 `undefined`다. 성공하면 반환된 스냅샷을 다음 편집 기준으로 사용한다.
 - `repo.migrate({n,head,items}, progress)`의 `n`과 `head`는 앱 페이지의 전환 경로 속성 `mi.module.<type>`의 버전과 값이다. 신규 유형은 `{n:0,head:null,items:new Map()}`으로 시작한다. 다른 원본에서 이전하는 어댑터는 그 원본의 동시 쓰기와 전환 시점을 조정해야 한다. `repo.restore(id)`는 한 항목의 직전 값, `repo.rollback()`은 유형의 기존 속성 경로를 복원한다.
