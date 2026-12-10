@@ -230,7 +230,7 @@ function sideHTML(){
  h+='<nav class="nav">';
  var drafts=D.know.concat(S.extraKnow).filter(function(k){return k.st==='초안';}).length;
  var it={today:['today','오늘','today',qLive().length],overview:['overview','개요','overview',''],req:['requests','요청','req',D.requests.concat(S.extraReq).filter(function(r){return r.stage<4;}).length],
-  iss:['issues','이슈','iss',D.issues.filter(function(i){return (S.issSt[i.id]||i.st)!=='종결';}).length,true],ven:['vendor','설비사','ven',D.vendors.length,true],evl:['evals','평가','evl',PLAIN?D.evals.length:3],
+  iss:['issues','이슈','iss',D.issues.filter(function(i){return (S.issSt[i.id]||i.st)!=='종결';}).length,true],ven:['vendor','설비사 · 합성 예시','ven',D.vendors.length,true],evl:['evals','평가','evl',PLAIN?D.evals.length:3],
   know:['know','지식','know',drafts?'검토 '+drafts:''],learn:['learn','공부','learn',''],struct:['structure','구조','tree',''],cases:['cases','결함 사례','target',D.cases.length],notes:['notes','노트','note','']};
  function sec(hd,keys){var s=hd?'<div class="nh">'+hd+'</div>':'';keys.forEach(function(k){var x=it[k];s+=navItem(x[0],x[1],x[2],x[3],x[4]);if(k==='notes'&&S.view==='notes')s+=noteSidebar();});return s;}
  function productsMenu(){var group='';
@@ -295,6 +295,7 @@ function go(path){var h='#/'+path;if(location.hash===new URL(h,location.href).ha
 function route(){
  var h=decodeURIComponent((location.hash||'').replace(/^#\/?/,'')).split('/');var v=h[0];
  if(PLAIN&&v==='issues')v='mod-issues';
+ if(PLAIN&&v==='vendor')v='mod-vendor';
  if(modules.has(v)){S.view=v;S.arg=h.slice(1).join('/')||null;}
  else if(PLAIN&&(v==='case'||((v==='k'||v==='item')&&!/^R-/.test(h[1])))){S.view='today';S.arg=null;}
  else if(v==='product'&&h[1]&&prod(h[1])){S.view='product';S.arg=h[1];}
@@ -363,7 +364,7 @@ var WG={
  lots:{t:'Lot 도착 예정',ic:'layers',d:'준비 기한이 가까운 MI 포인트 순',col:'main',r:wLots},
  cases:{t:'최근 결함 사례',ic:'target',d:'새로 쌓인 사례의 이미지와 DOI',col:'side',r:wCases},
  myprod:{t:'제품 준비율',ic:'overview',d:'제품별 셋업률 대 계획',col:'side',r:wMyprod},
- vendorwait:{t:'설비사 응답 대기',ic:'ven',d:'오래 기다린 순 · 독촉은 건에서',col:'side',r:wVendor}
+ vendorwait:{t:'설비사 응답 대기 · 합성 예시',ic:'ven',d:'오래 기다린 순 · 독촉은 건에서',col:'side',r:wVendor}
 };
 if(PLAIN){['schedule','overnight','digest','daily','cases','vendorwait'].forEach(function(k){delete WG[k];});}
 var WFUT=[['CQL 목록','Confluence 검색 조건으로 목록을 만들어요 (코드 없이 설정)','2단계'],['링크 모음','팀이 자주 여는 페이지·도구 바로가기','2단계'],['설비 가동','설비 24대 상태와 다운 영향','2단계'],['PRP 변경 알림','내 스텝의 PRP가 바뀌면 알려요','3단계'],['팀 위젯','파트가 만든 위젯 (검토 후 등록)','3단계']];
