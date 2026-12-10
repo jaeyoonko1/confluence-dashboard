@@ -665,3 +665,14 @@
 #mi .mode span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #mi .mode i.off{background:var(--gray);box-shadow:none}
 #mi .mode i.warn{background:var(--orange);box-shadow:none}
+
+/* 일지 블록(표·이미지)·제목 줄·Jira 칩 */
+#mi .jl.hd .jt{font-size:14.5px;font-weight:650;letter-spacing:-.01em}
+#mi .jl.bk .jm{visibility:hidden}
+#mi .jx{flex:1;min-width:0;margin:2px 4px;padding:2px;border-radius:6px;outline:none;overflow-x:auto}
+#mi .jx:focus{box-shadow:0 0 0 2px var(--sel)}
+#mi .jtab{border-collapse:collapse;font-size:12px;line-height:1.35}
+#mi .jtab th,#mi .jtab td{border:1px solid var(--sep);padding:2px 8px;text-align:left;white-space:nowrap}
+#mi .jtab th{background:var(--fill);font-weight:600}
+#mi .jimg{display:block;max-width:100%;max-height:260px;border-radius:6px;border:1px solid var(--sep)}
+#mi a.wl.jira{color:var(--indigo-t,var(--blue-t));background:color-mix(in srgb,var(--indigo,var(--blue)) 10%,transparent);font-family:var(--mono);font-size:.93em}

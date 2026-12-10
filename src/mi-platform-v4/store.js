@@ -117,6 +117,11 @@ ST.push=function(){
   .catch(function(e){ST.s.saved='저장 실패 · '+e.message;emit();return false;});
 };
 
+/* ── 일지 이미지: 페이지 첨부파일 (일지 속성 32KB 한도 밖) ── */
+ST.attach=function(blob,name){var f=new FormData();f.append('file',blob,name);f.append('minorEdit','true');
+ return http('POST','/rest/api/content/'+ST.s.pid+'/child/attachment',f,{form:true});};
+ST.attUrl=function(name){return ST.s.mode==='online'?ST.s.base+'/download/attachments/'+ST.s.pid+'/'+encodeURIComponent(name):'';};
+
 /* ── 댓글 (의견 남기기) ── */
 function escH(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 ST.esc=escH;
