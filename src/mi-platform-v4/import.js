@@ -268,7 +268,7 @@ function apply(D,data){
   var risk=rows.filter(function(r){return r[8]==='red'||r[8]==='orange';}).length;
   var next=null;rows.forEach(function(r){if(r[4]<4&&r[6]!=null&&(next==null||r[6]<next))next=r[6];});
   var dt=null;if(next!=null){dt=new Date(TODAY().getTime()+next*86400000);}
-  D.products.push({id:pid,name:p.id,source:p.source,type:p.type||'—',td:p.td||'—',pl:p.pl||'—',rate:rate,plan:p.plan==null?rate:p.plan,st:'green',next:dt?'가장 가까운 Lot':'—',d:dt?(dt.getMonth()+1)+'/'+dt.getDate():'—',dday:next==null?99:next,riskPts:risk,iss:'—',steps:n,ms:[],msAt:0,imported:true});
+  D.products.push({id:pid,key:p.key,setupPlan:p.plan,name:p.id,source:p.source,type:p.type||'—',td:p.td||'—',pl:p.pl||'—',rate:rate,plan:p.plan==null?rate:p.plan,st:'green',next:dt?'가장 가까운 Lot':'—',d:dt?(dt.getMonth()+1)+'/'+dt.getDate():'—',dday:next==null?99:next,riskPts:risk,iss:'—',steps:n,ms:[],msAt:0,imported:true});
   D.uid.p[pid]=p.key;D.byUid[p.key]={p:pid};
   p.steps.forEach(function(s){var ref=pid+'/'+s.r[0];D.uid.s[ref]=ref in D.uid.s?'':s.key;D.byUid[s.key]={p:pid,s:s.r[0]};
    var who=s.r[5];if(who&&who!=='—'&&!D.people[who])D.people[who]={part:'—',c:'hsl('+(who.split('').reduce(function(a,c){return a*31+c.charCodeAt(0);},7)%360)+',45%,52%)'};});
