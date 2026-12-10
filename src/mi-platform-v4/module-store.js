@@ -70,14 +70,17 @@ function miModuleStore(id, app, store){
   }
   for(let attempt=0;attempt<4;attempt++){
    const current=await snapshot(),items=current.items;
+   const audit=[];
    let dirty=false;
    for(const [id,value] of changes){
     if(items.get(id)===value)continue;
     if(items.get(id)!==baseline.get(id))throw new Error(id+' 항목이 변경됐어요. 다시 불러와 주세요');
+    if(key!=='mi.module.history')audit.push([items.get(id),value]);
     if(value===undefined)items.delete(id);else items.set(id,value);
     dirty=true;
    }
    if(!dirty){baseline=latest=items;return values(items);}
+   if(id==='history')MI_HISTORY.prune(items);
    const bytes=new TextEncoder().encode(JSON.stringify(values(items)));
    // 24,573 bytes -> 32,764 base64 characters plus JSON quotes.
    const size=24573,head={tag:Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join(''),count:Math.ceil(bytes.length/size)};
@@ -98,6 +101,7 @@ function miModuleStore(id, app, store){
     continue;
    }
    baseline=latest=items;
+   for(const [before,after] of audit)MI_HISTORY.moduleItem(id,before&&JSON.parse(before),after&&JSON.parse(after));
    await discard(current.keys);
    return values(items);
   }

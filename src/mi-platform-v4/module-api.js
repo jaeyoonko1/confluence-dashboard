@@ -8,6 +8,7 @@ var MI_MODULES=(function(){
   definitions.set(def.id,def);
  }
  function mount(views,app){
+  MI_HISTORY.init(app);
   const entries=new Map();
   for(const def of definitions.values()){
    const route='mod-'+def.id;
@@ -47,5 +48,5 @@ var MI_MODULES=(function(){
    }
   };
  }
- return {register,mount};
+ return {register,mount,label:id=>definitions.get(id)?.label||id};
 })();

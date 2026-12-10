@@ -306,9 +306,15 @@ function localSet(d,version,parts){
  if(d)localStorage.setItem(localKey,JSON.stringify(localKey==='mi4.data'?d:{version:localVersion,data:d,parts:parts}));
  else localStorage.removeItem(localKey);
 }
+function localEdit(data){
+ var previous;
+ try{previous=localStorage.getItem(localKey);}catch(e){MI_HISTORY.fail(e);}
+ localSet(data);
+ if(previous!==undefined)try{var old=JSON.parse(previous);MI_HISTORY.products(old&&old.data||old,data);}catch(e){MI_HISTORY.fail(e);}
+}
 function bytes(v){return new TextEncoder().encode(JSON.stringify(v)).length;}
 async function save(ST,data,expectedVersion){
- if(ST.s.mode!=='online'){localSet(data);return 'local';}
+ if(ST.s.mode!=='online'){localEdit(data);return 'local';}
  var idx={v:2,seq:data.seq,mods:data.mods,prods:[]},jobs=[],sizes=[];
  var previous=await ST.propGet('mi.data.idx');
  if(expectedVersion!==undefined&&previous.n!==expectedVersion)throw new Error('제품 목록이 변경됐어요. 새로고침 후 다시 시도해 주세요');
@@ -334,6 +340,7 @@ async function save(ST,data,expectedVersion){
   sizes.push(parts.map(rows=>rows.length));
  }
  if(bytes(idx)>32768)throw new Error('제품·상세 목록이 속성 한도 32KB를 넘어요');
+ var priorRows=MI_HISTORY.priorProducts(previous.v,k=>chunkCache.get(cacheKey(ST,k)),k=>ST.propGet('mi.data.p.'+k),chunkKeys);
  var staged=[],publishing=false;
  try{
   for(var job of jobs){await ST.propPut('mi.data.p.'+job[0],job[1]);staged.push(job[0]);}
@@ -347,6 +354,7 @@ async function save(ST,data,expectedVersion){
   }
   throw e;
  }
+ priorRows.then(old=>{if(old)MI_HISTORY.products(old,data);}).catch(MI_HISTORY.fail);
  jobs.forEach(function(job){chunkCache.set(cacheKey(ST,job[0]),JSON.stringify(job[1]));});
  // 목록 교체 후 참조가 끝난 조각만 정리한다.
  var retained=new Set(idx.prods.flatMap(function(p){return p.chunks;}));
@@ -399,7 +407,7 @@ async function load(ST,useCache){
 }
 async function clear(ST){
  if(ST.s.mode==='online')await save(ST,empty());
- localSet(null);
+ if(ST.s.mode==='online')localSet(null);else localEdit(null);
 }
 
 /* ── 열 짝 맞춤 기억 (사람별: mi4.impmap → 개인 속성으로 같이 저장됨) ── */
@@ -407,5 +415,5 @@ function mapKey(source){return source==='PKG'?'mi4.impmap.PKG':'mi4.impmap';}
 function mapGet(source){try{var s=localStorage.getItem(mapKey(source));return s?JSON.parse(s):null;}catch(e){return null;}}
 function mapSet(rows,hdr,map,defProd,source){try{localStorage.setItem(mapKey(source),JSON.stringify({sig:sig(rows,hdr),hdr:hdr,map:map,defProd:defProd||''}));}catch(e){}}
 
-return {routeId:routeId,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
+return {routeId:routeId,localEdit:localEdit,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
 })();

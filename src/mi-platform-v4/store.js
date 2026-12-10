@@ -367,7 +367,7 @@ ST.createItem=function(o){
 };
 ST.itemSave=function(pageId,val){
  return http('GET','/rest/api/content/'+pageId+'/property/mi.item').then(function(j){
-  return http('PUT','/rest/api/content/'+pageId+'/property/mi.item',{key:'mi.item',value:val,version:{number:j.version.number+1}});});
+  return http('PUT','/rest/api/content/'+pageId+'/property/mi.item',{key:'mi.item',value:val,version:{number:j.version.number+1}}).then(function(result){MI_HISTORY.request(j.value,val);return result;});});
 };
 ST.listItems=function(label){
  var s=ST.s;
