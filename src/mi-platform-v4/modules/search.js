@@ -36,6 +36,7 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
  function draw() {
   list.innerHTML = '<div class="pg">앱 데이터</div>'+local.map(rowHtml).join('')+
    (!local.length?'<div class="pg">'+(query?'일치하는 앱 항목이 없습니다':'검색어를 입력하세요')+'</div>':'')+
+   (query&&!localMatches.length?'<button class="btn sm landing-guide" data-find="meaning">뜻 요청</button>':'')+
    (local.length<localMatches.length?'<button class="btn sm" data-find="more">앱 결과 더 보기</button>':'')+
    '<div class="pg">Confluence</div>'+remote.map((r,i)=>rowHtml(r,i+local.length)).join('')+
    '<div class="pg" role="status">'+esc(message)+'</div>'+
@@ -136,6 +137,7 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   if (button.hasAttribute('data-row')) {choose(Number(button.dataset.row));return;}
   const action=button.dataset.find;
   if (action==='close') {close();return;}
+  if (action==='meaning') {close();act('nh:meaning/'+query);return;}
   if (action==='space' || action==='all') {
    scope=action;
    for (const b of panel.querySelectorAll('.seg button')) b.setAttribute('aria-pressed',String(b===button));

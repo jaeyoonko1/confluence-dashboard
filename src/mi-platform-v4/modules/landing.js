@@ -32,7 +32,7 @@ const MI_LANDING=(()=>{
     const lot=days==null?'미정':days===0?'D-day':days>0?'D-'+days:'D+'+(-days);
     const label=[productLabel(p.id),x.code,x.name,x.m].filter(Boolean).join(' · ');
     const recipes=(x.ppid||[]).map(id=>'<button class="chip" title="PPID 복사"'+A('landingCopy:'+id)+'>'+esc(id)+'</button>').join('');
-    rows.push('<div class="landing-point"><span class="ell" title="'+esc(label)+'">'+esc(label)+'</span><span aria-label="'+esc(D.STAGES[x.stage])+'" title="'+esc(D.STAGES[x.stage])+'">'+stg(x.stage,x.st)+'</span><span>Lot '+lot+'</span>'+recipes+'</div>');
+    rows.push('<div class="landing-point"><span class="ell" title="'+esc(label)+'">'+esc(label)+'</span><span aria-label="'+esc(D.STAGES[x.stage])+'" title="'+esc(D.STAGES[x.stage])+'">'+stg(x.stage,x.st,x)+'</span><span>Lot '+lot+'</span>'+recipes+'</div>');
    }
   }
   return '<section class="card"><div class="h2">내 검사 항목</div>'+(rows.join('')||'<div class="t3">내가 담당하는 검사 항목이 없어요.</div>')+'</section>';

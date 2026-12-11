@@ -121,9 +121,9 @@ function tile(k,sm){var t=KT[k]||KT.req;return '<span class="tile '+t[0]+(sm?' s
 function chip(t,c,dot){return '<span class="chip '+(c||'')+'">'+(dot?'<i></i>':'')+esc(t)+'</span>';}
 var STN={red:['위험','c-red'],orange:['주의','c-orange'],green:['정상','c-green']};
 function stChip(st){var s=STN[st]||STN.green;return chip(s[0],s[1],true);}
-function term(k,label){return '<span class="term" data-t="'+esc(k)+'">'+esc(label||k)+'</span>';}
+function term(k,label){return MI_NEWHIRE.term(k,label||k);}
 function bar(pct,cls,plan){return '<div class="bar '+(cls||'')+'"><i data-w="'+pct+'"></i>'+(plan!=null?'<b style="left:'+plan+'%" title="계획 '+plan+'%"></b>':'')+'</div>';}
-function stg(n,cls){var h='<span class="stg '+(cls||'')+'">';for(var i=0;i<6;i++)h+='<i class="'+(i<=n?'on':'')+'"></i>';return h+'</span>';}
+function stg(n,cls,x){var h='<span class="stg '+(cls||'')+'"'+(x?MI_NEWHIRE.scope(x.m,x.uid||x.key,x.ver,x.name):'')+'>';for(var i=0;i<6;i++)h+='<i class="'+(i<=n?'on':'')+'"'+(x?MI_NEWHIRE.stage(i):'')+'></i>';return h+'</span>';}
 
 /* ── 지도 계산 ── */
 function ptObj(pid,r){var key=pid+'/'+r[0];var stage=Math.min(5,r[4]+(S.stageAdj[key]||0));var st=r[8]||'';if(key==='HBM4-A/2160'&&S.resolved['C-0057'])st='';
@@ -229,6 +229,9 @@ host.innerHTML='<div class="app"><aside class="side" aria-label="탐색"></aside
 root.appendChild(host);
 var $=function(s){return host.querySelector(s);};
 var el={side:$('.side'),tb:$('.tb'),content:$('.content'),scrim:$('.scrim'),sheet:$('.sheet'),mscrim:$('.mscrim'),modal:$('.modal'),pal:$('.pal'),toast:$('.toast'),tip:$('.tip'),pop:$('.pop'),lb:$('.lbox')};
+var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
+MI_NEWHIRE.bind({host,tip:el.tip,modal:el.modal,prefs:LS,esc,A,toast,openModal,closeModal,render,
+ plain:PLAIN,hosted:root.dataset.host==='confluence',connection:moduleConnection,products:()=>D.products});
 
 function navItem(view,label,icon,cnt,hot){if(view==='learn')view='mod-learn';var cur=(S.view===view&&(!S.arg||view==='notes'))||(view.indexOf('/')>0&&S.view+'/'+S.arg===view);
   return '<button class="ni"'+A('go:'+view)+(cur?' aria-current="page"':'')+' title="'+esc(label)+'"><span class="ic">'+I(icon)+'</span><span class="lb ell">'+esc(label)+'</span>'+(cnt!==''&&cnt!=null?'<span class="cn'+(hot?' hot':'')+'">'+esc(cnt)+'</span>':'')+'</button>';}
@@ -445,13 +448,15 @@ function wDaily(){return '<div class="card"><div class="h2" style="padding-botto
 function wLots(options){var L=[];D.products.map(function(pp){return pp.id;}).forEach(function(pid){pts(pid).forEach(function(x){if((x.dd!=null||x.lot)&&x.stage<4)L.push(x);});});
  L.sort(function(a,b){return a.lot&&b.lot?a.lot.localeCompare(b.lot):a.dd-b.dd;});
  return '<div class="card flush"><div class="h2 fh">Lot 도착 예정<span class="t3">· 준비 기한 = 첫 Lot 도착 − 2영업일</span></div>'+(L.length?'':'<div class="t3 landing-guide" style="padding:16px;text-align:center;font-size:12.5px">'+(D.products.length?'Lot 날짜가 있는 미완료 스텝이 없어요 · 스텝에 Lot 도착일을 넣으면 여기에 보여요':'제품을 가져오면 Lot 도착 예정이 여기에 보여요')+'</div>')+L.slice(0,options?.rows||6).map(function(x){var c=x.dd<=2?'c-red':x.dd<=5?'c-orange':'c-gray';
-  return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'')+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(x.lot?'준비 '+MI_ISSUES.due(x.lot)+' · Lot '+x.lot:ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
+  return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'',x)+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(x.lot?'준비 '+MI_ISSUES.due(x.lot)+' · Lot '+x.lot:ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
 function wCases(){var L=D.cases.slice().sort(function(a,b){return mdv(b.date)-mdv(a.date);}).slice(0,3);
  return '<div class="card"><div class="h2">최근 결함 사례<span class="t3">· 이미지·원인</span><div class="acts"><button class="btn ghost sm"'+A('go:cases')+'>모두</button></div></div><div class="wcs">'+L.map(function(c){return '<button class="wci"'+A('case:'+c.id)+' title="'+esc(c.t)+'"><span class="thm">'+micro(c.img[0][0],c.img[0][2],0,c.doi)+'</span><b class="ell">'+esc(c.doi+' '+doiN(c.doi))+'</b><span class="t3 ell">'+esc(c.p+' '+c.s)+'</span></button>';}).join('')+'</div></div>';}
 function wMyprod(){return '<div class="card"><div class="h2">제품 준비율<span class="t3">· 셋업률 대 계획(세로선)</span></div>'+(D.products.length?'':'<div class="t3 landing-guide" style="padding:12px 0;font-size:12.5px">제품을 가져오면 여기에 보여요</div>')+D.products.map(function(p){var r=rate(p.id),st=pstat(p.id);return '<button class="wpr"'+A('go:product/'+p.id)+'><span class="dot d-'+st+'"></span><b class="ell">'+esc(productLabel(p.id))+'</b>'+bar(r.pct,st,p.plan)+'<span class="num">'+r.pct+'%</span></button>';}).join('')+'</div>';}
 function wVendor(){var L=D.vendors.slice().sort(function(a,b){return wait(b)-wait(a);}).slice(0,4);
  return '<div class="card flush"><div class="h2 fh">설비사 응답 대기<span class="t3">· 오래된 순</span></div>'+L.map(function(v){var w=wait(v),c=w>10?'c-red':w>5?'c-orange':'c-gray';return '<div class="rw"'+A('item:'+v.id)+'>'+tile('ven',1)+'<div class="mn"><div class="tt"><span class="ell">'+esc(v.t)+'</span></div><div class="mt"><span class="mono">'+v.id+'</span><span class="sep"></span>'+esc(v.v)+'</div></div>'+chip(w?w+'일 대기':'오늘 응답',c)+'</div>';}).join('')+'</div>';}
 var WG={
+ firstmonth:{t:'첫 30일 체크리스트',ic:'learn',d:'주차별 할 일과 끝 조건',col:'side',r:MI_NEWHIRE.checklist},
+ fillcontent:{t:'채울 것',ic:'note',d:'뜻 요청 상위 5개와 오래 쓰지 않은 콘텐츠',col:'side',r:MI_NEWHIRE.fillWidget},
  inspections:{t:'내 검사 항목',ic:'layers',d:'내가 담당하는 MI 포인트와 Lot 도착일',col:'main',
   r:()=>MI_LANDING.inspections({D,pts,productLabel,stg,esc,A,name:MI_STORE.s.name||(PLAIN?'':meOf()[0])})},
  schedule:{t:'오늘 일정',ic:'cal',d:'셋업 슬롯·방문·회의·기한을 한 줄 시간표로',col:'full',r:wSchedule},
@@ -590,11 +595,11 @@ VIEWS.product=function(pid){
  var F=[['all','전체'],['risk','위험·주의'],['mine','내 담당']];
  var list=all.filter(function(x){return S.prodF==='all'||(S.prodF==='risk'&&x.st)||(S.prodF==='mine'&&MI_STEP_CARD.matches(x.who,x.owners,MI_STORE.s.user,me));});
  h+='<div class="card flush"><div class="h2 fh">공정 흐름<span class="t3">· 스텝을 누르면 스텝 카드</span><div class="acts"><div class="seg">'+F.map(function(f){return '<button'+A('prodf:'+f[0])+' aria-pressed="'+(S.prodF===f[0])+'">'+f[1]+'</button>';}).join('')+'</div></div></div>';
- h+='<div class="sr t3" style="min-height:30px;cursor:default;font-size:11px;font-weight:600;background:none"><span>스텝</span><span>이름</span><span>방식</span><span>단계</span><span>담당</span><span>Lot</span><span>상태</span><span class="pv">PRP</span></div>';
+ h+='<div class="sr t3" style="min-height:30px;cursor:default;font-size:11px;font-weight:600;background:none"><span>' + term('STEP','스텝') + '</span><span>' + term('STEP DESC','이름') + '</span><span>' + term('MI 포인트','방식') + '</span><span>단계</span><span>담당</span><span>' + term('Lot','Lot') + '</span><span>상태</span><span class="pv">' + term('PRP','PRP') + '</span></div>';
  D.MODS.forEach(function(m){var rows=list.filter(function(x){return x.mod===m;});if(!rows.length)return;var hm=heat(pid)[m];
   h+='<div class="mod"><div class="mod-h"><span class="dot d-'+(hm.st==='none'?'gray':hm.st)+'"></span>'+m+'<span class="t3">'+rows.length+'</span></div>';
   rows.forEach(function(x){var sc=x.st||(x.stage>=4?'green':'');
-   h+='<div class="sr"'+A('step:'+pid+'/'+x.code+'/his')+'><span class="code">'+esc(x.code)+'</span><span class="nm ell">'+esc(x.name)+'</span><span>'+chip(x.m,'')+'</span><span class="stl">'+stg(x.stage,sc)+'<span class="ell">'+D.STAGES[x.stage]+'</span></span><span class="who">'+av(x.who)+'<span class="ell">'+esc(x.who)+'</span></span><span class="dd num"'+(x.st?' style="color:var(--'+x.st+'-t);font-weight:650"':'')+'>'+ddTxt(x.dd)+'</span><span>'+(x.st?chip(x.note||STN[x.st][0],x.st==='red'?'c-red':'c-orange'):x.note?chip(x.note,'c-gray'):'')+'</span><span class="pv mono t3">'+esc(x.ver)+'</span>'+
+   h+='<div class="sr"'+A('step:'+pid+'/'+x.code+'/his')+'><span class="code">'+esc(x.code)+'</span><span class="nm ell">'+esc(x.name)+'</span><span><span class="chip">'+MI_NEWHIRE.term(x.m,x.m,false)+'</span></span><span class="stl">'+stg(x.stage,sc,x)+'<span class="ell">'+D.STAGES[x.stage]+'</span></span><span class="who">'+av(x.who)+'<span class="ell">'+esc(x.who)+'</span></span><span class="dd num"'+(x.st?' style="color:var(--'+x.st+'-t);font-weight:650"':'')+'>'+MI_NEWHIRE.term('Lot',ddTxt(x.dd),false)+'</span><span>'+(x.st?chip(x.note||STN[x.st][0],x.st==='red'?'c-red':'c-orange'):x.note?chip(x.note,'c-gray'):'')+'</span><span class="pv mono t3">'+esc(x.ver)+'</span>'+
    '<span class="hv2">'+(x.stage<5?'<button class="btn sm"'+A('bump:'+pid+'/'+x.code)+'>'+I('up')+'단계 올리기</button>':'')+'<button class="btn sm"'+A('step:'+pid+'/'+x.code+'/prp')+'>PRP</button></span></div>';});
   h+='</div>';});
  if(!list.length)h+='<div class="t3" style="padding:24px;text-align:center">조건에 맞는 스텝이 없어요. <button class="btn ghost sm"'+A('prodf:all')+'>전체 보기</button></div>';
@@ -1082,12 +1087,12 @@ function openSheet(html){el.sheet.innerHTML=html;el.sheet.classList.add('on');el
 function closeSheet(silent){el.sheet.classList.remove('on');el.scrim.classList.remove('on');S.sheet=null;}
 function shTop(crumb,link,win){return '<div class="sh-top"><span class="t3 ell" style="font-size:12px;flex:1">'+crumb+'</span>'+(link?'<button class="ib"'+A('copylink:'+link)+' title="링크 복사">'+I('link')+'</button>':'')+(win?'<button class="ib"'+A('popout:'+win)+' title="새 창으로 열기">'+I('win')+'</button>':'')+'<button class="ib"'+A('closesheet')+' title="닫기 (Esc)">'+I('x')+'</button></div>';}
 var EASY={
- 'HBM4-A/3150':'웨이퍼 뒷면을 깎아 '+term('TSV')+' 구리 기둥 끝을 드러낸 직후('+term('Reveal','Backside Reveal')+')예요. 구리가 너무 튀어나오거나, 실리콘이 덜 깎여 남거나, 긁힌 자국이 있으면 다음 범프·본딩에서 불량이 돼요. '+term('DF','암시야(DF)')+' 검사로 표면의 작은 돌출과 파티클을 잡아요.',
- 'HBM4-A/2160':'TSV에 구리를 채운 뒤 CMP로 표면을 평평하게 깎은 직후예요. 긁힘, 구리 잔여물, 얼룩이 남으면 위에 쌓는 막이 들떠요. '+term('BF','명시야(BF)')+' 검사로 패턴과 스크래치를 봐요.',
- 'HB-TEST/1310':'위아래 웨이퍼를 붙인 직후예요. 두 웨이퍼의 구리 패드가 정확히 겹쳐야 전기가 통해요. '+term('오버레이')+' 계측으로 얼마나 어긋났는지 nm 단위로 재요.',
- 'HB-TEST/1320':'붙인 웨이퍼 사이에 빈 공간(보이드)이 생기면 접합이 약해져요. '+term('SAT')+' 초음파 검사로 접합면 안쪽을 들여다봐요.',
- 'HB-TEST/1110':'본딩 전에 구리 패드 표면을 CMP로 깎은 직후예요. 패드가 너무 오목하면('+term('디싱')+') 본딩 때 구리끼리 닿지 않아요. 그래서 nm 단위로 재요.',
- 'HBM4-A/3110':'웨이퍼를 수십 µm까지 얇게 깎은 직후예요. 두께가 고르지 않으면('+term('TTV')+') 다음 Reveal에서 TSV가 고르게 드러나지 않아요.'
+ 'HBM4-A/3150':()=>'웨이퍼 뒷면을 깎아 '+term('TSV')+' 구리 기둥 끝을 드러낸 직후('+term('Reveal','Backside Reveal')+')예요. 구리가 너무 튀어나오거나, 실리콘이 덜 깎여 남거나, 긁힌 자국이 있으면 다음 범프·본딩에서 불량이 돼요. '+term('DF','암시야(DF)')+' 검사로 표면의 작은 돌출과 파티클을 잡아요.',
+ 'HBM4-A/2160':()=>'TSV에 구리를 채운 뒤 CMP로 표면을 평평하게 깎은 직후예요. 긁힘, 구리 잔여물, 얼룩이 남으면 위에 쌓는 막이 들떠요. '+term('BF','명시야(BF)')+' 검사로 패턴과 스크래치를 봐요.',
+ 'HB-TEST/1310':()=>'위아래 웨이퍼를 붙인 직후예요. 두 웨이퍼의 구리 패드가 정확히 겹쳐야 전기가 통해요. '+term('오버레이')+' 계측으로 얼마나 어긋났는지 nm 단위로 재요.',
+ 'HB-TEST/1320':()=>'붙인 웨이퍼 사이에 빈 공간(보이드)이 생기면 접합이 약해져요. '+term('SAT')+' 초음파 검사로 접합면 안쪽을 들여다봐요.',
+ 'HB-TEST/1110':()=>'본딩 전에 구리 패드 표면을 CMP로 깎은 직후예요. 패드가 너무 오목하면('+term('디싱')+') 본딩 때 구리끼리 닿지 않아요. 그래서 nm 단위로 재요.',
+ 'HBM4-A/3110':()=>'웨이퍼를 수십 µm까지 얇게 깎은 직후예요. 두께가 고르지 않으면('+term('TTV')+') 다음 Reveal에서 TSV가 고르게 드러나지 않아요.'
 };
 function openStep(pid,code,tab){
  if(PLAIN){
@@ -1103,11 +1108,11 @@ function openStep(pid,code,tab){
  var rich=x.key==='HBM4-A/3150';
  var h='<div class="sh-h">'+shTop(esc(pid)+' › '+esc(x.mod)+' › '+esc(code),'step/'+pid+'/'+code,'step/'+pid+'/'+code+'/'+S.stepTab);
  h+='<div class="sh-t">'+esc(x.name)+' · '+esc(x.m)+'</div><div class="sh-m">'+av(x.who)+' '+esc(x.who)+'(정)'+(rich?' · '+av('정광학')+' 정광학(부) · 공정 정공정 · 설비 DF-03':' · 설비 그룹 '+esc(x.m))+'</div>';
- h+='<div class="steps">'+D.STAGES.map(function(s,i){return (i?'<span class="ln'+(i<=x.stage?' done':'')+'"></span>':'')+'<div class="s'+(i<x.stage?' done':i===x.stage?' cur':'')+'"><i>'+(i<x.stage?I('check').replace('<svg','<svg style="width:12px;height:12px;stroke-width:2.6"'):i)+'</i>'+s+'</div>';}).join('')+'</div>';
+ h+='<div class="steps"'+MI_NEWHIRE.scope(x.m,x.uid||x.key,x.ver,x.name)+'>'+D.STAGES.map(function(s,i){return (i?'<span class="ln'+(i<=x.stage?' done':'')+'"></span>':'')+'<div class="s'+(i<x.stage?' done':i===x.stage?' cur':'')+'" tabindex="0"'+MI_NEWHIRE.stage(i)+'><i>'+(i<x.stage?I('check').replace('<svg','<svg style="width:12px;height:12px;stroke-width:2.6"'):i)+'</i>'+s+'</div>';}).join('')+'</div>';
  h+='<button class="btn sm"'+A('go:mod-issues/'+MI_ISSUES.stepKey(x))+'>스텝 이슈 보기</button><button class="btn sm"'+A('go:mod-history/'+MI_ISSUES.stepKey(x))+'>활동 이력</button>';
  var openIss=issAt(pid,code).filter(function(i){return (S.issSt[i.id]||i.st)!=='종결';});
  h+='<div class="row-f" style="flex-wrap:wrap;gap:6px;margin:12px 0 4px">'+chip('Lot '+ddTxt(x.dd)+(rich?' · 12/13':''),x.st?(x.st==='red'?'c-red':'c-orange'):'c-gray')+(openIss.length?chip('열린 이슈 '+openIss.length,'c-orange'):chip('열린 이슈 없음','c-green'))+chip(rich?'PRP v3 사용 중 · v4 초안':'PRP '+x.ver,'c-blue')+(x.note&&!openIss.length?chip(x.note,'c-orange'):'')+'</div></div>';
- h+='<div class="sh-b"><div class="card" style="margin:10px 0 14px;background:var(--surface-2)"><div class="h2" style="padding-bottom:6px">'+I('bulb').replace('<svg','<svg style="width:15px;height:15px;color:var(--yellow-t)"')+'이 스텝이 하는 일<span class="t3">· 쉽게</span></div>'+(EASY[x.key]?'<p style="font-size:13px;line-height:1.7">'+EASY[x.key]+'</p><div class="t3" style="font-size:11px;margin-top:6px">AI 초안 → '+esc(x.who)+' 승인 · 12/01</div>':'<p class="t2" style="font-size:12.5px">이 스텝을 지난 웨이퍼를 '+esc(josa(x.m,'으로','로'))+' 확인해, 다음 공정으로 넘어가기 전에 이상을 걸러 내요. 쉬운 설명은 아직 승인 전이에요.</p><button class="btn sm ai" style="margin-top:8px"'+A('toast:AI가 스텝 이름·방식·연결된 지식으로 설명 초안을 만들어 담당에게 보냈어요')+'>'+I('spark')+'AI 초안 만들기</button>')+'</div>';
+ h+='<div class="sh-b"><div class="card" style="margin:10px 0 14px;background:var(--surface-2)"><div class="h2" style="padding-bottom:6px">'+I('bulb').replace('<svg','<svg style="width:15px;height:15px;color:var(--yellow-t)"')+'이 스텝이 하는 일<span class="t3">· 쉽게</span></div>'+(EASY[x.key]?'<p style="font-size:13px;line-height:1.7">'+EASY[x.key]()+'</p><div class="t3" style="font-size:11px;margin-top:6px">AI 초안 → '+esc(x.who)+' 승인 · 12/01</div>':'<p class="t2" style="font-size:12.5px">이 스텝을 지난 웨이퍼를 '+esc(josa(x.m,'으로','로'))+' 확인해, 다음 공정으로 넘어가기 전에 이상을 걸러 내요. 쉬운 설명은 아직 승인 전이에요.</p><button class="btn sm ai" style="margin-top:8px"'+A('toast:AI가 스텝 이름·방식·연결된 지식으로 설명 초안을 만들어 담당에게 보냈어요')+'>'+I('spark')+'AI 초안 만들기</button>')+'</div>';
  var tabs=[['his','이력'],['prp','PRP'],['know','결함·지식'],['req','요청']];
  h+='<div class="seg" style="margin-bottom:var(--gap)">'+tabs.map(function(t){return '<button'+A('steptab:'+t[0])+' aria-pressed="'+(S.stepTab===t[0])+'">'+t[1]+'</button>';}).join('')+'</div>';
  h+='<div id="mi-steptab">'+stepTab(x,rich)+'</div></div>';
@@ -1518,11 +1523,13 @@ function gridValue(o,field){
 function gridCell(o,field,label){
  var v=gridValue(o,field),body=esc(v),url=field==='link'&&MI_IMPORT.linkUrl(v);
  if(field==='stage')body=esc(D.STAGES[+v]);
+ if(o.r&&field==='m'&&v)body=MI_NEWHIRE.term(v,v,false);
+ if(o.r&&field==='lot'&&v)body=MI_NEWHIRE.term('Lot',v,false);
  if(field==='st')body={red:'위험',orange:'주의'}[v]||'정상';
- if(field==='ppid')body=MI_IMPORT.recipes(v).map(function(x){return chip(x,'c-gray');}).join(' ');
+ if(field==='ppid')body=MI_IMPORT.recipes(v).map(function(x){return '<span class="chip c-gray">'+MI_NEWHIRE.term('PPID',x,false)+'</span>';}).join(' ');
  var attr=' data-grid="'+esc(o.key)+'" data-field="'+field+'" aria-label="'+esc(label)+' 편집"';
  return (url?'<a class="chip c-blue" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">한도견본 ↗</a> '+MI_LANDING.external(url,A):'')+
-  '<button class="grid-cell"'+attr+'>'+(field==='link'?(url?'수정':'+ 링크'):body||'—')+'</button>';
+  '<button class="grid-cell"'+attr+(field==='stage'&&o.r?MI_NEWHIRE.scope(o.r[2],o.key,o.r[7],o.r[1])+' data-nh-stage="'+(+v)+'"':'')+'>'+(field==='link'?(url?'수정':'+ 링크'):body||'—')+'</button>';
 }
 function gridRow(p,s,at,total){
  return '<tr data-step="'+esc(s.key)+'">'+gridFields.map(function(f){return '<td>'+gridCell(s,f[0],f[1])+'</td>';}).join('')+
@@ -1551,7 +1558,7 @@ function detailTable(p,d,me){
  var virtual=rows.length>0&&p.steps.length>32;
  return '<section class="detail-grid"><div class="mod-h">'+gridCell(d,'name','상세 이름')+'<span class="t3">PLAN</span>'+gridCell(d,'plan','상세 PLAN')+gridCell(d,'link','상세 한도견본')+
   '<span class="sp"></span><button class="btn sm ghost"'+A('detaildel:'+d.key)+'>상세 삭제</button></div><div class="grid-scroll"'+(virtual?' data-window="'+esc(d.key)+'"':'')+'><table class="tbl"><thead><tr>'+
-  gridFields.map(function(f){return '<th>'+f[1]+'</th>';}).join('')+'<th>행 관리</th></tr></thead><tbody>'+(virtual?'':rows.map(function(s,i){return visibleStep(s,me)?gridRow(p,s,i,rows.length):'';}).join(''))+
+  gridFields.map(function(f){return '<th>'+(['code','name','eqp','ppid','link','m','lot','ver'].includes(f[0])?MI_NEWHIRE.term(f[0]==='lot'?'Lot':f[1],f[1]):f[1])+'</th>';}).join('')+'<th>행 관리</th></tr></thead><tbody>'+(virtual?'':rows.map(function(s,i){return visibleStep(s,me)?gridRow(p,s,i,rows.length):'';}).join(''))+
   '</tbody><tfoot><tr><td colspan="'+(gridFields.length+1)+'"><button class="btn sm ghost"'+A('rowadd:'+d.key)+'>＋ 행 추가</button></td></tr></tfoot></table></div></section>';
 }
 function initVirtualGrids(view){
@@ -1705,6 +1712,7 @@ function gridAction(action,key){
   var i=p.steps.indexOf(s),j=p.steps.indexOf(other);p.steps[i]=other;p.steps[j]=s;
  }
  dataPersist();render(true);
+ if(action==='rowstage')MI_NEWHIRE.advanced(s.r[2],s.key,s.r[4]-1,'[data-a="'+CSS.escape('rowstage:'+s.key)+'"]');
 }
 el.content.addEventListener('change',function(e){
  var select=e.target;if(!select.dataset.move||!select.value)return;
@@ -1856,10 +1864,6 @@ function closePal(){
 function openPop(anchor,html){var r=anchor.getBoundingClientRect(),hr=host.getBoundingClientRect();el.pop.innerHTML=html;var left=r.left-hr.left,top=r.bottom-hr.top+6;if(left+300>hr.width)left=hr.width-306;el.pop.style.left=left+'px';el.pop.style.top=top+'px';el.pop.classList.add('on');}
 function closePop(){el.pop.classList.remove('on');}
 var tT;function toast(msg,undo){el.toast.innerHTML=I('check')+'<span>'+esc(msg)+'</span>'+(undo?'<button'+A('undo')+'>되돌리기</button>':'');S.undo=undo||null;el.toast.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){el.toast.classList.remove('on');},undo?5200:3200);}
-host.addEventListener('mouseover',function(e){var t=e.target.closest&&e.target.closest('.term');if(!t)return;var g=D.glossary[t.getAttribute('data-t')];if(!g)return;var r=t.getBoundingClientRect(),hr=host.getBoundingClientRect();
- el.tip.innerHTML='<b>'+esc(g[0])+'</b>'+esc(g[1])+'<div class="ex2">'+esc(g[2])+'</div>';var left=Math.min(r.left-hr.left,hr.width-296),top=r.bottom-hr.top+8;if(top+150>hr.height)top=r.top-hr.top-150;el.tip.style.left=Math.max(8,left)+'px';el.tip.style.top=top+'px';el.tip.classList.add('on');});
-host.addEventListener('mouseout',function(e){if(e.target.closest&&e.target.closest('.term'))el.tip.classList.remove('on');});
-
 /* ══════════════ 동작 ══════════════ */
 /* 앱 창 주소: Confluence 주소의 기존 쿼리(pageId 등)는 두고 mih=app만 더한다 */
 function appUrl(hash){var u=new URL(location.href);u.searchParams.set('mih','app');['demo'].forEach(function(k){u.searchParams.delete(k);});u.hash=hash||'';return u.toString();}
@@ -1871,6 +1875,7 @@ function act(a,node){
  if(k==='mod'||k==='modsheet'){modules.dispatch(k,v,node);return;}
  if(k==='ui'){screenUI.action(v);return;}
  switch(k){
+ case 'nh':MI_NEWHIRE.action(v,node);break;
  case 'go':closeModal();closePal();go(v);break;
  case 'step':var sp=v.split('/');closeModal();if(S.view!=='product'||S.arg!==sp[0]){S.view='product';S.arg=sp[0];history.replaceState(null,'','#/product/'+sp[0]);render();}openStep(sp[0],sp[1],sp[2]||'his');break;
  case 'steptab':S.stepTab=v;var sr=S.stepRef.split('/');openStepTabOnly(sr[0],sr[1]);break;
@@ -1900,6 +1905,7 @@ function act(a,node){
  case 'copylink':var cu=new URL(location.href);['demo','mih'].forEach(function(k){cu.searchParams.delete(k);});cu.hash='#/'+(v.indexOf('/')>0?v:'item/'+v);copyText(cu.toString());toast('링크를 복사했어요 · 메신저에 붙이면 같은 화면이 열려요');break;
  case 'stall':S.stallOpen=!S.stallOpen;if(S.view!=='today')go('today');else render(true);break;
  case 'bump':if(PLAIN)break;var key=v;S.stageAdj[key]=(S.stageAdj[key]||0)+1;var bp=key.split('/'),bx=pt(bp[0],bp[1]);MI_HISTORY.stage(key,bx.stage-1,bx.stage);if(key==='HBM4-A/3150')S.done['S-0218']=bx.stage>=3?1:0;render(true);if(S.sheet&&S.stepRef===key)openStep(bp[0],bp[1],S.stepTab);
+  if(S.sheet&&S.stepRef===key)MI_NEWHIRE.advanced(bx.m,bx.uid||bx.key,bx.stage-1,'.sh-f .btn');
   toast(bp[0]+' '+bp[1]+' → '+D.STAGES[bx.stage],function(){S.stageAdj[key]--;MI_HISTORY.stage(key,bx.stage,pt(bp[0],bp[1]).stage);if(key==='HBM4-A/3150')delete S.done['S-0218'];render(true);if(S.sheet&&S.stepRef===key)openStep(bp[0],bp[1],S.stepTab);});break;
  case 'reply':case 'nudge':modules.dispatch('mod','drafts:'+k+'/'+v);break;
  case 'esc':mailModal(v);break;
@@ -2250,7 +2256,6 @@ if(inConf){root.setAttribute('tabindex','-1');
  root.addEventListener('mousedown',function(e){var f=e.target.closest('input,textarea,select,button,a,[tabindex]');if(!f||f===root)setTimeout(function(){if(!root.contains(document.activeElement)||document.activeElement===document.body)root.focus({preventScroll:true});},0);});
 } else window.addEventListener('keydown',function(e){if(onKey(e))e.stopPropagation();},true);
 
-var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
 var requestStore=MI_STORE.requests=miRequestStore(MI_STORE,toast);
 async function updateRequest(row,patch){
  if(row.ownerKey&&Object.hasOwn(patch,'who')&&patch.who!==row.who)patch={...patch,ownerKey:''};

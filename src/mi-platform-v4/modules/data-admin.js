@@ -241,7 +241,7 @@ function backend(ctx){
  return {list,mutate,property};
 }
 let rows=null,loading=false,error='',query='',kind='',busy=false,routeBound=false,generation=0;
-function openRepo(type,ctx){return MI_ENTITY.open(type,MI_ENTITY.types[type]||type,MI_STORE,ctx.toast);}
+function openRepo(type,ctx){return MI_ENTITY.open(type,MI_ENTITY.types[type]||MI_ENTITY.contentTypes[type]||type,MI_STORE,ctx.toast);}
 async function hydrate(ctx,list){
  const groups=new Map();
  for(const r of list)if(r.kind==='entity'&&!r.deleted&&r.version){
@@ -429,7 +429,7 @@ function render(ctx){
  return '<section class="panel" data-admin><h1>저장 데이터</h1><div class="row-f">'+
  '<input class="inp" aria-label="저장 데이터 검색" placeholder="이름·소유자 검색" value="'+ctx.esc(query)+'"><select aria-label="종류">'+
  [['','전체 종류'],...Object.entries(typeName)].map(([k,l])=>'<option value="'+k+'"'+(kind===k?' selected':'')+'>'+l+'</option>').join('')+
- '</select>'+btn(ctx,'검색','filter')+btn(ctx,'새로고침','refresh')+btn(ctx,'백업 기록','backups')+btn(ctx,'전체 내보내기','export')+btn(ctx,'가져오기','import')+'</div>'+
+ '</select>'+btn(ctx,'검색','filter')+btn(ctx,'새로고침','refresh')+btn(ctx,'백업 기록','backups')+btn(ctx,'전체 내보내기','export')+btn(ctx,'가져오기','import')+MI_NEWHIRE.libraryButton('콘텐츠 · 엑셀 붙여넣기')+'</div>'+
  (loading?'불러오는 중…':error?'<p role="alert">'+ctx.esc(error)+'</p>':'<table class="tbl"><thead><tr>'+['이름','종류','소유자','크기','버전','수정 시각'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+
  list.map(({r,i})=>'<tr><td>'+(r.kind==='entity'?
   (r.deleted?'삭제됨 · '+ctx.esc(display(r)):btn(ctx,display(r),'edit:'+i))+' '+ctx.esc(r.title||'')+

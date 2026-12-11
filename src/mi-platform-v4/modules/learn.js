@@ -47,7 +47,7 @@
    (!items.length&&!adding?'<div class="t3">등록된 '+(kind==='term'?'용어가':'읽을거리가')+' 없습니다.</div>':'')+'</section>';
  }
  function render(c){
-  let html='<div class="hd"><div><h1>공부</h1></div></div>';
+  let html='<div class="hd"><div><h1>공부</h1></div>'+MI_NEWHIRE.libraryButton('공유 용어 · 기본 팩')+'</div>';
   if(status==='idle')load(c);
   if(status!=='ready')return html+(status==='failed'?c.esc(message)+' '+button(c,'reload','다시 불러오기'):'학습 내용을 불러오는 중…');
   if(message)html+='<div role="status" class="row-f">'+c.esc(message)+'</div>';

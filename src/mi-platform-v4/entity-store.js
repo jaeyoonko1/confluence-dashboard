@@ -3,6 +3,11 @@ const MI_ENTITY = (() => {
  'use strict';
  const types={issues:'이슈',evals:'평가',cases:'결함 사례',vendor:'설비사',knowledge:'지식',learn:'공부',
   structure:'구조',trends:'추이',requester:'요청자',drafts:'초안',history:'활동 이력'};
+ const contentTypes={term:'용어',exit:'셋업 끝 조건',tpl:'템플릿',faq:'FAQ'};
+ function contentInfo(item){
+  return {status:item.status||'초안',updated:item.updated||'',requested:item.body?0:Number(item.requested)||0,
+   lastUsed:item.lastUsed||'',created:item.created||item.updated||''};
+ }
  const fields={id:'항목 키',title:'제목',t:'제목',name:'이름',kind:'분류',type:'유형',owner:'담당',who:'담당',
   state:'상태',status:'상태',st:'상태',phase:'조치 단계',stage:'단계',severity:'심각도',product:'제품',p:'제품',step:'스텝',
   vendor:'설비사',equipment:'설비',due:'기한',date:'날짜',reply:'회신',result:'결과',cause:'원인',fix:'조치',
@@ -65,8 +70,12 @@ const MI_ENTITY = (() => {
  }
  function open(type,label,store,notice=console.warn,options={}){
   if(!/^[a-z][a-z0-9-]*$/.test(type))throw Error('저장 유형 오류');
-  const pid=()=>String(store.s.pid),routeKey=options.routeKey||'mi.module.'+type,tag='mi-entity-'+type;
-  const indexKey=e=>'mi.entity.index.'+type+'.'+e.epoch,headKey=e=>'mi-entity-'+e.epoch;
+  const content=Object.hasOwn(contentTypes,type);
+  // 항목 페이지 제목은 별도로 정제한다. 용어 색인에는 S/N 등의 원래 표기를 보존한다.
+  const indexTitle=value=>content?String(value):compact(value);
+  const pid=()=>String(store.s.pid),routeKey=options.routeKey||'mi.module.'+type,tag=(content?'mi-':'mi-entity-')+type;
+  const indexKey=e=>'mi.entity.index.'+type+'.'+e.epoch;
+  const headKey=e=>content&&e.epoch==='1'?'mi.'+type:'mi-entity-'+e.epoch;
   const call=(m,url,body)=>request(store,m,api+url,body);
   const cache=new Map();
   async function get(page,key){
@@ -145,6 +154,7 @@ const MI_ENTITY = (() => {
   function entry(page,h){
    const row=[h.id,String(page),h.rev,h.title,h.order,h.pos,h.deleted];
    if(h.origin)row.push(h.origin);
+   if(h.info){row[7]=h.origin||null;row.push(h.info);}
    return row;
   }
   async function children(e,heads=new Map()){
@@ -160,21 +170,22 @@ const MI_ENTITY = (() => {
     start+=result.results.length;
     return result.results.length&&result._links?.next;
    }
-   do{
-    const batchSize=options.bulkRead?Math.min(4,Math.max(1,Math.ceil(((e.count||0)-start)/limit))):1;
-    const batch=await Promise.all(Array.from({length:batchSize},(_,i)=>fetchPage(start+i*limit)));
-    let more=false;
-    for(const result of batch){
-     more=await collect(result);
-     if(!more||result.results.length!==limit)break;
+   const pending=[];
+   for(;;){
+    const windowSize=options.bulkRead?Math.min(4,Math.max(1,Math.ceil(((e.count||0)-start)/limit))):1;
+    while(pending.length<windowSize){
+     const offset=start+pending.length*limit;
+     // 작은 페이지를 강제하는 서버에서는 앞서 요청한 응답을 사용하지 않을 수 있다.
+     pending.push(fetchPage(offset).then(result=>({result}),error=>({error})));
     }
-    if(!more)break;
-    // Confluence가 더 작은 페이지 크기를 강제하면 실제로 받은 위치에서 이어 간다.
-    if(batch[0].results.length!==limit){
+    const {result,error}=await pending.shift();
+    if(error)throw error;
+    if(!await collect(result))break;
+    if(result.results.length!==limit){
      while(await collect(await fetchPage(start))){}
      break;
     }
-   }while(true);
+   }
    return rows.sort((a,b)=>a[4]-b[4]||a[5]-b[5]);
   }
   const signature=rows=>checksum(JSON.stringify(rows));
@@ -245,7 +256,7 @@ const MI_ENTITY = (() => {
    projections.set(key,{timer:setTimeout(flush,350),flush});
   }
   async function readItems(e,rows,heads=new Map()){
-   if(!heads.size&&rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
+   if(!content&&!heads.size&&rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
    const pairs=await Promise.all(rows.map(async row=>{
     const [id,page,rev]=row,saved=cache.get(page);
     if(saved?.rev===rev)return [id,saved.value];
@@ -331,11 +342,12 @@ const MI_ENTITY = (() => {
    const current=raw===undefined?null:await itemValue(page,raw);
    const item=current?JSON.parse(raw):{};
    const h={id,rev:random(),current,previous:old?.current||null,canRestore:true,deleted:!current,
-    title:compact(item.title||item.t||item.name||old?.title||id),order:old?.order??seq,pos:old?.pos??pos};
+    title:indexTitle(item.title||item.t||item.name||old?.title||id),order:old?.order??seq,pos:old?.pos??pos};
    if(old?.origin)h.origin=old.origin;
+   if(content)h.info=contentInfo(item);
    return [page,h,old?.rev||null,old?.previous||null];
   }
-  async function save(epoch,baseline,edits,versions){
+  async function save(epoch,baseline,edits,versions,partial=false){
    for(const [id,raw] of edits){
     if(typeof id!=='string'||!id||(raw!==undefined&&JSON.parse(raw)?.id!==id))throw Error('저장할 항목 키를 확인해 주세요');
    }
@@ -343,7 +355,8 @@ const MI_ENTITY = (() => {
     const route=await settled(),e=route.v?.entity;
     if(e?.epoch!==epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
     try{
-     const rows=await index(e),items=await readItems(e,rows),changes=new Map(edits),audit=[];
+     const rows=await index(e),ids=partial&&content?new Set(edits.keys()):null;
+     const items=await readItems(e,ids?rows.filter(row=>ids.has(row[0])):rows),changes=new Map(edits),audit=[];
      if(type==='history'){
       const kept=new Map(items);
       for(const [id,raw] of changes){if(raw===undefined)kept.delete(id);else kept.set(id,raw);}
@@ -375,7 +388,7 @@ const MI_ENTITY = (() => {
      }
      const done=await settled();
      if(done.v?.entity?.epoch!==epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
-     return {...await snapshot(done),audit};
+     return {...await snapshot(done,ids),audit};
     }catch(err){
      if(attempt===9||(!conflict(err)&&(await get(pid(),routeKey)).n===route.n))throw err;
     }
@@ -393,8 +406,9 @@ const MI_ENTITY = (() => {
     let saved=await get(page,key);
     if(!saved.n){
      const h={id,rev:random(),current:await itemValue(page,raw),previous:null,canRestore:false,deleted:false,
-      title:compact(item.title||item.t||item.name||id),order:0,pos:rows.length};
+      title:indexTitle(item.title||item.t||item.name||id),order:0,pos:rows.length};
      if(source.origins)h.origin=source.origins.get(id);
+     if(content)h.info=contentInfo(item);
      try{await put(page,key,h,0);}
      catch(err){if(!conflict(err))throw err;await release(page,h.current);}
      saved=await get(page,key);
@@ -483,10 +497,10 @@ const MI_ENTITY = (() => {
   async function summary(includeDeleted=false){
    const e=(await settled()).v?.entity;
    if(!e)return [];
-   return (await index(e)).filter(row=>includeDeleted||!row[6]).map(([id,page,revision,title,,,deleted])=>
-    includeDeleted?{id,page,revision,title,deleted,epoch:e.epoch}:{id,page,revision,title});
+   return (await index(e)).filter(row=>includeDeleted||!row[6]).map(([id,page,revision,title,,,deleted,,info])=>
+    includeDeleted?{id,page,revision,title,deleted,epoch:e.epoch}:{id,page,revision,title,...info});
   }
   return {settled,snapshot,save,migrate,resumeReport,rollback,restore,summary,readProperty:key=>get(pid(),key)};
  }
- return {open,types};
+ return {open,types,contentTypes,contentInfo};
 })();

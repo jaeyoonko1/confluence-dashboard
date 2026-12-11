@@ -56,6 +56,21 @@ Confluence에 연결한 경우 아래쪽에서 현재 공간 또는 전체 Confl
 - 전환된 유형은 `const view = await repo.snapshot(await repo.settled())`로 연다. `view.items`는 항목 키에서 JSON 문자열로의 Map이다. `await repo.save(view.epoch, view.items, edits, view.versions)`는 바뀐 키만 병합한다. `edits`의 값은 JSON 문자열이며 삭제는 `undefined`다. 성공하면 반환된 스냅샷을 다음 편집 기준으로 사용한다.
 - `repo.migrate({n,head,items}, progress)`의 `n`과 `head`는 앱 페이지의 전환 경로 속성 `mi.module.<type>`의 버전과 값이다. 신규 유형은 `{n:0,head:null,items:new Map()}`으로 시작한다. 다른 원본에서 이전하는 어댑터는 그 원본의 동시 쓰기와 전환 시점을 조정해야 한다. `repo.restore(id)`는 한 항목의 직전 값, `repo.rollback()`은 유형의 기존 속성 경로를 복원한다.
 
+### 용어·셋업 끝 조건·템플릿·FAQ
+
+공부의 **공유 용어 · 기본 팩**이나 저장 데이터의 **콘텐츠 · 엑셀 붙여넣기**에서 관리한다. 기본 팩은 선택하면 50개를 초안으로 넣고 이미 풀이가 있는 항목은 보존한다. 엑셀은 용어·뜻 두 열과 선택 열인 우리 예를 받는다. 머리글이 있으면 열 순서를 추정한다. 검토 상태는 초안, 검토, 게시, 재확인 필요다.
+
+다른 모듈은 `MI_CONTENT.open(type)`을 처음 사용할 때 호출한다. `await repo.list()`는 이름과 상태 등의 색인을 반환하고 `await repo.list(true)`는 새로고침한다. `await repo.get(id)`로 본문을 읽고 `await repo.save([{before,after}])`로 저장한다. 수정 시 `before`는 읽은 객체, `after`는 그 사본이며 신규 항목의 `before`는 null이다. 새 항목은 `MI_CONTENT.draft(id,title,fields)`로 만든다. 이 경로는 사내판에서 항목 페이지를, 단독 파일에서 모드별 브라우저 저장소를 사용한다.
+
+| 유형 | 항목 단위와 주요 필드 |
+| --- | --- |
+| `term` | 용어 하나. `title`, `body`(뜻), `example`(우리 예). 풀이 요청은 빈 초안에 `requested`로 집계한다. |
+| `exit` | `method/<정규화한 방식>` 하나에 여섯 단계의 `stages` 줄 목록. `step/<스텝 키>`에 작성한 단계만 우선한다. 스텝별 `lots`는 사용자가 확인한 연속 무이슈 Lot 이름이다. |
+| `tpl` | 틀 하나. `title`, `body`. 실제 삽입 시 `MI_CONTENT.use('tpl',id)`로 사용을 기록한다. |
+| `faq` | 질문 하나. `title`은 질문, `body`는 답변이다. |
+
+공통 필드는 `id`, `title`, `status`, `created`, `updated`다. 사내판의 첫 세대는 항목 페이지의 `mi.<유형>` 속성에 개정 및 본문 참조를 저장하고, `mi-<유형>` 라벨로 Page Properties 보고서를 구성한다. 읽은 용어, 단계별 선택 체크, 첫 30일 체크는 개인 설정에 저장한다. 「채울 것」과 「첫 30일 체크리스트」는 오늘의 위젯 추가에서 선택한다.
+
 ### 제품·상세·스텝
 
 제품은 기존 작성자와 같은 버전으로 충돌을 검사하기 위해 `mi.data.idx`에서 경로를 전환한다. 관리 화면에서 제품 전체를 읽을 때는 `MI_IMPORT.load(MI_STORE)`, 편집할 때는 읽은 값과 버전을 기준으로 `MI_IMPORT.save(MI_STORE, data, version)`를 사용한다. 전환·재개와 원본 복귀는 각각 `MI_IMPORT.migration(MI_STORE).run(progress)`와 `.rollback()`이다.

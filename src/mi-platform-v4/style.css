@@ -382,6 +382,13 @@
 #mi .les .l .lk{margin-left:auto;font-size:11.5px;color:var(--blue-t);opacity:0;transition:opacity .15s}
 #mi .les .l:hover .lk{opacity:1}
 #mi .term{border-bottom:1px dashed color-mix(in srgb,var(--blue) 60%,transparent);cursor:help;transition:background .15s;border-radius:2px}
+#mi .term.nh-read{border-color:var(--sep);color:var(--text-2)}
+#mi .tip.on{pointer-events:auto}
+#mi .nh-line{display:flex;align-items:baseline;gap:5px}
+#mi [data-nh-stage]{cursor:help}
+#mi .grid-cell[data-nh-stage]::before{content:"";display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:var(--blue)}
+#mi [data-library] label{gap:3px}
+#mi [data-library] textarea{min-height:54px}
 #mi .term:hover{background:var(--sel)}
 #mi .tip{position:absolute;z-index:80;width:280px;padding:12px 14px;border-radius:12px;background:var(--raised);box-shadow:var(--shadow-3);font-size:12.5px;line-height:1.55;opacity:0;transform:translateY(4px) scale(.98);transition:opacity .16s,transform .2s var(--ease);pointer-events:none}
 #mi .tip.on{opacity:1;transform:none}

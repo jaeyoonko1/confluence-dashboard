@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 09:47" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 09:49" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -385,6 +385,13 @@
 #mi .les .l .lk{margin-left:auto;font-size:11.5px;color:var(--blue-t);opacity:0;transition:opacity .15s}
 #mi .les .l:hover .lk{opacity:1}
 #mi .term{border-bottom:1px dashed color-mix(in srgb,var(--blue) 60%,transparent);cursor:help;transition:background .15s;border-radius:2px}
+#mi .term.nh-read{border-color:var(--sep);color:var(--text-2)}
+#mi .tip.on{pointer-events:auto}
+#mi .nh-line{display:flex;align-items:baseline;gap:5px}
+#mi [data-nh-stage]{cursor:help}
+#mi .grid-cell[data-nh-stage]::before{content:"";display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:var(--blue)}
+#mi [data-library] label{gap:3px}
+#mi [data-library] textarea{min-height:54px}
 #mi .term:hover{background:var(--sel)}
 #mi .tip{position:absolute;z-index:80;width:280px;padding:12px 14px;border-radius:12px;background:var(--raised);box-shadow:var(--shadow-3);font-size:12.5px;line-height:1.55;opacity:0;transform:translateY(4px) scale(.98);transition:opacity .16s,transform .2s var(--ease);pointer-events:none}
 #mi .tip.on{opacity:1;transform:none}
@@ -2509,6 +2516,11 @@ const MI_ENTITY = (() => {
  'use strict';
  const types={issues:'이슈',evals:'평가',cases:'결함 사례',vendor:'설비사',knowledge:'지식',learn:'공부',
   structure:'구조',trends:'추이',requester:'요청자',drafts:'초안',history:'활동 이력'};
+ const contentTypes={term:'용어',exit:'셋업 끝 조건',tpl:'템플릿',faq:'FAQ'};
+ function contentInfo(item){
+  return {status:item.status||'초안',updated:item.updated||'',requested:item.body?0:Number(item.requested)||0,
+   lastUsed:item.lastUsed||'',created:item.created||item.updated||''};
+ }
  const fields={id:'항목 키',title:'제목',t:'제목',name:'이름',kind:'분류',type:'유형',owner:'담당',who:'담당',
   state:'상태',status:'상태',st:'상태',phase:'조치 단계',stage:'단계',severity:'심각도',product:'제품',p:'제품',step:'스텝',
   vendor:'설비사',equipment:'설비',due:'기한',date:'날짜',reply:'회신',result:'결과',cause:'원인',fix:'조치',
@@ -2571,8 +2583,12 @@ const MI_ENTITY = (() => {
  }
  function open(type,label,store,notice=console.warn,options={}){
   if(!/^[a-z][a-z0-9-]*$/.test(type))throw Error('저장 유형 오류');
-  const pid=()=>String(store.s.pid),routeKey=options.routeKey||'mi.module.'+type,tag='mi-entity-'+type;
-  const indexKey=e=>'mi.entity.index.'+type+'.'+e.epoch,headKey=e=>'mi-entity-'+e.epoch;
+  const content=Object.hasOwn(contentTypes,type);
+  // 항목 페이지 제목은 별도로 정제한다. 용어 색인에는 S/N 등의 원래 표기를 보존한다.
+  const indexTitle=value=>content?String(value):compact(value);
+  const pid=()=>String(store.s.pid),routeKey=options.routeKey||'mi.module.'+type,tag=(content?'mi-':'mi-entity-')+type;
+  const indexKey=e=>'mi.entity.index.'+type+'.'+e.epoch;
+  const headKey=e=>content&&e.epoch==='1'?'mi.'+type:'mi-entity-'+e.epoch;
   const call=(m,url,body)=>request(store,m,api+url,body);
   const cache=new Map();
   async function get(page,key){
@@ -2651,6 +2667,7 @@ const MI_ENTITY = (() => {
   function entry(page,h){
    const row=[h.id,String(page),h.rev,h.title,h.order,h.pos,h.deleted];
    if(h.origin)row.push(h.origin);
+   if(h.info){row[7]=h.origin||null;row.push(h.info);}
    return row;
   }
   async function children(e,heads=new Map()){
@@ -2666,21 +2683,22 @@ const MI_ENTITY = (() => {
     start+=result.results.length;
     return result.results.length&&result._links?.next;
    }
-   do{
-    const batchSize=options.bulkRead?Math.min(4,Math.max(1,Math.ceil(((e.count||0)-start)/limit))):1;
-    const batch=await Promise.all(Array.from({length:batchSize},(_,i)=>fetchPage(start+i*limit)));
-    let more=false;
-    for(const result of batch){
-     more=await collect(result);
-     if(!more||result.results.length!==limit)break;
+   const pending=[];
+   for(;;){
+    const windowSize=options.bulkRead?Math.min(4,Math.max(1,Math.ceil(((e.count||0)-start)/limit))):1;
+    while(pending.length<windowSize){
+     const offset=start+pending.length*limit;
+     // 작은 페이지를 강제하는 서버에서는 앞서 요청한 응답을 사용하지 않을 수 있다.
+     pending.push(fetchPage(offset).then(result=>({result}),error=>({error})));
     }
-    if(!more)break;
-    // Confluence가 더 작은 페이지 크기를 강제하면 실제로 받은 위치에서 이어 간다.
-    if(batch[0].results.length!==limit){
+    const {result,error}=await pending.shift();
+    if(error)throw error;
+    if(!await collect(result))break;
+    if(result.results.length!==limit){
      while(await collect(await fetchPage(start))){}
      break;
     }
-   }while(true);
+   }
    return rows.sort((a,b)=>a[4]-b[4]||a[5]-b[5]);
   }
   const signature=rows=>checksum(JSON.stringify(rows));
@@ -2751,7 +2769,7 @@ const MI_ENTITY = (() => {
    projections.set(key,{timer:setTimeout(flush,350),flush});
   }
   async function readItems(e,rows,heads=new Map()){
-   if(!heads.size&&rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
+   if(!content&&!heads.size&&rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
    const pairs=await Promise.all(rows.map(async row=>{
     const [id,page,rev]=row,saved=cache.get(page);
     if(saved?.rev===rev)return [id,saved.value];
@@ -2837,11 +2855,12 @@ const MI_ENTITY = (() => {
    const current=raw===undefined?null:await itemValue(page,raw);
    const item=current?JSON.parse(raw):{};
    const h={id,rev:random(),current,previous:old?.current||null,canRestore:true,deleted:!current,
-    title:compact(item.title||item.t||item.name||old?.title||id),order:old?.order??seq,pos:old?.pos??pos};
+    title:indexTitle(item.title||item.t||item.name||old?.title||id),order:old?.order??seq,pos:old?.pos??pos};
    if(old?.origin)h.origin=old.origin;
+   if(content)h.info=contentInfo(item);
    return [page,h,old?.rev||null,old?.previous||null];
   }
-  async function save(epoch,baseline,edits,versions){
+  async function save(epoch,baseline,edits,versions,partial=false){
    for(const [id,raw] of edits){
     if(typeof id!=='string'||!id||(raw!==undefined&&JSON.parse(raw)?.id!==id))throw Error('저장할 항목 키를 확인해 주세요');
    }
@@ -2849,7 +2868,8 @@ const MI_ENTITY = (() => {
     const route=await settled(),e=route.v?.entity;
     if(e?.epoch!==epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
     try{
-     const rows=await index(e),items=await readItems(e,rows),changes=new Map(edits),audit=[];
+     const rows=await index(e),ids=partial&&content?new Set(edits.keys()):null;
+     const items=await readItems(e,ids?rows.filter(row=>ids.has(row[0])):rows),changes=new Map(edits),audit=[];
      if(type==='history'){
       const kept=new Map(items);
       for(const [id,raw] of changes){if(raw===undefined)kept.delete(id);else kept.set(id,raw);}
@@ -2881,7 +2901,7 @@ const MI_ENTITY = (() => {
      }
      const done=await settled();
      if(done.v?.entity?.epoch!==epoch)throw Error('저장 경로가 바뀌었어요. 다시 불러와 주세요');
-     return {...await snapshot(done),audit};
+     return {...await snapshot(done,ids),audit};
     }catch(err){
      if(attempt===9||(!conflict(err)&&(await get(pid(),routeKey)).n===route.n))throw err;
     }
@@ -2899,8 +2919,9 @@ const MI_ENTITY = (() => {
     let saved=await get(page,key);
     if(!saved.n){
      const h={id,rev:random(),current:await itemValue(page,raw),previous:null,canRestore:false,deleted:false,
-      title:compact(item.title||item.t||item.name||id),order:0,pos:rows.length};
+      title:indexTitle(item.title||item.t||item.name||id),order:0,pos:rows.length};
      if(source.origins)h.origin=source.origins.get(id);
+     if(content)h.info=contentInfo(item);
      try{await put(page,key,h,0);}
      catch(err){if(!conflict(err))throw err;await release(page,h.current);}
      saved=await get(page,key);
@@ -2989,12 +3010,12 @@ const MI_ENTITY = (() => {
   async function summary(includeDeleted=false){
    const e=(await settled()).v?.entity;
    if(!e)return [];
-   return (await index(e)).filter(row=>includeDeleted||!row[6]).map(([id,page,revision,title,,,deleted])=>
-    includeDeleted?{id,page,revision,title,deleted,epoch:e.epoch}:{id,page,revision,title});
+   return (await index(e)).filter(row=>includeDeleted||!row[6]).map(([id,page,revision,title,,,deleted,,info])=>
+    includeDeleted?{id,page,revision,title,deleted,epoch:e.epoch}:{id,page,revision,title,...info});
   }
   return {settled,snapshot,save,migrate,resumeReport,rollback,restore,summary,readProperty:key=>get(pid(),key)};
  }
- return {open,types};
+ return {open,types,contentTypes,contentInfo};
 })();
 
 </script>
@@ -3850,7 +3871,7 @@ function backend(ctx){
  return {list,mutate,property};
 }
 let rows=null,loading=false,error='',query='',kind='',busy=false,routeBound=false,generation=0;
-function openRepo(type,ctx){return MI_ENTITY.open(type,MI_ENTITY.types[type]||type,MI_STORE,ctx.toast);}
+function openRepo(type,ctx){return MI_ENTITY.open(type,MI_ENTITY.types[type]||MI_ENTITY.contentTypes[type]||type,MI_STORE,ctx.toast);}
 async function hydrate(ctx,list){
  const groups=new Map();
  for(const r of list)if(r.kind==='entity'&&!r.deleted&&r.version){
@@ -4038,7 +4059,7 @@ function render(ctx){
  return '<section class="panel" data-admin><h1>저장 데이터</h1><div class="row-f">'+
  '<input class="inp" aria-label="저장 데이터 검색" placeholder="이름·소유자 검색" value="'+ctx.esc(query)+'"><select aria-label="종류">'+
  [['','전체 종류'],...Object.entries(typeName)].map(([k,l])=>'<option value="'+k+'"'+(kind===k?' selected':'')+'>'+l+'</option>').join('')+
- '</select>'+btn(ctx,'검색','filter')+btn(ctx,'새로고침','refresh')+btn(ctx,'백업 기록','backups')+btn(ctx,'전체 내보내기','export')+btn(ctx,'가져오기','import')+'</div>'+
+ '</select>'+btn(ctx,'검색','filter')+btn(ctx,'새로고침','refresh')+btn(ctx,'백업 기록','backups')+btn(ctx,'전체 내보내기','export')+btn(ctx,'가져오기','import')+MI_NEWHIRE.libraryButton('콘텐츠 · 엑셀 붙여넣기')+'</div>'+
  (loading?'불러오는 중…':error?'<p role="alert">'+ctx.esc(error)+'</p>':'<table class="tbl"><thead><tr>'+['이름','종류','소유자','크기','버전','수정 시각'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+
  list.map(({r,i})=>'<tr><td>'+(r.kind==='entity'?
   (r.deleted?'삭제됨 · '+ctx.esc(display(r)):btn(ctx,display(r),'edit:'+i))+' '+ctx.esc(r.title||'')+
@@ -5030,7 +5051,7 @@ const MI_LANDING=(()=>{
     const lot=days==null?'미정':days===0?'D-day':days>0?'D-'+days:'D+'+(-days);
     const label=[productLabel(p.id),x.code,x.name,x.m].filter(Boolean).join(' · ');
     const recipes=(x.ppid||[]).map(id=>'<button class="chip" title="PPID 복사"'+A('landingCopy:'+id)+'>'+esc(id)+'</button>').join('');
-    rows.push('<div class="landing-point"><span class="ell" title="'+esc(label)+'">'+esc(label)+'</span><span aria-label="'+esc(D.STAGES[x.stage])+'" title="'+esc(D.STAGES[x.stage])+'">'+stg(x.stage,x.st)+'</span><span>Lot '+lot+'</span>'+recipes+'</div>');
+    rows.push('<div class="landing-point"><span class="ell" title="'+esc(label)+'">'+esc(label)+'</span><span aria-label="'+esc(D.STAGES[x.stage])+'" title="'+esc(D.STAGES[x.stage])+'">'+stg(x.stage,x.st,x)+'</span><span>Lot '+lot+'</span>'+recipes+'</div>');
    }
   }
   return '<section class="card"><div class="h2">내 검사 항목</div>'+(rows.join('')||'<div class="t3">내가 담당하는 검사 항목이 없어요.</div>')+'</section>';
@@ -5089,7 +5110,7 @@ const MI_LANDING=(()=>{
    (!items.length&&!adding?'<div class="t3">등록된 '+(kind==='term'?'용어가':'읽을거리가')+' 없습니다.</div>':'')+'</section>';
  }
  function render(c){
-  let html='<div class="hd"><div><h1>공부</h1></div></div>';
+  let html='<div class="hd"><div><h1>공부</h1></div>'+MI_NEWHIRE.libraryButton('공유 용어 · 기본 팩')+'</div>';
   if(status==='idle')load(c);
   if(status!=='ready')return html+(status==='failed'?c.esc(message)+' '+button(c,'reload','다시 불러오기'):'학습 내용을 불러오는 중…');
   if(message)html+='<div role="status" class="row-f">'+c.esc(message)+'</div>';
@@ -5177,6 +5198,528 @@ const MI_LANDING=(()=>{
   }
  });
  MI_MODULES.register({id:'learn',label:'공부',icon:'learn',render,action});
+})();
+
+</script>
+<script>
+/* 항목 본문과 개정 번호는 함께 캐시한다. 편집 중인 값은 다른 조회로 교체하지 않는다. */
+const MI_CONTENT=(()=>{
+ const stores=new Map();
+ let app;
+ function init(context){app=context;}
+ function open(type){
+  if(!Object.hasOwn(MI_ENTITY.contentTypes,type))throw Error('지원하지 않는 콘텐츠 유형입니다.');
+  if(stores.has(type))return stores.get(type);
+  const entity=app.hosted?MI_ENTITY.open(type,MI_ENTITY.contentTypes[type],MI_STORE,app.toast):null;
+  const local=entity?null:miModuleStore(type,app,MI_STORE);
+  let index=null, generation=0;
+  const bodies=new Map(),bases=new WeakMap();
+  function clear(){index=null;bodies.clear();generation++;}
+  async function ready(){
+   if(entity){await app.connection;if(MI_STORE.s.mode!=='online')throw Error('팀 공간 연결을 확인해 주세요.');}
+  }
+  function capture(raw,revision,epoch){
+   if(raw===undefined)return null;
+   const value=JSON.parse(raw);
+   bases.set(value,{raw,revision,epoch});
+   return value;
+  }
+  function list(refresh=false){
+   if(refresh)clear();
+   if(!index){
+    const ticket=generation;
+    index=ready().then(async()=>{
+     if(entity)return entity.summary();
+     return (await local.load()).map(row=>{
+      const raw=JSON.stringify(row);
+      if(generation===ticket)bodies.set(row.id,Promise.resolve(capture(raw)));
+      return {id:row.id,title:row.title,...MI_ENTITY.contentInfo(row)};
+     });
+    }).catch(error=>{if(generation===ticket)clear();throw error;});
+   }
+   return index;
+  }
+  async function get(id){
+   const current=list(),rows=await current;
+   if(current!==index)return get(id);
+   if(!rows.some(row=>row.id===id))return null;
+   if(!bodies.has(id)){
+    const ticket=generation;
+    const read=(async()=>{
+     const route=await entity.settled();
+     if(!route.v?.entity)throw Error('저장 경로가 바뀌었습니다. 목록을 새로고침해 주세요.');
+     const view=await entity.snapshot(route,new Set([id]));
+     return capture(view.items.get(id),view.versions.get(id),view.epoch);
+    })().catch(error=>{if(generation===ticket)bodies.delete(id);throw error;});
+    bodies.set(id,read);
+   }
+   return bodies.get(id);
+  }
+  // before는 get에서 받은 원본이며 새 항목은 null이다. 일괄 저장도 같은 충돌 기준을 쓴다.
+  async function save(changes){
+   if(!changes.length)return;
+   await ready();
+   const baseline=new Map(),edits=new Map(),versions=new Map(),epochs=new Set();
+   for(const {before,after} of changes){
+    if(!after?.id||edits.has(after.id)||before&&before.id!==after.id)throw Error('항목 키가 잘못되었거나 중복되었습니다.');
+    if(before){
+     const base=bases.get(before);
+     if(!base)throw Error('목록을 다시 열고 편집해 주세요.');
+     baseline.set(after.id,base.raw);versions.set(after.id,base.revision);
+     if(base.epoch)epochs.add(base.epoch);
+    }
+    edits.set(after.id,JSON.stringify(after));
+   }
+   const previousIndex=await list();
+   let saved;
+   try{
+    if(entity){
+     let route=await entity.settled();
+     if(!route.n){await entity.migrate({n:0,head:null,items:new Map()});route=await entity.settled();}
+     const epoch=route.v?.entity?.epoch;
+     if(!epoch||[...epochs].some(e=>e!==epoch))throw Error('저장 경로가 변경되었습니다. 새로고침해 주세요.');
+     // 삭제했던 이름을 다시 만들 때도 삭제 개정을 확인한다.
+     const added=new Set([...edits.keys()].filter(id=>!baseline.has(id)));
+     if(added.size){
+      const current=await entity.snapshot(route,added);
+      for(const id of added)if(!current.items.has(id))versions.set(id,current.versions.get(id));
+     }
+     saved=await entity.save(epoch,baseline,edits,versions,true);
+    }else{
+     const writer=miModuleStore(type,app,MI_STORE);
+     const current=new Map((await writer.load()).map(row=>[row.id,JSON.stringify(row)]));
+     for(const id of edits.keys())if(current.get(id)!==baseline.get(id))throw Error('다른 편집이 저장되었습니다. 목록을 다시 열어 비교해 주세요.');
+     await writer.save(changes.map(change=>change.after));
+    }
+   }catch(error){clear();throw error;}
+   const next=new Map((index?await index:previousIndex).map(row=>[row.id,row]));
+   for(const [id,raw] of edits){
+    const revision=saved?.versions.get(id),row=capture(raw,revision,saved?.epoch);
+    bodies.set(id,Promise.resolve(row));
+    next.set(id,{id,title:row.title,revision,page:saved?.pages.get(id),...MI_ENTITY.contentInfo(row)});
+   }
+   index=Promise.resolve([...next.values()]);
+  }
+  const repo={list,get,save};stores.set(type,repo);return repo;
+ }
+ const key=value=>String(value).normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+ const statuses=['초안','검토','게시','재확인 필요'];
+ function status(row){
+  const due=new Date(row.updated);due.setFullYear(due.getFullYear()+1);
+  return Date.now()>=due.getTime()?'재확인 필요':row.status||'초안';
+ }
+ function draft(id,title,fields={}){
+  const now=new Date().toISOString();
+  return {id,title,status:'초안',created:now,updated:now,...fields};
+ }
+ async function use(type,id){
+  const repo=open(type),before=await repo.get(id);
+  if(before)await repo.save([{before,after:{...before,uses:(Number(before.uses)||0)+1,lastUsed:new Date().toISOString()}}]);
+ }
+ return {init,open,key,draft,status,statuses,use};
+})();
+
+</script>
+<script>
+/* 목록은 작은 색인을, 편집기는 선택한 항목의 본문만 읽는다. */
+function miContentLibrary(c){
+ const {esc,A}=c,types=MI_ENTITY.contentTypes,stages=MI_DATA.STAGES;
+ const button=(cmd,label)=>'<button type="button" class="btn sm" data-lib="'+esc(cmd)+'">'+esc(label)+'</button>';
+ const input=(name,label,value='',area=false)=>'<label class="stack">'+label+
+  (area?'<textarea class="in" rows="3" name="'+name+'">'+esc(value)+'</textarea>':'<input class="in" name="'+name+'" value="'+esc(value)+'">')+'</label>';
+ function dialog(title,html,onClick){
+  c.openModal('<div class="m-h"><h2>'+esc(title)+'</h2><span class="sp"></span><button class="btn sm"'+A('closemodal')+'>닫기</button></div>'+
+   '<div class="m-b stack" data-library>'+html+'<div role="status" class="t3" data-lib-status></div></div>',modal=>{
+   const panel=modal.querySelector('[data-library]');
+   panel.addEventListener('click',async event=>{
+    const b=event.target.closest('[data-lib]');if(!b||panel.inert)return;
+    panel.inert=true;
+    try{await onClick(b.dataset.lib,panel);}
+    catch(error){panel.querySelector('[data-lib-status]').textContent=error.message;}
+    finally{panel.inert=false;}
+   });
+  });
+  return c.modal.querySelector('[data-library]');
+ }
+ const active=panel=>panel.isConnected&&c.modal.classList.contains('on');
+ async function request(title){
+  const repo=MI_CONTENT.open('term'),key=MI_CONTENT.key(title);
+  const id=(await repo.list()).find(r=>MI_CONTENT.key(r.title)===key)?.id||key,before=await repo.get(id);
+  if(before?.body)return false;
+  const row=before||MI_CONTENT.draft(id,title,{body:''});
+  await repo.save([{before,after:{...row,requested:(Number(row.requested)||0)+1}}]);
+  return true;
+ }
+ async function library(type='term',refresh=false){
+  const repo=MI_CONTENT.open(type);
+  let rows=[];
+  const panel=dialog('공유 콘텐츠', '<div class="row-f">'+Object.entries(types).map(([k,l])=>button('tab/'+k,l)).join('')+'</div>'+
+   '<div class="h2">'+types[type]+'<span class="sp"></span>'+button('add','새 항목')+button('reload','새로고침')+'</div>'+
+   (type==='term'?'<div class="row-f">'+button('pack','기본 용어 50개 가져오기')+button('paste','엑셀 붙여넣기')+'</div>':'')+
+   '<input class="in" aria-label="콘텐츠 찾기" placeholder="이름으로 찾기"><div data-lib-list>불러오는 중…</div>',async(cmd,p)=>{
+    if(cmd.startsWith('tab/'))return library(cmd.slice(4));
+    if(cmd==='reload')return library(type,true);
+    if(cmd==='add')return editor(type,null);
+    if(cmd==='paste')return paste();
+    if(cmd==='request'){await request(p.querySelector('input').value.trim());return library(type);}
+    if(cmd==='pack'){
+     const latest=await repo.list(true),byName=new Map(latest.map(r=>[MI_CONTENT.key(r.title),r]));
+     const changes=[];
+     for(const row of miTermPack()){
+      const match=byName.get(row.id);
+      if(!match){changes.push({before:null,after:row});continue;}
+      if(match.requested){const before=await repo.get(match.id);if(before&&!before.body)changes.push({before,after:{...before,...row,id:before.id}});}
+     }
+     await repo.save(changes);c.toast('기본 용어 '+changes.length+'개를 추가했습니다.');
+     if(active(p))return library(type,false);return;
+    }
+    if(cmd.startsWith('edit/')){
+     const before=await repo.get(cmd.slice(5));if(active(p)&&before)return editor(type,before);
+    }
+   });
+  function draw(){
+   const query=panel.querySelector('input').value.trim(),found=rows.filter(r=>MI_CONTENT.key(r.title).includes(MI_CONTENT.key(query)));
+   panel.querySelector('[data-lib-list]').innerHTML=found.map(r=>'<div class="row-f">'+button('edit/'+r.id,r.title)+'<span class="t3">'+esc(MI_CONTENT.status(r))+(r.requested?' · 뜻 요청 '+Number(r.requested):'')+'</span></div>').join('')||
+    '<div class="t3">일치하는 항목이 없습니다.</div>'+(query&&type==='term'?button('request','뜻 요청'):'');
+  }
+  try{rows=await repo.list(refresh);if(active(panel)){draw();panel.querySelector('input').addEventListener('input',draw);}}
+  catch(error){if(active(panel))panel.querySelector('[data-lib-list]').textContent=error.message;}
+ }
+ function editor(type,before,seed={},back=()=>library(type,false)){
+  const row=before||seed,repo=MI_CONTENT.open(type),exit=type==='exit';
+  const titleLabel=exit?'검사 방식':type==='faq'?'질문':'이름',bodyLabel=type==='term'?'뜻':type==='faq'?'답변':'내용';
+  const fields=exit?stages.map((stage,i)=>input('stage'+i,stage,(row.stages?.[i]||[]).join('\n'),true)).join(''):
+   input('body',bodyLabel,row.body||'',true)+(type==='term'?input('example','우리 예',row.example||''):'');
+  dialog(types[type]+' 편집',input('title',titleLabel,row.title||'')+fields+
+   '<label>상태 <select class="in" name="status">'+MI_CONTENT.statuses.map(s=>'<option'+(s===(row.status||'초안')?' selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
+   '<div class="row-f">'+button('save','저장')+button('back','목록')+'</div>',async(cmd,p)=>{
+   if(cmd==='back')return back();
+   const val=name=>p.querySelector('[name="'+name+'"]').value.trim(),title=val('title');
+   if(!title)throw Error('이름을 입력해 주세요.');
+   const id=row.id||(exit?'method/':'')+MI_CONTENT.key(title);
+   const after={...MI_CONTENT.draft(id,title),...row,...seed,title,status:val('status'),updated:new Date().toISOString()};
+   if(exit){
+    after.stages=stages.map((_,i)=>val('stage'+i).split(/\r?\n/).map(x=>x.trim()).filter(Boolean));
+    if(!after.stages.some(a=>a.length)||after.stages.some(a=>a.length&&(a.length<3||a.length>5)))throw Error('작성할 단계마다 끝 조건을 3~5줄 입력해 주세요.');
+    // 방식 키는 스텝들이 참조하므로 수정할 수 없다.
+    if(id.startsWith('method/')&&id!=='method/'+MI_CONTENT.key(title))throw Error('방식 이름을 바꾸려면 새 항목으로 등록해 주세요.');
+   }else{
+    after.body=val('body');if(!after.body)throw Error(bodyLabel+'을 입력해 주세요.');
+    if(type==='term')after.example=val('example');
+   }
+   const collision=(await repo.list()).some(r=>r.id!==before?.id&&MI_CONTENT.key(r.title)===MI_CONTENT.key(title));
+   if(collision&&type!=='exit')throw Error('같은 이름의 항목이 있습니다.');
+   await repo.save([{before,after}]);c.toast('저장했습니다.');if(active(p))return back();
+  });
+ }
+ function paste(){
+  const repo=MI_CONTENT.open('term');
+  const panel=dialog('용어 엑셀 붙여넣기',input('tsv','용어 · 뜻 · 우리 예 (선택)','',true)+'<div data-paste-preview></div>'+
+   '<div class="row-f">'+button('save','초안으로 가져오기')+button('back','목록')+'</div>',async(cmd,p)=>{
+    if(cmd==='back')return library();
+    const imported=parse(p),latest=await repo.list(true),byTitle=new Map(latest.map(r=>[MI_CONTENT.key(r.title),r]));
+    const changes=[];
+    for(const row of imported){
+     const found=byTitle.get(row.id),before=found?await repo.get(found.id):null;
+     if(before?.body)throw Error('이미 풀이가 있는 용어입니다 · '+row.title);
+     changes.push({before,after:{...before,...row,id:before?.id||row.id}});
+    }
+    await repo.save(changes);c.toast(changes.length+'개를 초안으로 저장했습니다.');if(active(p))return library('term',false);
+   });
+  function parse(p){
+   const rows=MI_IMPORT.parse(p.querySelector('textarea').value).rows;
+   if(!rows.length)throw Error('엑셀에서 복사한 범위를 붙여넣으세요.');
+   const names=[['용어','이름','term'],['뜻','풀이','정의','내용','설명','definition'],['우리예','우리예시','예','예시','example']];
+   const header=rows[0].map(x=>MI_CONTENT.key(x).replace(/\s/g,''));
+   let [t,b,e]=names.map(aliases=>header.findIndex(v=>aliases.includes(v)));
+   if(t>=0&&b>=0)rows.shift();else [t,b,e]=[0,1,2];
+   const ids=new Set();
+   if(!rows.length)throw Error('가져올 행이 없습니다.');
+   return rows.map((r,i)=>{
+    const title=r[t],body=r[b],id=MI_CONTENT.key(title||'');
+    if(r.length>3||!title||!body||ids.has(id))throw Error((i+1)+'번째 행의 열 수, 용어, 뜻 또는 중복을 확인하세요.');
+    ids.add(id);return MI_CONTENT.draft(id,title,{body,example:r[e]||''});
+   });
+  }
+  panel.querySelector('textarea').addEventListener('input',()=>{
+   const preview=panel.querySelector('[data-paste-preview]');
+   try{const rows=parse(panel);preview.textContent=rows.length+'개 · '+rows[0].title+' — '+rows[0].body;}
+   catch(error){preview.textContent=error.message;}
+  });
+ }
+ return {library,editor,request};
+}
+
+</script>
+<script>
+/* 일반 용어의 예문은 예시 공정을 위해 작성했다. 가져오기 전에는 공유 목록을 채우지 않는다. */
+function miTermPack(){
+ const lines=`DF|암시야 검사는 정반사광을 제외하고 산란광을 모아 표면 특징을 본다.|평탄한 시편 위의 입자가 밝게 나타나는지 본다.
+BF|명시야 검사는 직접 반사되거나 투과된 빛을 배경으로 패턴의 대비를 본다.|밝은 배경에서 선의 끊김을 살핀다.
+IR|적외선은 가시광보다 파장이 긴 빛이다. 재료와 파장에 따라 투과 깊이가 달라진다.|투과 가능한 시편의 내부 정렬 마크를 본다.
+TTV|두께를 측정한 영역에서 최댓값과 최솟값의 차이다.|한 웨이퍼의 측정점들로 두께 범위를 구한다.
+TSV|실리콘을 관통해 위아래 회로를 잇는 전기 연결 구조다.|단면에서 관통 전극의 형상을 확인한다.
+CMP|화학 반응과 기계적 연마를 함께 써서 표면을 평탄하게 만든다.|연마 전후의 단차를 비교한다.
+CD|패턴에서 관리하는 핵심 치수다.|같은 위치의 선폭을 반복 측정한다.
+Overlay|서로 다른 층에 만든 패턴 사이의 위치 어긋남이다.|두 층의 마크 중심 차이를 구한다.
+SEM|전자빔으로 표면을 주사하고 발생한 신호로 영상을 얻는다.|미세 패턴의 가장자리를 관찰한다.
+AFM|미세 탐침과 표면 사이의 상호작용으로 표면 형상을 측정한다.|작은 영역의 높이 지도를 만든다.
+FOV|한 번의 관찰로 볼 수 있는 시야 범위다.|배율을 바꾼 뒤 마크가 시야 안에 있는지 본다.
+ROI|영상이나 데이터에서 분석 대상으로 정한 영역이다.|마크 주변만 골라 평균 밝기를 구한다.
+SNR|관측 신호의 크기를 잡음과 비교한 비다.|같은 패턴에서 조명별 검출 신호를 비교한다.
+NA|광학계가 빛을 받아들이는 각도와 매질의 굴절률로 정하는 개구수다.|렌즈를 바꿀 때 분해능과 초점 깊이를 확인한다.
+DOF|정한 선명도 기준을 만족하는 물체 쪽 깊이 범위다.|높이가 다른 패턴이 함께 선명한지 본다.
+PSF|점 물체가 영상에서 어떻게 퍼져 보이는지 나타내는 함수다.|작은 광점의 영상 폭을 비교한다.
+MTF|공간 주파수에 따라 영상의 대비가 얼마나 전달되는지 나타낸다.|서로 다른 간격의 줄무늬 대비를 비교한다.
+PPID|설비에서 실행할 공정 프로그램을 구별하는 식별자다.|선택한 레시피의 식별자를 작업 기록에 남긴다.
+Lot|한 단위로 묶어 처리하고 추적하는 시편이나 제품의 집합이다.|검사 결과를 같은 묶음의 이력과 연결한다.
+STEP|공정 흐름에서 구분해 기록하는 작업 단계다.|측정이 어느 공정 직후인지 기록한다.
+STEP DESC|공정 단계가 어떤 작업인지 설명하는 이름이다.|단계 코드 옆에 연마 후 검사를 적는다.
+EQP TYPE|설비를 기능이나 방식으로 구분한 종류다.|광학 검사와 두께 계측 설비를 구분한다.
+웨이퍼|반도체 소자를 만드는 얇은 기판이다.|한 기판 위의 여러 위치를 측정한다.
+다이|웨이퍼에서 개별 칩에 해당하는 단위다.|중앙과 가장자리 다이의 결과를 비교한다.
+레시피|설비가 작업을 수행하는 조건과 순서를 정한 설정이다.|조명 조건을 바꾼 새 버전을 기록한다.
+샘플링|전체 대상에서 관찰하거나 측정할 일부를 고르는 과정이다.|중앙과 가장자리에서 측정 위치를 고른다.
+교정|표준이 제공하는 값과 계기의 지시값 사이의 관계를 불확도와 함께 정한다.|기준 시편을 측정해 지시값과 비교한다.
+분해능|측정 시스템이 구별할 수 있는 가장 작은 값의 차이다.|서로 가까운 두 선이 분리되어 보이는지 확인한다.
+반복성|동일한 조건에서 반복 측정한 값들이 서로 가까운 정도다.|한 작업자가 같은 시편의 한 점을 반복 측정한다.
+재현성|작업자나 장비 등 지정한 조건을 바꿔 측정한 값들이 서로 가까운 정도다.|두 장비의 반복 측정 결과를 비교한다.
+편향|반복 측정값의 평균과 기준값 사이의 차이다.|기준 단차와 측정 평균의 차이를 구한다.
+측정불확도|측정량에 부여할 수 있는 값들의 퍼짐을 나타내는 모수다.|교정과 반복 측정에서 온 불확도 성분을 기록한다.
+정밀도|정한 조건에서 반복 측정값들이 서로 가까운 정도다.|평균과 함께 측정 표준편차를 기록한다.
+검출한계|정한 판정 조건에서 검출할 수 있는 최소 수준이다.|약한 신호와 바탕 잡음을 비교한다.
+SPC|통계적 방법으로 공정의 변동과 변화를 관찰하는 활동이다.|시간 순서대로 측정값을 관리도에 표시한다.
+UCL|관리도에서 관측 통계량의 통상적인 변동을 판단하는 위쪽 관리 한계다.|관리 상한을 넘은 시점의 작업 이력을 살핀다.
+LCL|관리도에서 관측 통계량의 통상적인 변동을 판단하는 아래쪽 관리 한계다.|평균값이 관리 하한 아래로 내려간 구간을 본다.
+USL|제품이나 공정의 요구사항으로 정한 규격 상한이다.|두께 측정값이 허용 상한 이내인지 확인한다.
+LSL|제품이나 공정의 요구사항으로 정한 규격 하한이다.|선폭이 허용 하한보다 작은지 확인한다.
+표준편차|값들이 평균 주변에 얼마나 퍼져 있는지를 원래 단위로 나타낸다.|반복 측정값의 산포를 길이 단위로 적는다.
+중앙값|값을 순서대로 놓았을 때 가운데에 해당하는 값이다.|밝기 분포의 대표값을 구한다.
+이상값|다른 관측값들과 비교해 유난히 멀리 떨어진 값이다.|제외 여부를 결정하기 전에 원본 영상을 확인한다.
+오경보|정상 대상을 결함으로 판정한 경우다.|검출 좌표의 원본 영상과 판정 근거를 대조한다.
+미검출|실제 존재하는 결함을 검사에서 찾아내지 못한 경우다.|기준 시편에서 빠진 결함 좌표를 찾는다.
+파티클|표면에 붙거나 공정 환경에 떠 있는 작은 입자다.|세정 전후 같은 위치의 입자를 비교한다.
+보이드|재료나 접합부 안에 생긴 빈 공간이다.|접합면 영상에서 빈 영역의 분포를 본다.
+디싱|연마 뒤 특정 재료 영역이 주변보다 오목하게 파이는 현상이다.|배선 중앙과 주변 절연막의 높이를 비교한다.
+거칠기|표면의 미세한 높이 변화를 정한 범위와 기준에 따라 나타낸 값이다.|같은 평가 길이로 두 면의 거칠기를 비교한다.
+단차|서로 다른 두 표면 사이의 높이 차이다.|기준 영역과 패턴 상부의 평균 높이를 비교한다.
+한도견본|허용 여부의 경계를 판단할 때 대조하는 기준 견본이다.|검사 영상의 자국을 기준 견본과 비교한다.`;
+ return lines.split('\n').map(line=>{
+  const [title,body,example]=line.split('|');
+  return MI_CONTENT.draft(MI_CONTENT.key(title),title,{body,example});
+ });
+}
+
+</script>
+<script>
+const MI_NEWHIRE=(()=>{
+ let c,library,readTerms,anchor,hideTimer,showTimer,ticket=0;
+ const seenUse=new Set();
+ const weeks=[
+  ['공정 한 바퀴 · 계측 첫걸음 1~3단원 · 버디와 설비 투어','용어 30개 읽기 · 질문 5개','mod-learn'],
+  ['담당 제품 스텝 카드 10개 · 선배 셋업 2건 참관','스텝 설명 1개를 내 말로 요약','product'],
+  ['부 담당으로 셋업 1건을 검증까지 진행','해당 셋업 체크리스트 완료','product'],
+  ['버디 검토로 요청 3건 회신 · 지식 카드 1개 작성','스킬 수준 1 → 2 확인','requests']
+ ];
+ const examples=[
+  ['검사할 특징을 정한다','대상 위치를 표시한다','측정 결과의 판정 기준을 기록한다'],
+  ['시편 식별자를 확인한다','입고 위치를 기록한다','검사 가능한 상태인지 확인한다'],
+  ['조건을 레시피에 기록한다','기준 시편으로 실행한다','저장한 버전을 확인한다'],
+  ['반복 측정 결과를 비교한다','기준 시편의 판정을 확인한다','검증 결과를 기록한다'],
+  ['공정과 레시피의 연결을 확인한다','호출된 버전을 대조한다','시험 실행 결과를 기록한다'],
+  ['Lot별 결과를 확인한다','열린 이슈를 확인한다','연속 무이슈 Lot 기록을 대조한다']
+ ];
+ const attr=(k,v)=>' '+k+'="'+c.esc(String(v??''))+'"';
+ const ui=(cmd,text)=>'<button type="button" class="btn sm"'+c.A('nh:'+cmd)+'>'+c.esc(text)+'</button>';
+ const libraryButton=text=>ui('library',text);
+ const flags=name=>c.prefs.get('nh.'+(c.plain?'plain.':'demo.')+name,[]);
+ function writeFlags(name,list){c.prefs.set('nh.'+(c.plain?'plain.':'demo.')+name,list);}
+ function toggle(name,key,on){
+  const set=new Set(flags(name));if(on)set.add(key);else set.delete(key);
+  writeFlags(name,[...set]);
+ }
+ function term(name,label=name,focus=true){
+  const key=MI_CONTENT.key(name);
+  if(!readTerms)readTerms=new Set(flags('read'));
+  return '<span class="term'+(readTerms.has(key)?' nh-read':'')+'"'+attr('data-t',name)+(focus?' tabindex="0"':'')+'>'+c.esc(label)+'</span>';
+ }
+ function scope(method,step,ver,process){
+  return attr('data-nh-method',method)+attr('data-nh-step',step)+attr('data-nh-ver',ver)+attr('data-nh-process',process);
+ }
+ function stage(i){return attr('data-nh-stage',i)+attr('aria-label',MI_DATA.STAGES[i]+' 끝 조건');}
+ function hide(){
+  ++ticket;clearTimeout(hideTimer);clearTimeout(showTimer);
+  if(anchor)anchor.removeAttribute('aria-describedby');anchor=null;
+  c.tip.classList.remove('on');c.tip.replaceChildren();
+ }
+ function place(node,html){
+  c.tip.innerHTML=html;c.tip.classList.add('on');node.setAttribute('aria-describedby',c.tip.id);
+  const r=node.getBoundingClientRect(),host=c.host.getBoundingClientRect(),tip=c.tip.getBoundingClientRect();
+  c.tip.style.left=Math.max(0,Math.min(r.left-host.left,host.width-tip.width-6))+'px';
+  const below=r.bottom-host.top+4;
+  c.tip.style.top=Math.max(0,below+tip.height<=host.height?below:r.top-host.top-tip.height-3)+'px';
+ }
+ async function showTerm(node,valid){
+  const name=node.dataset.t,key=MI_CONTENT.key(name),repo=MI_CONTENT.open('term'),rows=await repo.list();
+  const match=rows.find(r=>MI_CONTENT.key(r.title)===key);
+  const row=match&&await repo.get(match.id);
+  if(!valid())return;
+  const demo=!c.plain&&Object.hasOwn(MI_DATA.glossary,name)&&MI_DATA.glossary[name];
+  const body=row?.body||demo?.[1];
+  if(!body){
+   place(node,'<b>'+c.esc(name)+'</b><div class="t3">등록된 풀이가 없습니다.</div>'+ui('request','뜻 요청'));
+   return;
+  }
+  place(node,'<b>'+c.esc(row?.title||demo[0])+'</b>'+c.esc(body)+'<div class="ex2">'+c.esc(row?.example||demo?.[2]||'')+'</div>'+
+   (row?'<span class="t3">'+c.esc(MI_CONTENT.status(row))+'</span>':''));
+  if(!readTerms)readTerms=new Set(flags('read'));
+  if(!readTerms.has(key)){toggle('read',key,true);readTerms.add(key);}
+  for(const el of c.host.querySelectorAll('[data-t]'))if(MI_CONTENT.key(el.dataset.t)===key)el.classList.add('nh-read');
+  if(row&&!seenUse.has(row.id)){
+   seenUse.add(row.id);
+   MI_CONTENT.use('term',row.id).catch(error=>{seenUse.delete(row.id);c.toast('용어 사용 기록 · '+error.message);});
+  }
+ }
+ function context(node){
+  const parent=node.closest('[data-nh-method]');
+  return {method:parent.dataset.nhMethod||'공통',step:parent.dataset.nhStep,ver:parent.dataset.nhVer,
+   process:parent.dataset.nhProcess,i:Number(node.dataset.nhStage)};
+ }
+ async function exits({method,step}){
+  const repo=MI_CONTENT.open('exit');
+  const [base,own]=await Promise.all([repo.get('method/'+MI_CONTENT.key(method)),step?repo.get('step/'+step):null]);
+  return {base,own,repo};
+ }
+ async function advanced(method,step,previous,selector){
+  if(c.prefs.get('reduceGuidance',false))return;
+  const button=c.host.querySelector(selector);
+  if(!button)return;
+  try{
+   const {base,own}=await exits({method,step});
+   if(!button.isConnected||button.nextElementSibling?.hasAttribute('data-nh-prompt')||
+      own?.stages?.[previous]?.length||base?.stages?.[previous]?.length)return;
+   const prompt=document.createElement('button');
+   prompt.className='btn ghost sm landing-guide';prompt.type='button';prompt.textContent='끝 조건 남기기';prompt.dataset.nhPrompt='';
+   prompt.onclick=()=>library.editor('exit',base,{id:'method/'+MI_CONTENT.key(method),title:method});
+   button.after(prompt);
+  }catch(error){console.warn('선택 안내용 끝 조건 조회 실패',error);}
+ }
+ function checkId(x,line){return JSON.stringify([x.step,x.i,line]);}
+ async function showStage(node,valid,selected){
+  const x=context(node),{own,base}=await exits(x);
+  if(!valid())return;
+  if(selected!==undefined)x.i=selected;
+  const source=own?.stages?.[x.i]?.length?own:base,lines=source?.stages?.[x.i];
+  const checked=new Set(flags('exit'));
+  const detail=(lines||examples[x.i]).map(line=>'<label class="nh-line">'+
+   (x.step?'<input type="checkbox"'+attr('data-nh-check',checkId(x,line))+(checked.has(checkId(x,line))?' checked':'')+'>':'')+c.esc(line)+'</label>').join('');
+  const changed=source===own&&own&&((own.ver&&own.ver!==x.ver)||(own.process&&own.process!==x.process));
+  const state=source&&(changed?'재확인 필요':MI_CONTENT.status(source));
+  const choose='<select aria-label="끝 조건 단계" data-nh-choose>'+MI_DATA.STAGES.map((s,i)=>'<option value="'+i+'"'+(i===x.i?' selected':'')+'>'+s+'</option>').join('')+'</select>';
+  place(node,'<b>'+c.esc(x.method)+' · '+choose+'</b><div class="t3">'+(lines?'끝 조건 · '+c.esc(state):'작성 예시')+'</div>'+detail+
+   (x.i===5?'<div class="row-f">무이슈 Lot '+Math.min(3,own?.lots?.length||0)+'/3 '+(x.step?ui('lots','Lot 기록'):'')+'</div>':'')+
+   '<div class="row-f">'+ui('method',lines?'방식 조건 편집':'끝 조건 남기기')+(x.step?ui('override','이 스텝 조건'):'')+'</div>');
+ }
+ async function show(node){
+  if(!node?.isConnected)return;
+  hide();anchor=node;const seq=ticket,valid=()=>seq===ticket&&node.isConnected;
+  try{
+   if(node.hasAttribute('data-nh-stage'))await showStage(node,valid);else await showTerm(node,valid);
+  }catch(error){if(valid())place(node,c.esc(error.message)+' '+ui('retry','다시 읽기'));}
+ }
+ function bind(context){
+  c=context;MI_CONTENT.init(c);library=miContentLibrary(c);
+  c.tip.id='mi-content-tip';
+  const selector='[data-t],[data-nh-stage]';
+  function enter(e){
+   if(c.tip.contains(e.target)){clearTimeout(hideTimer);return;}
+   const node=e.target.closest(selector);if(!node)return;
+   clearTimeout(hideTimer);
+   if(node===anchor)return;
+   clearTimeout(showTimer);showTimer=setTimeout(()=>show(node),e.type==='focusin'?0:120);
+  }
+  function leave(e){
+   if(!e.target.closest(selector)&&!c.tip.contains(e.target))return;
+   if(c.tip.contains(e.relatedTarget)||anchor?.contains(e.relatedTarget))return;
+   clearTimeout(showTimer);clearTimeout(hideTimer);hideTimer=setTimeout(hide,230);
+  }
+  c.host.addEventListener('mouseover',enter);c.host.addEventListener('mouseout',leave);
+  c.host.addEventListener('focusin',enter);c.host.addEventListener('focusout',leave);
+  c.host.addEventListener('click',e=>{
+   const node=e.target.closest(selector);
+   if(node&&!e.target.closest('button,[data-a],a'))show(node);
+   else if(!c.tip.contains(e.target))hide();
+  });
+  c.tip.addEventListener('change',e=>{
+   if(e.target.hasAttribute('data-nh-check'))toggle('exit',e.target.dataset.nhCheck,e.target.checked);
+   if(e.target.hasAttribute('data-nh-choose')&&anchor){
+    const seq=++ticket,node=anchor;
+    showStage(node,()=>seq===ticket&&node.isConnected,Number(e.target.value)).catch(error=>c.toast(error.message));
+   }
+  });
+  window.addEventListener('hashchange',hide);
+ }
+ function checklist(){
+  const done=new Set(flags('weeks'));
+  return '<section class="card"><div class="h2">첫 30일 체크리스트<span class="sp"></span>'+weeks.filter((_,i)=>done.has(String(i))).length+'/4</div>'+
+   weeks.map(([task,end,path],i)=>'<div class="row-f"><button class="btn sm" aria-pressed="'+done.has(String(i))+'"'+c.A('nh:week/'+i)+'>'+ (done.has(String(i))?'☑':'☐')+' '+(i+1)+'주</button><div class="mn">'+task+'<div class="t3">'+end+'</div></div>'+
+   '<button class="btn ghost sm"'+c.A('go:'+(path==='product'?(c.products()[0]?'product/'+c.products()[0].id:'overview'):path))+' aria-label="'+(i+1)+'주 바로가기">열기</button></div>').join('')+'</section>';
+ }
+ async function fillList(panel,refresh=false){
+  try{
+   const [terms,tpls]=await Promise.all(['term','tpl'].map(t=>MI_CONTENT.open(t).list(refresh)));
+   if(!panel.isConnected)return;
+   const top=terms.filter(r=>r.requested>0).sort((a,b)=>b.requested-a.requested||a.title.localeCompare(b.title)).slice(0,5);
+   const cutoff=new Date();cutoff.setMonth(cutoff.getMonth()-6);
+   const old=[...terms.map(row=>['term',row]),...tpls.map(row=>['tpl',row])].filter(([,r])=>!r.requested&&Date.parse(r.lastUsed||r.created)<cutoff);
+   panel.innerHTML=top.map(r=>'<div class="row-f">'+ui('edit/term/'+r.id,r.title)+'<span class="t3">뜻 요청 '+Number(r.requested)+'</span></div>').join('')+
+    old.map(([t,r])=>'<div class="row-f">'+ui('edit/'+t+'/'+r.id,r.title)+'<span class="t3">6개월간 사용 없음 · 지울까요?</span></div>').join('')||
+    '<span class="t3">채울 항목이 없습니다.</span>';
+  }catch(error){if(panel.isConnected)panel.textContent=error.message;}
+ }
+ function fillWidget(){
+  requestAnimationFrame(()=>{const panel=c.host.querySelector('[data-nh-fill]');if(panel)fillList(panel);});
+  return '<section class="card"><div class="h2">채울 것<span class="sp"></span>'+ui('fill','새로고침')+'</div><div data-nh-fill>불러오는 중…</div></section>';
+ }
+ async function action(cmd,node){
+  try{
+   if(cmd.startsWith('meaning/')){
+    const requested=await library.request(cmd.slice(8));
+    c.toast(requested?'뜻 요청을 남겼습니다.':'공유 용어에 풀이가 있습니다.');return;
+   }
+   if(cmd==='library'){hide();return await library.library();}
+   if(cmd==='fill')return await fillList(c.host.querySelector('[data-nh-fill]'),true);
+   if(cmd.startsWith('week/')){const key=cmd.slice(5);toggle('weeks',key,!flags('weeks').includes(key));c.render(true);return;}
+   if(cmd.startsWith('edit/')){
+    const [,type,...parts]=cmd.split('/'),before=await MI_CONTENT.open(type).get(parts.join('/'));
+    if(before)library.editor(type,before);return;
+   }
+   const target=anchor;if(!target)return;
+   if(cmd==='retry')return await show(target);
+   if(cmd==='request'){
+    if(node)node.disabled=true;await library.request(target.dataset.t);hide();c.toast('뜻 요청을 남겼습니다.');return;
+   }
+   const x=context(target);hide();
+   const {own,base,repo}=await exits(x);
+   const seed={id:'step/'+x.step,title:x.method+' · '+x.step,ver:x.ver,process:x.process};
+   if(cmd==='method'||cmd==='override'){
+    const shared=cmd==='method',row=shared?base:own;
+    library.editor('exit',row,shared?{id:'method/'+MI_CONTENT.key(x.method),title:x.method}:seed);
+   }else if(cmd==='lots'){
+    c.openModal('<div class="m-h"><h2>연속 무이슈 Lot 기록</h2></div><div class="m-b"><label>확인한 Lot 이름 (한 줄에 하나)<textarea class="in" rows="4">'+c.esc((own?.lots||[]).join('\n'))+'</textarea></label><div role="status"></div></div>'+
+     '<div class="m-f"><button class="btn pri" data-save-lots>저장</button><button class="btn"'+c.A('closemodal')+'>닫기</button></div>',modal=>{
+     const save=modal.querySelector('[data-save-lots]');save.onclick=async()=>{
+      const lots=modal.querySelector('textarea').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+      if(new Set(lots).size!==lots.length){modal.querySelector('[role=status]').textContent='중복된 Lot 이름을 확인하세요.';return;}
+      save.disabled=true;
+      try{await repo.save([{before:own,after:{...(own||MI_CONTENT.draft(seed.id,seed.title,seed)),lots}}]);if(save.isConnected)c.closeModal();c.toast('Lot 기록을 저장했습니다.');}
+      catch(error){if(save.isConnected){modal.querySelector('[role=status]').textContent=error.message;save.disabled=false;}}
+     };
+    });
+   }
+  }catch(error){if(node)node.disabled=false;c.toast(error.message);}
+ }
+ return {bind,term,scope,stage,action,checklist,fillWidget,libraryButton,advanced};
 })();
 
 </script>
@@ -6736,6 +7279,7 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
  function draw() {
   list.innerHTML = '<div class="pg">앱 데이터</div>'+local.map(rowHtml).join('')+
    (!local.length?'<div class="pg">'+(query?'일치하는 앱 항목이 없습니다':'검색어를 입력하세요')+'</div>':'')+
+   (query&&!localMatches.length?'<button class="btn sm landing-guide" data-find="meaning">뜻 요청</button>':'')+
    (local.length<localMatches.length?'<button class="btn sm" data-find="more">앱 결과 더 보기</button>':'')+
    '<div class="pg">Confluence</div>'+remote.map((r,i)=>rowHtml(r,i+local.length)).join('')+
    '<div class="pg" role="status">'+esc(message)+'</div>'+
@@ -6836,6 +7380,7 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   if (button.hasAttribute('data-row')) {choose(Number(button.dataset.row));return;}
   const action=button.dataset.find;
   if (action==='close') {close();return;}
+  if (action==='meaning') {close();act('nh:meaning/'+query);return;}
   if (action==='space' || action==='all') {
    scope=action;
    for (const b of panel.querySelectorAll('.seg button')) b.setAttribute('aria-pressed',String(b===button));
@@ -8084,9 +8629,9 @@ function tile(k,sm){var t=KT[k]||KT.req;return '<span class="tile '+t[0]+(sm?' s
 function chip(t,c,dot){return '<span class="chip '+(c||'')+'">'+(dot?'<i></i>':'')+esc(t)+'</span>';}
 var STN={red:['위험','c-red'],orange:['주의','c-orange'],green:['정상','c-green']};
 function stChip(st){var s=STN[st]||STN.green;return chip(s[0],s[1],true);}
-function term(k,label){return '<span class="term" data-t="'+esc(k)+'">'+esc(label||k)+'</span>';}
+function term(k,label){return MI_NEWHIRE.term(k,label||k);}
 function bar(pct,cls,plan){return '<div class="bar '+(cls||'')+'"><i data-w="'+pct+'"></i>'+(plan!=null?'<b style="left:'+plan+'%" title="계획 '+plan+'%"></b>':'')+'</div>';}
-function stg(n,cls){var h='<span class="stg '+(cls||'')+'">';for(var i=0;i<6;i++)h+='<i class="'+(i<=n?'on':'')+'"></i>';return h+'</span>';}
+function stg(n,cls,x){var h='<span class="stg '+(cls||'')+'"'+(x?MI_NEWHIRE.scope(x.m,x.uid||x.key,x.ver,x.name):'')+'>';for(var i=0;i<6;i++)h+='<i class="'+(i<=n?'on':'')+'"'+(x?MI_NEWHIRE.stage(i):'')+'></i>';return h+'</span>';}
 
 /* ── 지도 계산 ── */
 function ptObj(pid,r){var key=pid+'/'+r[0];var stage=Math.min(5,r[4]+(S.stageAdj[key]||0));var st=r[8]||'';if(key==='HBM4-A/2160'&&S.resolved['C-0057'])st='';
@@ -8192,6 +8737,9 @@ host.innerHTML='<div class="app"><aside class="side" aria-label="탐색"></aside
 root.appendChild(host);
 var $=function(s){return host.querySelector(s);};
 var el={side:$('.side'),tb:$('.tb'),content:$('.content'),scrim:$('.scrim'),sheet:$('.sheet'),mscrim:$('.mscrim'),modal:$('.modal'),pal:$('.pal'),toast:$('.toast'),tip:$('.tip'),pop:$('.pop'),lb:$('.lbox')};
+var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
+MI_NEWHIRE.bind({host,tip:el.tip,modal:el.modal,prefs:LS,esc,A,toast,openModal,closeModal,render,
+ plain:PLAIN,hosted:root.dataset.host==='confluence',connection:moduleConnection,products:()=>D.products});
 
 function navItem(view,label,icon,cnt,hot){if(view==='learn')view='mod-learn';var cur=(S.view===view&&(!S.arg||view==='notes'))||(view.indexOf('/')>0&&S.view+'/'+S.arg===view);
   return '<button class="ni"'+A('go:'+view)+(cur?' aria-current="page"':'')+' title="'+esc(label)+'"><span class="ic">'+I(icon)+'</span><span class="lb ell">'+esc(label)+'</span>'+(cnt!==''&&cnt!=null?'<span class="cn'+(hot?' hot':'')+'">'+esc(cnt)+'</span>':'')+'</button>';}
@@ -8408,13 +8956,15 @@ function wDaily(){return '<div class="card"><div class="h2" style="padding-botto
 function wLots(options){var L=[];D.products.map(function(pp){return pp.id;}).forEach(function(pid){pts(pid).forEach(function(x){if((x.dd!=null||x.lot)&&x.stage<4)L.push(x);});});
  L.sort(function(a,b){return a.lot&&b.lot?a.lot.localeCompare(b.lot):a.dd-b.dd;});
  return '<div class="card flush"><div class="h2 fh">Lot 도착 예정<span class="t3">· 준비 기한 = 첫 Lot 도착 − 2영업일</span></div>'+(L.length?'':'<div class="t3 landing-guide" style="padding:16px;text-align:center;font-size:12.5px">'+(D.products.length?'Lot 날짜가 있는 미완료 스텝이 없어요 · 스텝에 Lot 도착일을 넣으면 여기에 보여요':'제품을 가져오면 Lot 도착 예정이 여기에 보여요')+'</div>')+L.slice(0,options?.rows||6).map(function(x){var c=x.dd<=2?'c-red':x.dd<=5?'c-orange':'c-gray';
-  return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'')+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(x.lot?'준비 '+MI_ISSUES.due(x.lot)+' · Lot '+x.lot:ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
+  return '<div class="rw"'+A(PLAIN&&x.uid?'gridrow:'+x.uid:'step:'+x.pid+'/'+x.code)+'>'+tile('set',1)+'<div class="mn"><div class="tt"><span class="mono t3" style="font-weight:500">'+esc(x.code)+'</span><span class="ell">'+esc(productLabel(x.pid)+' · '+x.name+' · '+x.m)+'</span></div><div class="mt">'+stg(x.stage,x.st||'',x)+'<span>'+D.STAGES[x.stage]+'</span><span class="sep"></span><span>'+esc(x.who)+'</span></div></div>'+chip(x.lot?'준비 '+MI_ISSUES.due(x.lot)+' · Lot '+x.lot:ddTxt(x.dd),c)+'</div>';}).join('')+'</div>';}
 function wCases(){var L=D.cases.slice().sort(function(a,b){return mdv(b.date)-mdv(a.date);}).slice(0,3);
  return '<div class="card"><div class="h2">최근 결함 사례<span class="t3">· 이미지·원인</span><div class="acts"><button class="btn ghost sm"'+A('go:cases')+'>모두</button></div></div><div class="wcs">'+L.map(function(c){return '<button class="wci"'+A('case:'+c.id)+' title="'+esc(c.t)+'"><span class="thm">'+micro(c.img[0][0],c.img[0][2],0,c.doi)+'</span><b class="ell">'+esc(c.doi+' '+doiN(c.doi))+'</b><span class="t3 ell">'+esc(c.p+' '+c.s)+'</span></button>';}).join('')+'</div></div>';}
 function wMyprod(){return '<div class="card"><div class="h2">제품 준비율<span class="t3">· 셋업률 대 계획(세로선)</span></div>'+(D.products.length?'':'<div class="t3 landing-guide" style="padding:12px 0;font-size:12.5px">제품을 가져오면 여기에 보여요</div>')+D.products.map(function(p){var r=rate(p.id),st=pstat(p.id);return '<button class="wpr"'+A('go:product/'+p.id)+'><span class="dot d-'+st+'"></span><b class="ell">'+esc(productLabel(p.id))+'</b>'+bar(r.pct,st,p.plan)+'<span class="num">'+r.pct+'%</span></button>';}).join('')+'</div>';}
 function wVendor(){var L=D.vendors.slice().sort(function(a,b){return wait(b)-wait(a);}).slice(0,4);
  return '<div class="card flush"><div class="h2 fh">설비사 응답 대기<span class="t3">· 오래된 순</span></div>'+L.map(function(v){var w=wait(v),c=w>10?'c-red':w>5?'c-orange':'c-gray';return '<div class="rw"'+A('item:'+v.id)+'>'+tile('ven',1)+'<div class="mn"><div class="tt"><span class="ell">'+esc(v.t)+'</span></div><div class="mt"><span class="mono">'+v.id+'</span><span class="sep"></span>'+esc(v.v)+'</div></div>'+chip(w?w+'일 대기':'오늘 응답',c)+'</div>';}).join('')+'</div>';}
 var WG={
+ firstmonth:{t:'첫 30일 체크리스트',ic:'learn',d:'주차별 할 일과 끝 조건',col:'side',r:MI_NEWHIRE.checklist},
+ fillcontent:{t:'채울 것',ic:'note',d:'뜻 요청 상위 5개와 오래 쓰지 않은 콘텐츠',col:'side',r:MI_NEWHIRE.fillWidget},
  inspections:{t:'내 검사 항목',ic:'layers',d:'내가 담당하는 MI 포인트와 Lot 도착일',col:'main',
   r:()=>MI_LANDING.inspections({D,pts,productLabel,stg,esc,A,name:MI_STORE.s.name||(PLAIN?'':meOf()[0])})},
  schedule:{t:'오늘 일정',ic:'cal',d:'셋업 슬롯·방문·회의·기한을 한 줄 시간표로',col:'full',r:wSchedule},
@@ -8553,11 +9103,11 @@ VIEWS.product=function(pid){
  var F=[['all','전체'],['risk','위험·주의'],['mine','내 담당']];
  var list=all.filter(function(x){return S.prodF==='all'||(S.prodF==='risk'&&x.st)||(S.prodF==='mine'&&MI_STEP_CARD.matches(x.who,x.owners,MI_STORE.s.user,me));});
  h+='<div class="card flush"><div class="h2 fh">공정 흐름<span class="t3">· 스텝을 누르면 스텝 카드</span><div class="acts"><div class="seg">'+F.map(function(f){return '<button'+A('prodf:'+f[0])+' aria-pressed="'+(S.prodF===f[0])+'">'+f[1]+'</button>';}).join('')+'</div></div></div>';
- h+='<div class="sr t3" style="min-height:30px;cursor:default;font-size:11px;font-weight:600;background:none"><span>스텝</span><span>이름</span><span>방식</span><span>단계</span><span>담당</span><span>Lot</span><span>상태</span><span class="pv">PRP</span></div>';
+ h+='<div class="sr t3" style="min-height:30px;cursor:default;font-size:11px;font-weight:600;background:none"><span>' + term('STEP','스텝') + '</span><span>' + term('STEP DESC','이름') + '</span><span>' + term('MI 포인트','방식') + '</span><span>단계</span><span>담당</span><span>' + term('Lot','Lot') + '</span><span>상태</span><span class="pv">' + term('PRP','PRP') + '</span></div>';
  D.MODS.forEach(function(m){var rows=list.filter(function(x){return x.mod===m;});if(!rows.length)return;var hm=heat(pid)[m];
   h+='<div class="mod"><div class="mod-h"><span class="dot d-'+(hm.st==='none'?'gray':hm.st)+'"></span>'+m+'<span class="t3">'+rows.length+'</span></div>';
   rows.forEach(function(x){var sc=x.st||(x.stage>=4?'green':'');
-   h+='<div class="sr"'+A('step:'+pid+'/'+x.code+'/his')+'><span class="code">'+esc(x.code)+'</span><span class="nm ell">'+esc(x.name)+'</span><span>'+chip(x.m,'')+'</span><span class="stl">'+stg(x.stage,sc)+'<span class="ell">'+D.STAGES[x.stage]+'</span></span><span class="who">'+av(x.who)+'<span class="ell">'+esc(x.who)+'</span></span><span class="dd num"'+(x.st?' style="color:var(--'+x.st+'-t);font-weight:650"':'')+'>'+ddTxt(x.dd)+'</span><span>'+(x.st?chip(x.note||STN[x.st][0],x.st==='red'?'c-red':'c-orange'):x.note?chip(x.note,'c-gray'):'')+'</span><span class="pv mono t3">'+esc(x.ver)+'</span>'+
+   h+='<div class="sr"'+A('step:'+pid+'/'+x.code+'/his')+'><span class="code">'+esc(x.code)+'</span><span class="nm ell">'+esc(x.name)+'</span><span><span class="chip">'+MI_NEWHIRE.term(x.m,x.m,false)+'</span></span><span class="stl">'+stg(x.stage,sc,x)+'<span class="ell">'+D.STAGES[x.stage]+'</span></span><span class="who">'+av(x.who)+'<span class="ell">'+esc(x.who)+'</span></span><span class="dd num"'+(x.st?' style="color:var(--'+x.st+'-t);font-weight:650"':'')+'>'+MI_NEWHIRE.term('Lot',ddTxt(x.dd),false)+'</span><span>'+(x.st?chip(x.note||STN[x.st][0],x.st==='red'?'c-red':'c-orange'):x.note?chip(x.note,'c-gray'):'')+'</span><span class="pv mono t3">'+esc(x.ver)+'</span>'+
    '<span class="hv2">'+(x.stage<5?'<button class="btn sm"'+A('bump:'+pid+'/'+x.code)+'>'+I('up')+'단계 올리기</button>':'')+'<button class="btn sm"'+A('step:'+pid+'/'+x.code+'/prp')+'>PRP</button></span></div>';});
   h+='</div>';});
  if(!list.length)h+='<div class="t3" style="padding:24px;text-align:center">조건에 맞는 스텝이 없어요. <button class="btn ghost sm"'+A('prodf:all')+'>전체 보기</button></div>';
@@ -9045,12 +9595,12 @@ function openSheet(html){el.sheet.innerHTML=html;el.sheet.classList.add('on');el
 function closeSheet(silent){el.sheet.classList.remove('on');el.scrim.classList.remove('on');S.sheet=null;}
 function shTop(crumb,link,win){return '<div class="sh-top"><span class="t3 ell" style="font-size:12px;flex:1">'+crumb+'</span>'+(link?'<button class="ib"'+A('copylink:'+link)+' title="링크 복사">'+I('link')+'</button>':'')+(win?'<button class="ib"'+A('popout:'+win)+' title="새 창으로 열기">'+I('win')+'</button>':'')+'<button class="ib"'+A('closesheet')+' title="닫기 (Esc)">'+I('x')+'</button></div>';}
 var EASY={
- 'HBM4-A/3150':'웨이퍼 뒷면을 깎아 '+term('TSV')+' 구리 기둥 끝을 드러낸 직후('+term('Reveal','Backside Reveal')+')예요. 구리가 너무 튀어나오거나, 실리콘이 덜 깎여 남거나, 긁힌 자국이 있으면 다음 범프·본딩에서 불량이 돼요. '+term('DF','암시야(DF)')+' 검사로 표면의 작은 돌출과 파티클을 잡아요.',
- 'HBM4-A/2160':'TSV에 구리를 채운 뒤 CMP로 표면을 평평하게 깎은 직후예요. 긁힘, 구리 잔여물, 얼룩이 남으면 위에 쌓는 막이 들떠요. '+term('BF','명시야(BF)')+' 검사로 패턴과 스크래치를 봐요.',
- 'HB-TEST/1310':'위아래 웨이퍼를 붙인 직후예요. 두 웨이퍼의 구리 패드가 정확히 겹쳐야 전기가 통해요. '+term('오버레이')+' 계측으로 얼마나 어긋났는지 nm 단위로 재요.',
- 'HB-TEST/1320':'붙인 웨이퍼 사이에 빈 공간(보이드)이 생기면 접합이 약해져요. '+term('SAT')+' 초음파 검사로 접합면 안쪽을 들여다봐요.',
- 'HB-TEST/1110':'본딩 전에 구리 패드 표면을 CMP로 깎은 직후예요. 패드가 너무 오목하면('+term('디싱')+') 본딩 때 구리끼리 닿지 않아요. 그래서 nm 단위로 재요.',
- 'HBM4-A/3110':'웨이퍼를 수십 µm까지 얇게 깎은 직후예요. 두께가 고르지 않으면('+term('TTV')+') 다음 Reveal에서 TSV가 고르게 드러나지 않아요.'
+ 'HBM4-A/3150':()=>'웨이퍼 뒷면을 깎아 '+term('TSV')+' 구리 기둥 끝을 드러낸 직후('+term('Reveal','Backside Reveal')+')예요. 구리가 너무 튀어나오거나, 실리콘이 덜 깎여 남거나, 긁힌 자국이 있으면 다음 범프·본딩에서 불량이 돼요. '+term('DF','암시야(DF)')+' 검사로 표면의 작은 돌출과 파티클을 잡아요.',
+ 'HBM4-A/2160':()=>'TSV에 구리를 채운 뒤 CMP로 표면을 평평하게 깎은 직후예요. 긁힘, 구리 잔여물, 얼룩이 남으면 위에 쌓는 막이 들떠요. '+term('BF','명시야(BF)')+' 검사로 패턴과 스크래치를 봐요.',
+ 'HB-TEST/1310':()=>'위아래 웨이퍼를 붙인 직후예요. 두 웨이퍼의 구리 패드가 정확히 겹쳐야 전기가 통해요. '+term('오버레이')+' 계측으로 얼마나 어긋났는지 nm 단위로 재요.',
+ 'HB-TEST/1320':()=>'붙인 웨이퍼 사이에 빈 공간(보이드)이 생기면 접합이 약해져요. '+term('SAT')+' 초음파 검사로 접합면 안쪽을 들여다봐요.',
+ 'HB-TEST/1110':()=>'본딩 전에 구리 패드 표면을 CMP로 깎은 직후예요. 패드가 너무 오목하면('+term('디싱')+') 본딩 때 구리끼리 닿지 않아요. 그래서 nm 단위로 재요.',
+ 'HBM4-A/3110':()=>'웨이퍼를 수십 µm까지 얇게 깎은 직후예요. 두께가 고르지 않으면('+term('TTV')+') 다음 Reveal에서 TSV가 고르게 드러나지 않아요.'
 };
 function openStep(pid,code,tab){
  if(PLAIN){
@@ -9066,11 +9616,11 @@ function openStep(pid,code,tab){
  var rich=x.key==='HBM4-A/3150';
  var h='<div class="sh-h">'+shTop(esc(pid)+' › '+esc(x.mod)+' › '+esc(code),'step/'+pid+'/'+code,'step/'+pid+'/'+code+'/'+S.stepTab);
  h+='<div class="sh-t">'+esc(x.name)+' · '+esc(x.m)+'</div><div class="sh-m">'+av(x.who)+' '+esc(x.who)+'(정)'+(rich?' · '+av('정광학')+' 정광학(부) · 공정 정공정 · 설비 DF-03':' · 설비 그룹 '+esc(x.m))+'</div>';
- h+='<div class="steps">'+D.STAGES.map(function(s,i){return (i?'<span class="ln'+(i<=x.stage?' done':'')+'"></span>':'')+'<div class="s'+(i<x.stage?' done':i===x.stage?' cur':'')+'"><i>'+(i<x.stage?I('check').replace('<svg','<svg style="width:12px;height:12px;stroke-width:2.6"'):i)+'</i>'+s+'</div>';}).join('')+'</div>';
+ h+='<div class="steps"'+MI_NEWHIRE.scope(x.m,x.uid||x.key,x.ver,x.name)+'>'+D.STAGES.map(function(s,i){return (i?'<span class="ln'+(i<=x.stage?' done':'')+'"></span>':'')+'<div class="s'+(i<x.stage?' done':i===x.stage?' cur':'')+'" tabindex="0"'+MI_NEWHIRE.stage(i)+'><i>'+(i<x.stage?I('check').replace('<svg','<svg style="width:12px;height:12px;stroke-width:2.6"'):i)+'</i>'+s+'</div>';}).join('')+'</div>';
  h+='<button class="btn sm"'+A('go:mod-issues/'+MI_ISSUES.stepKey(x))+'>스텝 이슈 보기</button><button class="btn sm"'+A('go:mod-history/'+MI_ISSUES.stepKey(x))+'>활동 이력</button>';
  var openIss=issAt(pid,code).filter(function(i){return (S.issSt[i.id]||i.st)!=='종결';});
  h+='<div class="row-f" style="flex-wrap:wrap;gap:6px;margin:12px 0 4px">'+chip('Lot '+ddTxt(x.dd)+(rich?' · 12/13':''),x.st?(x.st==='red'?'c-red':'c-orange'):'c-gray')+(openIss.length?chip('열린 이슈 '+openIss.length,'c-orange'):chip('열린 이슈 없음','c-green'))+chip(rich?'PRP v3 사용 중 · v4 초안':'PRP '+x.ver,'c-blue')+(x.note&&!openIss.length?chip(x.note,'c-orange'):'')+'</div></div>';
- h+='<div class="sh-b"><div class="card" style="margin:10px 0 14px;background:var(--surface-2)"><div class="h2" style="padding-bottom:6px">'+I('bulb').replace('<svg','<svg style="width:15px;height:15px;color:var(--yellow-t)"')+'이 스텝이 하는 일<span class="t3">· 쉽게</span></div>'+(EASY[x.key]?'<p style="font-size:13px;line-height:1.7">'+EASY[x.key]+'</p><div class="t3" style="font-size:11px;margin-top:6px">AI 초안 → '+esc(x.who)+' 승인 · 12/01</div>':'<p class="t2" style="font-size:12.5px">이 스텝을 지난 웨이퍼를 '+esc(josa(x.m,'으로','로'))+' 확인해, 다음 공정으로 넘어가기 전에 이상을 걸러 내요. 쉬운 설명은 아직 승인 전이에요.</p><button class="btn sm ai" style="margin-top:8px"'+A('toast:AI가 스텝 이름·방식·연결된 지식으로 설명 초안을 만들어 담당에게 보냈어요')+'>'+I('spark')+'AI 초안 만들기</button>')+'</div>';
+ h+='<div class="sh-b"><div class="card" style="margin:10px 0 14px;background:var(--surface-2)"><div class="h2" style="padding-bottom:6px">'+I('bulb').replace('<svg','<svg style="width:15px;height:15px;color:var(--yellow-t)"')+'이 스텝이 하는 일<span class="t3">· 쉽게</span></div>'+(EASY[x.key]?'<p style="font-size:13px;line-height:1.7">'+EASY[x.key]()+'</p><div class="t3" style="font-size:11px;margin-top:6px">AI 초안 → '+esc(x.who)+' 승인 · 12/01</div>':'<p class="t2" style="font-size:12.5px">이 스텝을 지난 웨이퍼를 '+esc(josa(x.m,'으로','로'))+' 확인해, 다음 공정으로 넘어가기 전에 이상을 걸러 내요. 쉬운 설명은 아직 승인 전이에요.</p><button class="btn sm ai" style="margin-top:8px"'+A('toast:AI가 스텝 이름·방식·연결된 지식으로 설명 초안을 만들어 담당에게 보냈어요')+'>'+I('spark')+'AI 초안 만들기</button>')+'</div>';
  var tabs=[['his','이력'],['prp','PRP'],['know','결함·지식'],['req','요청']];
  h+='<div class="seg" style="margin-bottom:var(--gap)">'+tabs.map(function(t){return '<button'+A('steptab:'+t[0])+' aria-pressed="'+(S.stepTab===t[0])+'">'+t[1]+'</button>';}).join('')+'</div>';
  h+='<div id="mi-steptab">'+stepTab(x,rich)+'</div></div>';
@@ -9481,11 +10031,13 @@ function gridValue(o,field){
 function gridCell(o,field,label){
  var v=gridValue(o,field),body=esc(v),url=field==='link'&&MI_IMPORT.linkUrl(v);
  if(field==='stage')body=esc(D.STAGES[+v]);
+ if(o.r&&field==='m'&&v)body=MI_NEWHIRE.term(v,v,false);
+ if(o.r&&field==='lot'&&v)body=MI_NEWHIRE.term('Lot',v,false);
  if(field==='st')body={red:'위험',orange:'주의'}[v]||'정상';
- if(field==='ppid')body=MI_IMPORT.recipes(v).map(function(x){return chip(x,'c-gray');}).join(' ');
+ if(field==='ppid')body=MI_IMPORT.recipes(v).map(function(x){return '<span class="chip c-gray">'+MI_NEWHIRE.term('PPID',x,false)+'</span>';}).join(' ');
  var attr=' data-grid="'+esc(o.key)+'" data-field="'+field+'" aria-label="'+esc(label)+' 편집"';
  return (url?'<a class="chip c-blue" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">한도견본 ↗</a> '+MI_LANDING.external(url,A):'')+
-  '<button class="grid-cell"'+attr+'>'+(field==='link'?(url?'수정':'+ 링크'):body||'—')+'</button>';
+  '<button class="grid-cell"'+attr+(field==='stage'&&o.r?MI_NEWHIRE.scope(o.r[2],o.key,o.r[7],o.r[1])+' data-nh-stage="'+(+v)+'"':'')+'>'+(field==='link'?(url?'수정':'+ 링크'):body||'—')+'</button>';
 }
 function gridRow(p,s,at,total){
  return '<tr data-step="'+esc(s.key)+'">'+gridFields.map(function(f){return '<td>'+gridCell(s,f[0],f[1])+'</td>';}).join('')+
@@ -9514,7 +10066,7 @@ function detailTable(p,d,me){
  var virtual=rows.length>0&&p.steps.length>32;
  return '<section class="detail-grid"><div class="mod-h">'+gridCell(d,'name','상세 이름')+'<span class="t3">PLAN</span>'+gridCell(d,'plan','상세 PLAN')+gridCell(d,'link','상세 한도견본')+
   '<span class="sp"></span><button class="btn sm ghost"'+A('detaildel:'+d.key)+'>상세 삭제</button></div><div class="grid-scroll"'+(virtual?' data-window="'+esc(d.key)+'"':'')+'><table class="tbl"><thead><tr>'+
-  gridFields.map(function(f){return '<th>'+f[1]+'</th>';}).join('')+'<th>행 관리</th></tr></thead><tbody>'+(virtual?'':rows.map(function(s,i){return visibleStep(s,me)?gridRow(p,s,i,rows.length):'';}).join(''))+
+  gridFields.map(function(f){return '<th>'+(['code','name','eqp','ppid','link','m','lot','ver'].includes(f[0])?MI_NEWHIRE.term(f[0]==='lot'?'Lot':f[1],f[1]):f[1])+'</th>';}).join('')+'<th>행 관리</th></tr></thead><tbody>'+(virtual?'':rows.map(function(s,i){return visibleStep(s,me)?gridRow(p,s,i,rows.length):'';}).join(''))+
   '</tbody><tfoot><tr><td colspan="'+(gridFields.length+1)+'"><button class="btn sm ghost"'+A('rowadd:'+d.key)+'>＋ 행 추가</button></td></tr></tfoot></table></div></section>';
 }
 function initVirtualGrids(view){
@@ -9668,6 +10220,7 @@ function gridAction(action,key){
   var i=p.steps.indexOf(s),j=p.steps.indexOf(other);p.steps[i]=other;p.steps[j]=s;
  }
  dataPersist();render(true);
+ if(action==='rowstage')MI_NEWHIRE.advanced(s.r[2],s.key,s.r[4]-1,'[data-a="'+CSS.escape('rowstage:'+s.key)+'"]');
 }
 el.content.addEventListener('change',function(e){
  var select=e.target;if(!select.dataset.move||!select.value)return;
@@ -9819,10 +10372,6 @@ function closePal(){
 function openPop(anchor,html){var r=anchor.getBoundingClientRect(),hr=host.getBoundingClientRect();el.pop.innerHTML=html;var left=r.left-hr.left,top=r.bottom-hr.top+6;if(left+300>hr.width)left=hr.width-306;el.pop.style.left=left+'px';el.pop.style.top=top+'px';el.pop.classList.add('on');}
 function closePop(){el.pop.classList.remove('on');}
 var tT;function toast(msg,undo){el.toast.innerHTML=I('check')+'<span>'+esc(msg)+'</span>'+(undo?'<button'+A('undo')+'>되돌리기</button>':'');S.undo=undo||null;el.toast.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){el.toast.classList.remove('on');},undo?5200:3200);}
-host.addEventListener('mouseover',function(e){var t=e.target.closest&&e.target.closest('.term');if(!t)return;var g=D.glossary[t.getAttribute('data-t')];if(!g)return;var r=t.getBoundingClientRect(),hr=host.getBoundingClientRect();
- el.tip.innerHTML='<b>'+esc(g[0])+'</b>'+esc(g[1])+'<div class="ex2">'+esc(g[2])+'</div>';var left=Math.min(r.left-hr.left,hr.width-296),top=r.bottom-hr.top+8;if(top+150>hr.height)top=r.top-hr.top-150;el.tip.style.left=Math.max(8,left)+'px';el.tip.style.top=top+'px';el.tip.classList.add('on');});
-host.addEventListener('mouseout',function(e){if(e.target.closest&&e.target.closest('.term'))el.tip.classList.remove('on');});
-
 /* ══════════════ 동작 ══════════════ */
 /* 앱 창 주소: Confluence 주소의 기존 쿼리(pageId 등)는 두고 mih=app만 더한다 */
 function appUrl(hash){var u=new URL(location.href);u.searchParams.set('mih','app');['demo'].forEach(function(k){u.searchParams.delete(k);});u.hash=hash||'';return u.toString();}
@@ -9834,6 +10383,7 @@ function act(a,node){
  if(k==='mod'||k==='modsheet'){modules.dispatch(k,v,node);return;}
  if(k==='ui'){screenUI.action(v);return;}
  switch(k){
+ case 'nh':MI_NEWHIRE.action(v,node);break;
  case 'go':closeModal();closePal();go(v);break;
  case 'step':var sp=v.split('/');closeModal();if(S.view!=='product'||S.arg!==sp[0]){S.view='product';S.arg=sp[0];history.replaceState(null,'','#/product/'+sp[0]);render();}openStep(sp[0],sp[1],sp[2]||'his');break;
  case 'steptab':S.stepTab=v;var sr=S.stepRef.split('/');openStepTabOnly(sr[0],sr[1]);break;
@@ -9863,6 +10413,7 @@ function act(a,node){
  case 'copylink':var cu=new URL(location.href);['demo','mih'].forEach(function(k){cu.searchParams.delete(k);});cu.hash='#/'+(v.indexOf('/')>0?v:'item/'+v);copyText(cu.toString());toast('링크를 복사했어요 · 메신저에 붙이면 같은 화면이 열려요');break;
  case 'stall':S.stallOpen=!S.stallOpen;if(S.view!=='today')go('today');else render(true);break;
  case 'bump':if(PLAIN)break;var key=v;S.stageAdj[key]=(S.stageAdj[key]||0)+1;var bp=key.split('/'),bx=pt(bp[0],bp[1]);MI_HISTORY.stage(key,bx.stage-1,bx.stage);if(key==='HBM4-A/3150')S.done['S-0218']=bx.stage>=3?1:0;render(true);if(S.sheet&&S.stepRef===key)openStep(bp[0],bp[1],S.stepTab);
+  if(S.sheet&&S.stepRef===key)MI_NEWHIRE.advanced(bx.m,bx.uid||bx.key,bx.stage-1,'.sh-f .btn');
   toast(bp[0]+' '+bp[1]+' → '+D.STAGES[bx.stage],function(){S.stageAdj[key]--;MI_HISTORY.stage(key,bx.stage,pt(bp[0],bp[1]).stage);if(key==='HBM4-A/3150')delete S.done['S-0218'];render(true);if(S.sheet&&S.stepRef===key)openStep(bp[0],bp[1],S.stepTab);});break;
  case 'reply':case 'nudge':modules.dispatch('mod','drafts:'+k+'/'+v);break;
  case 'esc':mailModal(v);break;
@@ -10213,7 +10764,6 @@ if(inConf){root.setAttribute('tabindex','-1');
  root.addEventListener('mousedown',function(e){var f=e.target.closest('input,textarea,select,button,a,[tabindex]');if(!f||f===root)setTimeout(function(){if(!root.contains(document.activeElement)||document.activeElement===document.body)root.focus({preventScroll:true});},0);});
 } else window.addEventListener('keydown',function(e){if(onKey(e))e.stopPropagation();},true);
 
-var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
 var requestStore=MI_STORE.requests=miRequestStore(MI_STORE,toast);
 async function updateRequest(row,patch){
  if(row.ownerKey&&Object.hasOwn(patch,'who')&&patch.who!==row.who)patch={...patch,ownerKey:''};
