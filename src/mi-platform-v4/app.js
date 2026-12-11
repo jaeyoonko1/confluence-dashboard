@@ -49,7 +49,7 @@ function jLocal(){
   Object.keys(state).forEach(function(k){var value=JSON.stringify(state[k]);
    if(localStorage.getItem('mi4.'+k)!==value){localStorage.setItem('mi4.'+k,value);changed=true;}
   });
-  if(changed){if(obsidian&&MI_STORE.s.mode!=='online')obsidian.schedule();var owner=localStorage.getItem('mi4.owner');if(owner){localStorage.setItem('mi4.jrPending',owner);MI_STORE.dirty();}}
+  if(changed){if(sharedNotes)sharedNotes.changed();if(obsidian&&MI_STORE.s.mode!=='online')obsidian.schedule();var owner=localStorage.getItem('mi4.owner');if(owner){localStorage.setItem('mi4.jrPending',owner);MI_STORE.dirty();}}
   MI_STORE.s.draftError='';
  }catch(e){MI_STORE.s.draftError='기기 저장 실패 · '+e.message;toast(MI_STORE.s.draftError);}
 }
@@ -775,8 +775,8 @@ function jLine(l,i,foldable,number){var tk=/T-\d{4}/.test(l.t),bk=jBlock(l);
   (tk||bk?'':'<button class="jp" tabindex="-1" data-j="promote" title="할일로 올리기 (Ctrl+Shift+Enter) · @사람 ~날짜 ! 를 속성으로 읽어요">할일로</button>')+miMoreButton()+'</div>';}
 function localNote(day){return MI_OBSIDIAN.source(noteTree,day)==='local';}
 function sourceButton(day,label){return '<button class="btn ghost sm" data-obs="source" data-key="'+esc(day)+'" aria-label="섹션 원본">'+label+'</button>';}
-function readOnlyNote(day){
- const lines=S.jr[day]||[],columns=MI_NOTE.groups(lines);
+function readOnlyBody(lines){
+ const columns=MI_NOTE.groups(lines);
  function readLines(rows){
   let html='';const counts=[];
   for(let i=0;i<rows.length;i++){
@@ -794,7 +794,10 @@ function readOnlyNote(day){
   }
   return html;
  }
- const body=columns.length<2?readLines(lines):'<div class="note-columns">'+columns.map(c=>'<section class="note-column" style="flex:'+c.width+' 1 0">'+readLines(lines.slice(c.start,c.start+c.items.length))+'</section>').join('')+'</div>';
+ return columns.length<2?readLines(lines):'<div class="note-columns">'+columns.map(c=>'<section class="note-column" style="flex:'+c.width+' 1 0">'+readLines(lines.slice(c.start,c.start+c.items.length))+'</section>').join('')+'</div>';
+}
+function readOnlyNote(day){
+ const body=readOnlyBody(S.jr[day]||[]);
  return '<div class="note-readonly" data-day="'+esc(day)+'"><div class="t3">로컬 원본 · Obsidian에서 고치세요 · '+sourceButton(day,'원본 바꾸기')+'</div>'+body+'</div>';
 }
 function jRender(day){if(localNote(day))return readOnlyNote(day);var L=S.jr[day]||(S.jr[day]=[]);if(!L.length)L.push({d:0,b:0,m:'',t:''});
@@ -995,9 +998,9 @@ function noteSidebar(){
   seen.add(n.id);var route=n.id.replace('/','-'),kids=rows.some(x=>x.parent===n.id);
   return '<div class="note-node" style="--level:'+depth+'" data-node="'+esc(n.id)+'" draggable="true">'+
    (kids?'<button class="tree-fold" aria-expanded="'+!n.fold+'"'+A('treefold:'+n.id)+' aria-label="하위 노트 접기 또는 펼치기">'+(n.fold?'▸':'▾')+'</button>':'<span></span>')+
-   '<button class="tn'+((S.arg||TD.replace('/','-'))===route?' on':'')+'"'+A('go:notes/'+route)+'>'+I(n.id.includes('/')?'cal':'note')+'<span class="ell">'+esc(n.title)+'</span></button>'+(!depth&&!n.id.includes('/')?sourceButton(n.id,'⋯'):'')+'</div>'+
+   '<button class="tn'+((S.arg||TD.replace('/','-'))===route?' on':'')+'"'+A('go:notes/'+route)+'>'+I(n.id.includes('/')?'cal':'note')+'<span class="ell">'+esc(n.title)+'</span>'+(sharedNotes.enabled(n.id)?'<small class="t3">공유</small>':'')+'</button>'+sourceButton(n.id,'⋯')+'</div>'+
    (n.fold?'':branch(n.id,depth+1));}).join('');}
- return '<section class="note-tree"><div class="nh">내 노트<span class="sp"></span><button class="ib" aria-label="새 노트"'+A('newnote')+'>'+I('plus')+'</button></div><div class="nh" data-ob-journal>일지<span class="sp"></span>'+sourceButton(MI_OBSIDIAN.journalSection,'⋯')+'</div>'+branch('',0)+
+ return '<section class="note-tree"><div class="nh">내 노트<span class="sp"></span><button class="ib" aria-label="새 노트"'+A('newnote')+'>'+I('plus')+'</button></div><div class="nh" data-ob-journal>일지'+(sharedNotes.enabled(MI_OBSIDIAN.journalSection)?' <small class="t3">공유</small>':'')+'<span class="sp"></span>'+sourceButton(MI_OBSIDIAN.journalSection,'⋯')+'</div>'+branch('',0)+
  D.notes.map(n=>'<button class="tn"'+A('go:notes/'+n.id)+'>'+I('note')+esc(n.t)+'</button>').join('')+'</section>';
 }
 function noteNameDialog(node){
@@ -1008,11 +1011,11 @@ VIEWS.notes=function(arg){
  var named=noteTree.find(n=>n.id===arg&&!n.id.includes('/'));
  var day=named?named.id:arg&&/^(?:\d{4}-)?\d{1,2}-\d{1,2}$/.test(arg)?arg.replace(/-(\d+)$/,'/$1'):null;
  var note=arg&&!day?D.notes.find(n=>n.id===arg):null;if(!day&&!note)day=TD;
- var h=hd('노트','', '<button class="btn"'+A('go:notes')+'>'+I('cal')+'오늘 일지</button><button class="btn pri"'+A('newnote')+'>'+I('plus')+'새 노트</button>');
+ var h=hd('노트','', '<button class="btn" data-sh="list">다른 사람 노트</button><button class="btn"'+A('go:notes')+'>'+I('cal')+'오늘 일지</button><button class="btn pri"'+A('newnote')+'>'+I('plus')+'새 노트</button>');
  var main,side;
  if(day){var dl=day.split('/');
   main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-obs="open">'+(MI_OBSIDIAN.supported()?'Obsidian 연동':'ZIP 내보내기')+'</button>'+(MI_OBSIDIAN.supported()&&!localNote(day)?'<button class="btn sm" data-obs="send">Obsidian으로</button>':'')+(localNote(day)?'':'<button class="btn sm" data-nf="import">노트 가져오기</button>')+'<button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named&&!localNote(day)?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
-   (localNote(day)?'':'<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>')+
+   sharedNotes.status(named)+(localNote(day)?'':'<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>')+
    (localNote(day)?'':journalCapture.toolbar(day))+jRender(day)+(localNote(day)?'':'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div>')+'</div>';
   side='<div class="card"><div class="h2">이 일지가 가리키는 것</div><div id="mi-jrefs">'+jRefs(day)+'</div></div><div class="card"><div class="h2">저장 방식<span class="t3">· 설계</span></div><p class="t2" style="font-size:12px;line-height:1.6">개인 속성에 저장하고, 큰 일지는 여러 조각으로 나누어요. 페이지 본문은 검색·읽기용으로 함께 써요. 할일로 올린 줄은 일 항목과 번호 하나로 이어져요.</p></div>';
  } else {var bk=backlinks(note.t);
@@ -2083,6 +2086,7 @@ MI_STORE.applyNotes=function(data,background){
  var index=active?+active.closest('.jl').dataset.i:0,uid=day&&S.jr[day]?.[index]?.uid,off=active?caretOff(active):0;
  if(data.jr)S.jr=Object.fromEntries(Object.entries(JSON.parse(data.jr)).map(([day,lines])=>[day,lines.map(MI_NOTE.legacy)]));
  if(data.noteTree)noteTree=JSON.parse(data.noteTree);
+ if(sharedNotes)sharedNotes.loaded();
  if(data.todos)S.todos=JSON.parse(data.todos);
  if(data.tseq)S.tseq=Number(data.tseq);
  noteTools.reset();if(background&&!['today','notes'].includes(S.view))return;
@@ -2093,6 +2097,7 @@ MI_STORE.applyNotes=function(data,background){
  }
 };
 var obsidian=MI_OBSIDIAN.bind({host,toast,close:closeModal,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todos,pref:LS,day:TD,
+ shareMenu:id=>sharedNotes.menu(id),
  ready:()=>root.dataset.host!=='confluence'||(MI_STORE.s.mode==='online'&&MI_STORE.journalVersion()!==undefined&&!MI_STORE.s.reloading),
  editing:()=>composingNote||!!document.activeElement.closest('.jr'),
  modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
@@ -2100,6 +2105,12 @@ var obsidian=MI_OBSIDIAN.bind({host,toast,close:closeModal,tree:()=>noteTree,jou
   if(MI_STORE.s.mode==='online'&&!await MI_STORE.push())throw Error(MI_STORE.s.saved);},
  refresh:()=>render(true)
 });
+var sharedNotes=MI_SHARED.bind({host,hosted:hostedCache,plain:PLAIN,store:MI_STORE,tree:()=>noteTree,
+ ordered:orderedNotes,journal:()=>S.jr,save:jSave,close:closeModal,render:()=>render(true),body:readOnlyBody,
+ ready:()=>!hostedCache||(MI_STORE.s.mode==='online'&&personalVisible()&&MI_STORE.journalVersion()!==undefined&&!MI_STORE.s.reloading),
+ saved:id=>{noteTools.forget([id]);jSave();closeModal();go('notes/'+id);render(true);},toast,
+ modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),vault:obsidian.sharedFile,
+ error:e=>toast('노트 공유 · '+e.message)});
 MI_STORE.notesSaved=obsidian.schedule;
 if(root.dataset.host!=='confluence')obsidian.start();
 MI_NOTEFMT.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,

@@ -74,7 +74,10 @@ function installContextMenu(host,noteItems,toast,composing){
   }
   if(target.closest('.jl')){noteItems(target,add);return result;}
   const section=target.closest('[data-node],[data-ob-journal]')?.querySelector('[data-obs="source"]');
-  if(section)add('원본: Confluence / 로컬',()=>section.click());
+  if(section){
+   add('원본: Confluence / 로컬',()=>section.click());
+   add('팀에 공유',()=>host.dispatchEvent(new CustomEvent('mi-share-toggle',{detail:section.dataset.key})));
+  }
   const action=target.closest('[data-a],[data-grid]');
   const row=target.closest('tr,.rw,.wpr,.srw,article,.card');
   function rowControl(node){

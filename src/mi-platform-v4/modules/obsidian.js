@@ -393,7 +393,7 @@ function bind(ctx){
  function sourceMenu(key){
   const group=section(ctx.tree(),key),src=source(ctx.tree(),key);
   modal('섹션 원본','<div class="m-b" data-ob-group="'+esc(group)+'">현재 원본 · '+(src==='conf'?'Confluence':'로컬')+
-   button('conf','원본: Confluence')+button('setLocal','원본: 로컬')+'</div>');
+   button('conf','원본: Confluence')+button('setLocal','원본: 로컬')+(ctx.shareMenu?.(key)||'')+'</div>');
  }
  function schedule(){
   if(!configured())return;
@@ -481,7 +481,26 @@ function bind(ctx){
   }
   if(configured())schedule();
  }
- return {schedule,chips,start:()=>start().catch(e=>console.warn('볼트 연결 확인 실패',e.message))};
+ async function sharedFile(src,lines,previous,automatic){
+  if(!supported())throw Error('폴더 쓰기를 지원하는 브라우저에서 열어 주세요');
+  const root=await folder(!automatic&&!configured(),automatic);
+  const sharedName=value=>segment(f.filename(value).replace(/^[. ]+/,'').slice(0,100));
+  const dir='공유/'+sharedName(src.author)+'/';
+  const stem=sharedName(src.title),base=dir+stem+'.md';
+  let path=previous;
+  if(path&&(!path.startsWith(dir)||!/^([^/\\]+)\.md$/i.test(path.slice(dir.length))))throw Error('공유 파일 경로 오류');
+  if(!path){
+   path=base;let suffix=2;
+   while(await existing(root,path))path=dir+stem+' ('+(suffix++)+').md';
+  }
+  const body=f.markdown(lines),old=await existing(root,path);
+  if(!old||await old.text()!==body){
+   if(old)await write(root,await unused(root,'보관/'+today()+'/'+path),old);
+   await write(root,path,body);
+  }
+  return path;
+ }
+ return {schedule,chips,sharedFile,start:()=>start().catch(e=>console.warn('볼트 연결 확인 실패',e.message))};
 }
 return {supported,section,source,journalSection,bind,action,zip};
 })();
