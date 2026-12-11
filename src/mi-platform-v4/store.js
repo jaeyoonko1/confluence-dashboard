@@ -77,7 +77,7 @@ ST.propCommit=function(key,value,version){
  var path='/rest/api/content/'+ST.s.pid+'/property';
  return version?http('PUT',path+'/'+key,{key:key,value:value,version:{number:version+1}}):http('POST',path,{key:key,value:value});
 };
-ST.propDelete=function(key){return http('DELETE','/rest/api/content/'+ST.s.pid+'/property/'+key);};
+ST.propDelete=function(key){return ST.propDeleteOn(ST.s.pid,key);};
 ST.propGet=propGet;ST.propPut=propPut;
 /* 다른 페이지(제품 페이지 등)의 속성. page 가 비면 앱 페이지. */
 ST.propGetOn=function(page,key){
@@ -90,8 +90,13 @@ ST.propCommitOn=function(page,key,value,version){
  return version?http('PUT',path+'/'+key,{key:key,value:value,version:{number:version+1}}):http('POST',path,{key:key,value:value});
 };
 ST.propDeleteOn=function(page,key){
- if(!page||String(page)===String(ST.s.pid))return ST.propDelete(key);
- return http('DELETE','/rest/api/content/'+page+'/property/'+key);
+ const url='/rest/api/content/'+(page||ST.s.pid)+'/property/'+key;
+ return http('DELETE',url).catch(async err=>{
+  if(err.status===403){
+   try{await http('GET',url);}catch(check){if(check.status===404)throw check;}
+  }
+  throw err;
+ });
 };
 var initialProperties=new Map();
 ST.firstProperty=async function(key,copy){
@@ -107,13 +112,13 @@ ST.firstProperty=async function(key,copy){
 ST.connect=function(){
  var initial=MI_CACHE.ticket();
  var s=ST.s;s.base=detectBase();s.pid=detectPid();s.mode='checking';s.err='';s.expandFallback='';emit();
- var expand=['space','version','metadata.properties.mi.versionAudience','operations','metadata.properties.mi.module.requests'];
+ var expand=['space','version','metadata.properties.mi.versionAudience','metadata.properties.mi.userGroups','operations','metadata.properties.mi.module.requests'];
  var hostAccount=MI_CACHE.hostUser();
  var firstKeys=['mi.data.idx'];
  if(hostAccount)firstKeys.push('mi.pref.'+safe(hostAccount),'mi.jr.'+safe(hostAccount));
  initialProperties.clear();
- for(const key of firstKeys)expand.push('metadata.properties.'+key+'.version');
- for(const id of Object.keys(MI_ENTITY.types))expand.push('metadata.properties.mi.module.'+id);
+ for(const key of firstKeys)if(!key.includes('-'))expand.push('metadata.properties.'+key+'.version');
+ for(const id of Object.keys(MI_ENTITY.types))if(!id.includes('-'))expand.push('metadata.properties.mi.module.'+id);
  // 일부 사내 서버는 속성 메타데이터 펼치기(expand)에 500 등을 돌려준다. 그때는 기본 정보만 다시 읽고, 속성은 나중에 하나씩 읽는다.
  var basic='space,version,operations';
  // 펼치기가 실패한 서버는 7일 동안 기억하고 처음부터 짧은 요청을 보낸다(실패 왕복 1회 절약).
@@ -137,13 +142,15 @@ ST.connect=function(){
   MI_CACHE.connected();s.cacheDenied=false;
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
   if(s.user===hostAccount)for(const key of firstKeys)initialProperties.set(key,properties?.[key]);
-  s.canUpdate=Array.isArray(c.operations)&&c.operations.some(o=>o.operation==='update'&&o.targetType==='page');
+  s.canUpdate=Array.isArray(c.operations)?c.operations.some(o=>o.operation==='update'&&o.targetType==='page'):undefined;
   s.productWritable=s.canUpdate;
   s.requestRoute=properties?.['mi.module.requests']||properties?._expandable?.['mi.module.requests'];
   s.legacyModules=c.metadata?.properties?Object.keys(MI_ENTITY.types).filter(id=>{
    const key='mi.module.'+id,head=properties[key]?.value;
    return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||properties._expandable?.[key];
   }):null;
+  // 9.2 는 점 있는 키를 펼치지 않고 _expandable 에 밑줄 이름(mi_userGroups)만 준다. 그때(null)는 속성을 따로 읽는다.
+  s.userGroups=properties?.['mi.userGroups']??properties?._expandable?.['mi.userGroups']??(properties&&!s.expandFallback&&properties._expandable?.mi_userGroups===undefined?{value:{},version:{number:0}}:null);
   s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience']??(s.expandFallback?true:undefined);
   s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){
@@ -265,18 +272,19 @@ ST.pull=function(){
 var pushT=0;
 ST.queue=function(name){
  if(!SYNC_KEYS[name]&&name!=='req')MI_CACHE.rememberPreference(name);
- if(ST.s.mode!=='online')return;
+ if(ST.s.mode!=='online'||ST.s.canUpdate===false)return;
  ST.s.pending++;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 중…';emit();
  clearTimeout(pushT);pushT=setTimeout(ST.push,1200);
 };
 /* 입력 직후: 기기에는 이미 저장됨, 서버 전송은 대기 */
-ST.dirty=function(){if(localStorage.getItem(PREFIX+'jrBase')===null&&journalVersion!==undefined){localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);}if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
+ST.dirty=function(){if(localStorage.getItem(PREFIX+'jrBase')===null&&journalVersion!==undefined){localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);}if(ST.s.mode!=='online'||ST.s.canUpdate===false)return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
 /* 화면이 숨겨지면 전송을 시작한다. 중단된 전송은 기기 초안으로 복구한다. */
 ST.flush=function(){
  if(ST.s.mode==='online'&&ST.s.dirty&&!ST.s.reloading){clearTimeout(pushT);ST.push();}
 };
 var pushing=Promise.resolve();
 ST.push=function(){
+ if(ST.s.canUpdate===false)return Promise.resolve(true);
  pushing=pushing.then(async function(){
   try{
    if(ST.s.draftError)throw new Error(ST.s.draftError);
@@ -326,7 +334,7 @@ var copyTimer=0,copyRunning=false,copyAgain=false,copyOwner='';
 var copyNotice='<p>앱이 자동으로 만드는 사본이라 여기서 고치면 덮어써집니다</p>';
 function copyEnabled(){
  var root=document.getElementById('mi');
- return ST.s.mode==='online'&&ST.s.user&&copyOwner===ST.s.pid+':'+safe(ST.s.user)&&root&&root.getAttribute('data-plain')==='1';
+ return ST.s.mode==='online'&&ST.s.canUpdate!==false&&ST.s.user&&copyOwner===ST.s.pid+':'+safe(ST.s.user)&&root&&root.getAttribute('data-plain')==='1';
 }
 function queueJournalCopy(){
  if(!copyEnabled())return;

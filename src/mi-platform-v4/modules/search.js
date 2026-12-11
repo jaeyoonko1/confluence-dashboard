@@ -44,14 +44,19 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
    (start?'<button class="btn sm" data-find="prev">이전 페이지</button>':'')+
    (next?'<button class="btn sm" data-find="next">다음 페이지</button>':'');
  }
- function serverRow(page) {
+ async function serverRow(page,signal) {
   const known = extra.find(r => r.page && String(r.page)===String(page.id));
   const own = page.type==='page' && String(page.ancestors?.at(-1)?.id)===store.s.pid &&
    page.metadata?.labels?.results?.some(l=>l.name==='mi-req');
   const row = {t:page.title,s:page.space?.name || page.space?.key || '',id:page.id};
   // 읽기용 제품·스텝 사본의 제목에는 원본 앱 페이지와 고정 키가 들어간다.
   const tag = / · \[MI (\d+) ([^\s\]]+)(?: ([^\s\]]+))?\]$/.exec(page.title);
-  const owner=page.metadata?.properties?.['mi-entity-owner']?.value;
+  let owner=page.metadata?.properties?.['mi.entity.owner']?.value;
+  if(!owner&&!tag&&!own&&!known&&page.type==='page'&&page.ancestors?.some(p=>String(p.id)===store.s.pid)){
+   const res=await fetch(store.s.base+'/rest/api/content/'+encodeURIComponent(page.id)+'/property/mi-entity-owner',{signal,credentials:'same-origin'});
+   if(res.ok)owner=(await res.json()).value;
+   else if(res.status!==404&&res.status!==403)throw Error('HTTP '+res.status);
+  }
   let pk=tag?.[2],sk=tag?.[3],dashboard=tag?.[1];
   if(owner?.type==='products'&&/^[ps]:/.test(owner.itemKey)){
    [pk,sk]=owner.itemKey.slice(2).split('/').map(decodeURIComponent);dashboard=owner.dashboard;
@@ -80,12 +85,14 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   message='검색 중…'; draw();
   try {
    const cql=(scope==='space'?'space='+cqlString(store.s.space)+' AND ':'')+'text ~ '+cqlString(query);
-   const params=new URLSearchParams({cql,start,limit,expand:'ancestors,metadata.labels,metadata.properties.mi-entity-owner,space'});
+   const params=new URLSearchParams({cql,start,limit,expand:'ancestors,metadata.labels,metadata.properties.mi.entity.owner,space'});
    const res=await fetch(store.s.base+'/rest/api/content/search?'+params,{signal:request.signal,credentials:'same-origin',headers:{Accept:'application/json'}});
    if (!res.ok) throw Error('HTTP '+res.status);
    const data=await res.json();
    if (request!==controller) return;
-   remote=data.results.map(serverRow);
+   const found=await Promise.all(data.results.map(page=>serverRow(page,request.signal)));
+   if(request!==controller)return;
+   remote=found;
    next=data._links?.next && remote.length ? start+remote.length : 0;
    message=remote.length?(start+1)+'–'+(start+remote.length)+'번째 결과':'일치하는 서버 결과가 없습니다';
   } catch (err) {

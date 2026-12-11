@@ -1,7 +1,7 @@
 """사내 매크로의 제품 표, 가져오기, 속성 저장을 브라우저에서 확인한다."""
 import json
 from html import escape
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as ET
 
 from playwright.sync_api import expect
@@ -11,7 +11,7 @@ from check_mod_entity import fixture_for
 
 
 def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False,
-               init_script=None, copy_pages=None, operations=(), fail_expand=False):
+               init_script=None, copy_pages=None, operations=None, fail_expand=False):
     xml = '<root xmlns:ac="urn:ac">' + storage.read_text("utf-8") + '</root>'
     macro = ET.fromstring(xml).find(".//{urn:ac}plain-text-body").text
     page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -38,7 +38,14 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
         elif path.endswith("/content/101") and fail_expand and "metadata.properties" in r.request.url:
             return r.fulfill(status=500, content_type="text/html", body="<html><style>* { box-sizing: border-box; }</style>500 Error</html>")
         elif path.endswith("/content/101"):
-            value = {"title": "합성 앱", "space": {"key": "TEST"}, "operations": list(operations)}
+            value = {"title": "합성 앱", "space": {"key": "TEST"}}
+            expand = parse_qs(urlsplit(r.request.url).query).get("expand", [""])[0].split(",")
+            prefix = "metadata.properties."
+            keys = [part[len(prefix):] for part in expand if part.startswith(prefix)]
+            if keys:
+                value["metadata"] = {"properties": {key: props[key] for key in keys if key in props}}
+            if operations is not None:
+                value["operations"] = list(operations)
         elif path.endswith("/child/page"):
             value = {"results": [{"id": "201", "title": "R-2500 합성 요청",
                                   "metadata": {"labels": {"results": [{"name": "mi-req"}]}}}] if "mi.item" in props else []}
@@ -49,7 +56,9 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
             body = r.request.post_data_json or {}
             key = body.get("key", path.split("/")[-1])
             if method == "DELETE":
-                props.pop(key, None)
+                if key not in props:
+                    return r.fulfill(status=403, json={"message": "jsonproperty.invalid.key"})
+                props.pop(key)
                 return r.fulfill(status=204)
             if method in ("PUT", "POST"):
                 if key == "mi.data.idx" and failures:
@@ -86,6 +95,24 @@ def check_products(browser, storage):
                      "pk": "i1", "sk": "i2", "stage": 0, "due": "내일"}),
     ]:
         props[key] = {"value": value, "version": {"number": 1}}
+    viewer, _, viewer_errors, _ = open_macro(browser, storage, props, account="demo-reader", operations=[])
+    viewer.locator('[data-a="go:product/합성세대"]').first.click()
+    expect(viewer.locator(".mode").first).to_contain_text("읽기 권한 · 내 일지는 이 기기에만 저장")
+    for selector in ('[data-a^="prodedit:"]', '[data-a="detailadd"]', '[data-a^="rowadd:"]',
+                     '[data-grid="i2"][data-field="name"]', '[aria-label="상세 이름 편집"]', '[data-a="imp"]'):
+        viewer.locator(selector + ":visible").first.click()
+        expect(viewer.get_by_text("이 페이지 편집 권한이 없어 제품·스텝은 읽기만 돼요", exact=True)).to_be_visible()
+        expect(viewer.locator(".grid-input, #mi-imp-ta, #pe-type")).to_have_count(0)
+    assert not viewer.evaluate("MI_STORE.s.expandFallback")
+    assert viewer.evaluate("MI_STORE.propDelete('missing').catch(e=>e.status)") == 404
+    viewer.route("**/201/property/restricted", lambda r: r.fulfill(status=403, json={}))
+    assert viewer.evaluate("MI_STORE.propDeleteOn('201','restricted').catch(e=>e.status)") == 403
+    assert viewer.evaluate("MI_STORE.propDeleteOn('201','missing').catch(e=>e.status)") == 404
+    viewer.route("**/101/property/existing", lambda r: r.fulfill(status=403, json={}) if r.request.method == "DELETE"
+                 else r.fulfill(json={"value": "합성 값", "version": {"number": 1}}))
+    assert viewer.evaluate("MI_STORE.propDelete('existing').catch(e=>e.status)") == 403
+    assert not viewer_errors
+    viewer.close()
     page, pending_requests, errors, failures = open_macro(browser, storage, props, hold_requests=True)
     nav = page.locator('[data-a="go:product/합성세대"]').first
     nav.click()

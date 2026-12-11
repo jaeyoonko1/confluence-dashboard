@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MI 플랫폼 v4 목업 (합성 데이터)</title><style>html,body{margin:0;height:100%;background:#1c1c1e}</style></head><body>
 <!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-version="2026-12-11 23:07" aria-label="MI 플랫폼">
+<div id="mi" data-version="2026-12-12 00:14" aria-label="MI 플랫폼">
 <div class="mi-boot" style="padding:16px;font:13px/1.5 system-ui,sans-serif;color:#4a4a4f">MI 플랫폼을 여는 중… 이 문구만 계속 보이면 이 페이지에서 스크립트가 실행되지 않은 것입니다. HTML 매크로가 켜져 있는지, 저장 형식(XML)으로 붙여 넣었는지 확인해 주세요.</div>
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
@@ -1619,7 +1619,7 @@ ST.propCommit=function(key,value,version){
  var path='/rest/api/content/'+ST.s.pid+'/property';
  return version?http('PUT',path+'/'+key,{key:key,value:value,version:{number:version+1}}):http('POST',path,{key:key,value:value});
 };
-ST.propDelete=function(key){return http('DELETE','/rest/api/content/'+ST.s.pid+'/property/'+key);};
+ST.propDelete=function(key){return ST.propDeleteOn(ST.s.pid,key);};
 ST.propGet=propGet;ST.propPut=propPut;
 /* 다른 페이지(제품 페이지 등)의 속성. page 가 비면 앱 페이지. */
 ST.propGetOn=function(page,key){
@@ -1632,8 +1632,13 @@ ST.propCommitOn=function(page,key,value,version){
  return version?http('PUT',path+'/'+key,{key:key,value:value,version:{number:version+1}}):http('POST',path,{key:key,value:value});
 };
 ST.propDeleteOn=function(page,key){
- if(!page||String(page)===String(ST.s.pid))return ST.propDelete(key);
- return http('DELETE','/rest/api/content/'+page+'/property/'+key);
+ const url='/rest/api/content/'+(page||ST.s.pid)+'/property/'+key;
+ return http('DELETE',url).catch(async err=>{
+  if(err.status===403){
+   try{await http('GET',url);}catch(check){if(check.status===404)throw check;}
+  }
+  throw err;
+ });
 };
 var initialProperties=new Map();
 ST.firstProperty=async function(key,copy){
@@ -1649,13 +1654,13 @@ ST.firstProperty=async function(key,copy){
 ST.connect=function(){
  var initial=MI_CACHE.ticket();
  var s=ST.s;s.base=detectBase();s.pid=detectPid();s.mode='checking';s.err='';s.expandFallback='';emit();
- var expand=['space','version','metadata.properties.mi.versionAudience','operations','metadata.properties.mi.module.requests'];
+ var expand=['space','version','metadata.properties.mi.versionAudience','metadata.properties.mi.userGroups','operations','metadata.properties.mi.module.requests'];
  var hostAccount=MI_CACHE.hostUser();
  var firstKeys=['mi.data.idx'];
  if(hostAccount)firstKeys.push('mi.pref.'+safe(hostAccount),'mi.jr.'+safe(hostAccount));
  initialProperties.clear();
- for(const key of firstKeys)expand.push('metadata.properties.'+key+'.version');
- for(const id of Object.keys(MI_ENTITY.types))expand.push('metadata.properties.mi.module.'+id);
+ for(const key of firstKeys)if(!key.includes('-'))expand.push('metadata.properties.'+key+'.version');
+ for(const id of Object.keys(MI_ENTITY.types))if(!id.includes('-'))expand.push('metadata.properties.mi.module.'+id);
  // 일부 사내 서버는 속성 메타데이터 펼치기(expand)에 500 등을 돌려준다. 그때는 기본 정보만 다시 읽고, 속성은 나중에 하나씩 읽는다.
  var basic='space,version,operations';
  // 펼치기가 실패한 서버는 7일 동안 기억하고 처음부터 짧은 요청을 보낸다(실패 왕복 1회 절약).
@@ -1679,13 +1684,15 @@ ST.connect=function(){
   MI_CACHE.connected();s.cacheDenied=false;
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
   if(s.user===hostAccount)for(const key of firstKeys)initialProperties.set(key,properties?.[key]);
-  s.canUpdate=Array.isArray(c.operations)&&c.operations.some(o=>o.operation==='update'&&o.targetType==='page');
+  s.canUpdate=Array.isArray(c.operations)?c.operations.some(o=>o.operation==='update'&&o.targetType==='page'):undefined;
   s.productWritable=s.canUpdate;
   s.requestRoute=properties?.['mi.module.requests']||properties?._expandable?.['mi.module.requests'];
   s.legacyModules=c.metadata?.properties?Object.keys(MI_ENTITY.types).filter(id=>{
    const key='mi.module.'+id,head=properties[key]?.value;
    return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||properties._expandable?.[key];
   }):null;
+  // 9.2 는 점 있는 키를 펼치지 않고 _expandable 에 밑줄 이름(mi_userGroups)만 준다. 그때(null)는 속성을 따로 읽는다.
+  s.userGroups=properties?.['mi.userGroups']??properties?._expandable?.['mi.userGroups']??(properties&&!s.expandFallback&&properties._expandable?.mi_userGroups===undefined?{value:{},version:{number:0}}:null);
   s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience']??(s.expandFallback?true:undefined);
   s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){
@@ -1807,18 +1814,19 @@ ST.pull=function(){
 var pushT=0;
 ST.queue=function(name){
  if(!SYNC_KEYS[name]&&name!=='req')MI_CACHE.rememberPreference(name);
- if(ST.s.mode!=='online')return;
+ if(ST.s.mode!=='online'||ST.s.canUpdate===false)return;
  ST.s.pending++;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 중…';emit();
  clearTimeout(pushT);pushT=setTimeout(ST.push,1200);
 };
 /* 입력 직후: 기기에는 이미 저장됨, 서버 전송은 대기 */
-ST.dirty=function(){if(localStorage.getItem(PREFIX+'jrBase')===null&&journalVersion!==undefined){localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);}if(ST.s.mode!=='online')return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
+ST.dirty=function(){if(localStorage.getItem(PREFIX+'jrBase')===null&&journalVersion!==undefined){localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);}if(ST.s.mode!=='online'||ST.s.canUpdate===false)return;ST.s.dirty=true;ST.s.saved='기기에 저장됨 · 서버 전송 대기';emit();};
 /* 화면이 숨겨지면 전송을 시작한다. 중단된 전송은 기기 초안으로 복구한다. */
 ST.flush=function(){
  if(ST.s.mode==='online'&&ST.s.dirty&&!ST.s.reloading){clearTimeout(pushT);ST.push();}
 };
 var pushing=Promise.resolve();
 ST.push=function(){
+ if(ST.s.canUpdate===false)return Promise.resolve(true);
  pushing=pushing.then(async function(){
   try{
    if(ST.s.draftError)throw new Error(ST.s.draftError);
@@ -1868,7 +1876,7 @@ var copyTimer=0,copyRunning=false,copyAgain=false,copyOwner='';
 var copyNotice='<p>앱이 자동으로 만드는 사본이라 여기서 고치면 덮어써집니다</p>';
 function copyEnabled(){
  var root=document.getElementById('mi');
- return ST.s.mode==='online'&&ST.s.user&&copyOwner===ST.s.pid+':'+safe(ST.s.user)&&root&&root.getAttribute('data-plain')==='1';
+ return ST.s.mode==='online'&&ST.s.canUpdate!==false&&ST.s.user&&copyOwner===ST.s.pid+':'+safe(ST.s.user)&&root&&root.getAttribute('data-plain')==='1';
 }
 function queueJournalCopy(){
  if(!copyEnabled())return;
@@ -2827,20 +2835,30 @@ const MI_ENTITY = (() => {
   const indexTitle=value=>content?String(value):compact(value);
   const pid=()=>String(store.s.pid),routeKey=options.routeKey||'mi.module.'+type,tag=(content?'mi-':'mi-entity-')+type;
   const indexKey=e=>'mi.entity.index.'+type+'.'+e.epoch;
-  const headKey=e=>content&&e.epoch==='1'?'mi.'+type:'mi-entity-'+e.epoch;
+  const headKey=e=>content&&e.epoch==='1'?'mi.'+type:'mi.entity.'+String(e.epoch).replace(/_/g,'__').replace(/-/g,'_h');
   const call=(m,url,body)=>request(store,m,api+url,body);
   const cache=new Map();
   const copyKey='entity:'+type;
   let copyOwner,copyEpoch,copyRows;
-  async function get(page,key){
+  async function get(page,key,legacy){
    try{const p=await call('GET','/'+page+'/property/'+key);return {n:p.version.number,v:p.value};}
    catch(e){
-    if(MI_CACHE.denied(e.status)&&(key.startsWith('mi-entity-')||key.startsWith('mi.part.')||key===routeKey)){
+    if(e.status===404&&legacy){
+     const old=await get(page,legacy);
+     return {n:0,v:old.v,legacyVersion:old.n};
+    }
+    if(MI_CACHE.denied(e.status)&&(key.startsWith('mi-entity-')||key.startsWith('mi.entity.')||key.startsWith('mi.part.')||key===routeKey)){
      cache.clear();copyRows=null;MI_CACHE.invalidate(copyKey);MI_CACHE.invalidate(routeKey==='mi.data.idx'?'products':routeKey);
     }
-    if(e.status===404)return {n:0,v:null};throw e;
+    if(e.status!==404)throw e;
+    return {n:0,v:null};
    }
   }
+  function readHead(page,e){
+   const key=headKey(e);
+   return get(page,key,key.startsWith('mi.entity.')?'mi-entity-'+e.epoch:null);
+  }
+  const readOwner=page=>get(page,'mi.entity.owner','mi-entity-owner');
   function put(page,key,v,n){
    const path='/'+page+'/property';
    return n?call('PUT',path+'/'+key,{key,value:v,version:{number:n+1}}):call('POST',path,{key,value:v});
@@ -2880,12 +2898,12 @@ const MI_ENTITY = (() => {
    for(let i=0;;i++){
     try{
      let page=(await call('GET',query)).results[0];
-     if(!page&&adopt)page=await adopt({title,parent,owner,call,get,put});
+     if(!page&&adopt)page=await adopt({title,parent,owner,call,readOwner,put});
      const creating=!page;
      if(creating)page=await call('POST','',{type:'page',title,space:{key:store.s.space},ancestors:[{id:parent}],body:{storage:{representation:'storage',value:body}}});
      else if(String(page.ancestors?.at(-1)?.id)!==String(parent))throw Error('같은 제목의 페이지가 다른 위치에 있어요 · '+title);
-     const {v}=await get(page.id,'mi-entity-owner');
-     if(!v&&(creating||page.body?.storage?.value===body))await put(page.id,'mi-entity-owner',owner,0);
+     const {v}=await readOwner(page.id);
+     if(!v&&(creating||page.body?.storage?.value===body))await put(page.id,'mi.entity.owner',owner,0);
      else if(v?.dashboard!==owner.dashboard||v?.type!==type||v?.itemKey!==itemKey)throw Error('다른 페이지가 이 제목을 사용 중이에요 · '+title);
      return page;
     }catch(e){if(!conflict(e)||i===4)throw e;await wait(40*2**i);}
@@ -2923,7 +2941,7 @@ const MI_ENTITY = (() => {
    let start=0;
    async function collect(result){
     for(const page of result.results){
-     const h=page.metadata?.properties?.[key]?.value||(await get(page.id,key)).v;
+     const h=page.metadata?.properties?.[key]?.value||(await readHead(page.id,e)).v;
      if(h){rows.push(entry(page.id,h));heads.set(String(page.id),h);}
     }
     start+=result.results.length;
@@ -2983,7 +3001,7 @@ const MI_ENTITY = (() => {
   async function project(e,page,stagingVersion){
    for(let i=0;;i++){
     const p=await call('GET','/'+page+'?expand=version,body.storage,metadata.labels');
-    const head=await get(page,headKey(e)),h=head.v;
+    const head=await readHead(page,e),h=head.v;
     if(!h||(!i&&h.drawn===h.rev))return;
     const route=await get(pid(),routeKey);
     if(route.v?.entity?.epoch!==e.epoch&&route.n!==stagingVersion)return;
@@ -3023,7 +3041,7 @@ const MI_ENTITY = (() => {
     // Confluence에서 항목 페이지를 지우거나 권한을 막으면 그 항목만 건너뛴다(유형 전체가 안 열리던 문제).
     let h=heads.get(page);
     if(!h){
-     try{h=(await get(page,headKey(e))).v;}catch(err){if(err.status!==403&&err.status!==404)throw err;}
+     try{h=(await readHead(page,e)).v;}catch(err){if(err.status!==403&&err.status!==404)throw err;}
      if(!h&&!row[6]){lost.push(id);return [id,undefined];}
     }
     if(!h||h.rev!==rev||h.id!==id||h.deleted!==row[6])throw Error('항목 버전이 달라요 · '+id);
@@ -3041,7 +3059,7 @@ const MI_ENTITY = (() => {
    const e=route.v.entity,tx=JSON.parse(await unpack(e.list,e.tx));
    for(const [page,h,base] of tx.changes){
     for(let i=0;;i++){
-     const old=await get(page,headKey(e));
+     const old=await readHead(page,e);
      if(old.v?.rev===h.rev)break;
      if((old.v?.rev||null)!==base){
       if((await get(pid(),routeKey)).n!==route.n)return;
@@ -3119,7 +3137,7 @@ const MI_ENTITY = (() => {
   }
   async function prepare(e,row,id,raw,seq,pos){
    const page=row?row[1]:String((await itemPage(e,id)).id);
-   const old=(await get(page,headKey(e))).v;
+   const old=(await readHead(page,e)).v;
    if(old&&old.id!==id)throw Error('항목 제목 충돌 · '+id);
    if((old?.rev||null)!==(row?.[2]||null))throw Object.assign(Error('항목 개정이 변경됐어요'),{status:409});
    const current=raw===undefined?null:await itemValue(page,raw);
@@ -3186,15 +3204,15 @@ const MI_ENTITY = (() => {
     const item=JSON.parse(raw);
     if(typeof id!=='string'||!id||item?.id!==id)throw Error('이전할 항목 키를 확인해 주세요');
     const page=String((await itemPage(e,id,source.adopt&&((ctx)=>source.adopt(id,ctx)))).id),key=headKey(e);
-    let saved=await get(page,key);
-    if(!saved.n){
+    let saved=await readHead(page,e);
+    if(!saved.v){
      const h={id,rev:random(),current:await itemValue(page,raw),previous:null,canRestore:false,deleted:false,
       title:indexTitle(item.title||item.t||item.name||id),order:0,pos:rows.length};
      if(source.origins)h.origin=source.origins.get(id);
      if(content)h.info=contentInfo(item);
      try{await put(page,key,h,0);}
      catch(err){if(!conflict(err))throw err;await release(page,h.current);}
-     saved=await get(page,key);
+     saved=await readHead(page,e);
     }
     if(saved.v.id!==id||await unpack(page,saved.v.current)!==raw||
       JSON.stringify(saved.v.origin)!==JSON.stringify(source.origins?.get(id)))throw Error('이전 값 검증 실패 · '+id);
@@ -3258,7 +3276,7 @@ const MI_ENTITY = (() => {
    const rows=await index(e),row=rows.find(r=>r[0]===id);
    if(!row)throw Error('항목 키를 찾지 못했어요');
    if(expected&&(expected.epoch!==e.epoch||expected.revision!==row[2]))throw Error('항목이 변경됐어요. 다시 불러와 주세요');
-   const h=(await get(row[1],headKey(e))).v;
+   const h=(await readHead(row[1],e)).v;
    if(h.rev!==row[2])throw Error('항목이 변경됐어요. 다시 불러와 주세요');
    if(!h.canRestore)throw Error('전환 후 변경이 없어 복원할 직전 값이 없습니다.');
    const raw=h.previous?await unpack(row[1],h.previous):undefined;
@@ -3267,7 +3285,7 @@ const MI_ENTITY = (() => {
     const previous=async parent=>{
      const row=rows.find(r=>r[0]===parent);
      if(!row)return null;
-     const head=(await get(row[1],headKey(e))).v;
+     const head=(await readHead(row[1],e)).v;
      if(head.rev!==row[2])throw Error('상위 항목이 변경됐어요. 다시 시도해 주세요');
      return head.previous?JSON.parse(await unpack(row[1],head.previous)):null;
     };
@@ -3283,7 +3301,7 @@ const MI_ENTITY = (() => {
    return (await index(e)).filter(row=>includeDeleted||!row[6]).map(([id,page,revision,title,,,deleted,,info])=>
     includeDeleted?{id,page,revision,title,deleted,epoch:e.epoch}:{id,page,revision,title,...info});
   }
-  return {settled,snapshot,save,migrate,resumeReport,rollback,restore,summary,readProperty:key=>get(pid(),key)};
+  return {readHead,readOwner,settled,snapshot,save,migrate,resumeReport,rollback,restore,summary,readProperty:key=>get(pid(),key)};
  }
  return {open,types,contentTypes,contentInfo};
 })();
@@ -4583,7 +4601,7 @@ MI_MODULES.register({id:'data-admin',label:'저장 데이터',icon:'layers',rend
   const attrs=' data-eval-field="'+key+'" aria-label="'+label+'" class="grid-input" style="width:100%;min-width:4em"';
   if(key==='conclusion')return '<textarea rows="2"'+attrs+'>'+c.esc(draft[key])+'</textarea>'+MI_WRITING.tpl('evaluation');
   if(options)return '<select'+attrs+'>'+options.map(v=>'<option'+(v===draft[key]?' selected':'')+'>'+c.esc(v)+'</option>').join('')+'</select>';
-  return '<input'+attrs+' value="'+c.esc(draft[key])+'">';
+  return '<input'+(key==='owner'?' list="mi-names-MI"':'')+attrs+' value="'+c.esc(draft[key])+'">';
  }
  function drawStage(c,r){
   const at=stages.indexOf(r.stage);
@@ -5051,7 +5069,7 @@ var MI_ISSUES=(function(){
   let html='<div class="m-h"><h2>'+ (isNew?'이슈 추가':'이슈 편집')+'</h2></div><div class="m-b"><dl class="fl">';
   for(const [key,label,list] of fields){
    const value=key==='phase'?phases[r.phase]:r[key]||'';
-   const attrs=' name="'+key+'" aria-label="'+label+'"'+(key===focus?' autofocus':'');
+   const attrs=(key==='owner'?' list="mi-names-MI"':'')+' name="'+key+'" aria-label="'+label+'"'+(key===focus?' autofocus':'');
    html+='<dt>'+label+'</dt><dd>'+(list?'<select'+attrs+'>'+options(c,list,value)+'</select>':'<input class="in"'+attrs+' value="'+c.esc(value)+'">')+'</dd>';
   }
   for(const key of r.links)if(!steps.has(key))steps.set(key,{label:'삭제된 스텝 · '+key});
@@ -8269,7 +8287,11 @@ function miRequestStore(store,notice){
   const patch={...value};
   for(const k of Object.keys(old))if(k!=='page'&&!Object.hasOwn(value,k))patch[k]=undefined;
   const saved=await update(old,patch),route=await repo.settled();
-  const prop=await store.http('GET',path(saved.page,route.v?.entity?'mi-entity-'+route.v.entity.epoch:'mi.item'));
+  if(route.v?.entity){
+   const head=await repo.readHead(saved.page,route.v.entity);
+   return {key:'mi.item',value,version:{number:head.n||head.legacyVersion}};
+  }
+  const prop=await store.http('GET',path(saved.page,'mi.item'));
   return {key:'mi.item',value,version:prop.version};
  }
  return {load,update,create,replace,migration:{run:migrate,auto:progress=>migrate(progress,true),rollback:repo.rollback,restore:repo.restore},
@@ -8277,7 +8299,7 @@ function miRequestStore(store,notice){
    const route=await repo.settled();
    if(!route.v?.entity){
     if(legacyItem)return {...legacyItem,page};
-    const owner=(await store.http('GET',path(page,'mi-entity-owner'))).value;
+    const owner=(await repo.readOwner(page)).v;
     if(owner?.dashboard===String(store.s.pid)&&owner.type==='requests')return (await load()).find(r=>r.id===owner.itemKey);
     return;
    }
@@ -8334,14 +8356,19 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
    (start?'<button class="btn sm" data-find="prev">이전 페이지</button>':'')+
    (next?'<button class="btn sm" data-find="next">다음 페이지</button>':'');
  }
- function serverRow(page) {
+ async function serverRow(page,signal) {
   const known = extra.find(r => r.page && String(r.page)===String(page.id));
   const own = page.type==='page' && String(page.ancestors?.at(-1)?.id)===store.s.pid &&
    page.metadata?.labels?.results?.some(l=>l.name==='mi-req');
   const row = {t:page.title,s:page.space?.name || page.space?.key || '',id:page.id};
   // 읽기용 제품·스텝 사본의 제목에는 원본 앱 페이지와 고정 키가 들어간다.
   const tag = / · \[MI (\d+) ([^\s\]]+)(?: ([^\s\]]+))?\]$/.exec(page.title);
-  const owner=page.metadata?.properties?.['mi-entity-owner']?.value;
+  let owner=page.metadata?.properties?.['mi.entity.owner']?.value;
+  if(!owner&&!tag&&!own&&!known&&page.type==='page'&&page.ancestors?.some(p=>String(p.id)===store.s.pid)){
+   const res=await fetch(store.s.base+'/rest/api/content/'+encodeURIComponent(page.id)+'/property/mi-entity-owner',{signal,credentials:'same-origin'});
+   if(res.ok)owner=(await res.json()).value;
+   else if(res.status!==404&&res.status!==403)throw Error('HTTP '+res.status);
+  }
   let pk=tag?.[2],sk=tag?.[3],dashboard=tag?.[1];
   if(owner?.type==='products'&&/^[ps]:/.test(owner.itemKey)){
    [pk,sk]=owner.itemKey.slice(2).split('/').map(decodeURIComponent);dashboard=owner.dashboard;
@@ -8370,12 +8397,14 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   message='검색 중…'; draw();
   try {
    const cql=(scope==='space'?'space='+cqlString(store.s.space)+' AND ':'')+'text ~ '+cqlString(query);
-   const params=new URLSearchParams({cql,start,limit,expand:'ancestors,metadata.labels,metadata.properties.mi-entity-owner,space'});
+   const params=new URLSearchParams({cql,start,limit,expand:'ancestors,metadata.labels,metadata.properties.mi.entity.owner,space'});
    const res=await fetch(store.s.base+'/rest/api/content/search?'+params,{signal:request.signal,credentials:'same-origin',headers:{Accept:'application/json'}});
    if (!res.ok) throw Error('HTTP '+res.status);
    const data=await res.json();
    if (request!==controller) return;
-   remote=data.results.map(serverRow);
+   const found=await Promise.all(data.results.map(page=>serverRow(page,request.signal)));
+   if(request!==controller)return;
+   remote=found;
    next=data._links?.next && remote.length ? start+remote.length : 0;
    message=remote.length?(start+1)+'–'+(start+remote.length)+'번째 결과':'일치하는 서버 결과가 없습니다';
   } catch (err) {
@@ -8824,15 +8853,15 @@ async function legacyMirrors(st,data){
  return links;
 }
 function adopter(links){
- return async(id,{call,get,put,owner,parent,title})=>{
+ return async(id,{call,readOwner,put,owner,parent,title})=>{
   const old=links.get(id);
   if(!old)return null;
   const p=await call('GET','/'+old.id+'?expand=ancestors,version,body.storage');
   if(String(p.ancestors.at(-1)?.id)!==String(old.parent)||p.title!==old.title)throw Error('기존 사본이 이동됐어요 · '+id);
-  const prop=await get(p.id,'mi-entity-owner');
-  if(!prop.n){
+  const prop=await readOwner(p.id);
+  if(!prop.v){
    if(!p.body.storage.value.startsWith('<p>앱에서 자동으로 만드는 읽기용 사본입니다.'))throw Error('기존 사본의 본문을 확인해 주세요 · '+id);
-   await put(p.id,'mi-entity-owner',owner,0);
+   await put(p.id,'mi.entity.owner',owner,0);
   }else if(prop.v?.dashboard!==owner.dashboard||prop.v?.type!==owner.type||prop.v?.itemKey!==id)throw Error('다른 항목이 사용하는 페이지입니다 · '+id);
   const body={storage:{representation:'storage',value:p.body.storage.value}};
   await call('PUT','/'+p.id,{type:'page',title,ancestors:[{id:parent}],body,version:{number:p.version.number+1,minorEdit:true}});
@@ -8922,7 +8951,7 @@ return {merge,encode,decode,repo,legacyMirrors,adopter,retained,retainOriginal};
   const d=draft;
   const opts=f==='p'?[['','공통'],...ctx.products().map(p=>[p.id,product(p.id)])]:f==='st'?states.filter(v=>v!=='멈춤'||!['req','step'].includes(r.source)).map(v=>[v,v]):null;
   return opts?'<select class="grid-input" data-editor aria-label="'+names[f]+' 편집">'+opts.map(([v,l])=>'<option value="'+esc(v)+'"'+(d.value===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select>':
-   '<input class="grid-input" data-editor aria-label="'+names[f]+' 편집" value="'+esc(d.value)+'">';
+   '<input class="grid-input" data-editor'+(f==='who'?' list="mi-names-MI"':'')+' aria-label="'+names[f]+' 편집" value="'+esc(d.value)+'">';
  }
  function rowHTML(r,path){
   const i=rowIndices.get(r);
@@ -10198,8 +10227,69 @@ async function saveAudience(){
  }catch(e){audience=null;toast('대상 저장 실패 · 연결 확인을 다시 열어 주세요 · '+e.message);}
  finally{input.disabled=false;}
 }
+const groupIds=['MI','TD','TL'],groupsKey='mi.userGroups';
+let groups=null,groupsOwner='',groupsRead=null,groupsSaving=false;
+let leftStart=!!location.hash,manualLens=false;
+function groupNames(values){
+ const seen=new Set();
+ return (Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>v.trim()).filter(v=>{
+  const name=shortName(v);if(!name||seen.has(name))return false;seen.add(name);return true;
+ });
+}
+function setGroups(value,n){
+ groups={n,v:Object.fromEntries(groupIds.map(id=>[id,groupNames(value?.[id])]))};
+ for(const id of ['MI','TD']){
+  let list=host.querySelector('#mi-names-'+id);
+  if(!list){list=document.createElement('datalist');list.id='mi-names-'+id;host.append(list);}
+  list.replaceChildren(...groups.v[id].map(name=>new Option(name,name)));
+ }
+}
+function loadGroups(expanded){
+ const who=viewer();if(!who)return Promise.resolve();
+ if(groupsOwner===who&&(groups||groupsRead))return groupsRead||Promise.resolve();
+ groupsOwner=who;groups=null;
+ const read=expanded?.version&&Object.hasOwn(expanded,'value')?Promise.resolve({v:expanded.value,n:expanded.version.number}):MI_STORE.propGet(groupsKey);
+ groupsRead=read.then(r=>{if(viewer()===who&&groupsOwner===who)setGroups(r.v,r.n);})
+  .finally(()=>{if(groupsOwner===who)groupsRead=null;});
+ return groupsRead;
+}
+function applyGroupLens(){
+ if(!groups||groupsOwner!==viewer()||manualLens||qs.has('lens')||leftStart||location.hash||screenUI.start()||
+    S.view!==lensStart()||S.wEdit||gridEdit||composingNote||host.querySelector('.modal.on,.sheet.on,.pal.on,.pop.on')||
+    document.activeElement?.closest('input,textarea,select,[contenteditable="true"]'))return;
+ try{if(localStorage.getItem('mi4.lens')!==null)return;}catch(e){return;}
+ const name=shortName(MI_STORE.s.name),id=['TL','TD','MI'].find(k=>groups.v[k].some(v=>shortName(v)===name));
+ const lens={MI:'work',TD:'req',TL:'lead'}[id];
+ if(lens&&S.lens!==lens){S.lens=lens;route();}
+}
+function groupsForm(){
+ const enabled=viewer()&&viewer()===groupsOwner&&groups&&!groupsSaving;
+ return '<fieldset id="mi-groups"'+(enabled?'':' disabled')+'><legend>사용자 그룹</legend><small>이름을 쉼표나 줄바꿈으로 구분하세요.</small><div class="row-f">'+groupIds.map(id=>
+  '<label style="flex:1;min-width:0">'+id+'<textarea rows="2" class="in" data-group-names="'+id+'">'+esc(enabled?groups.v[id].join(', '):'')+'</textarea></label>').join('')+
+  '</div><button class="btn sm"'+A('groupssave')+'>그룹 저장</button></fieldset>';
+}
+function refreshGroupForm(){
+ const form=el.modal.querySelector('#mi-groups:disabled');
+ if(form&&groups&&!groupsSaving)form.outerHTML=groupsForm();
+}
+async function saveGroups(){
+ const form=el.modal.querySelector('#mi-groups'),who=viewer();
+ if(!form||form.disabled||!groups||groupsOwner!==who||groupsSaving)return;
+ const names=Object.fromEntries(groupIds.map(id=>[id,groupNames(form.querySelector('[data-group-names="'+id+'"]').value.split(/[,\n]/))]));
+ form.disabled=true;groupsSaving=true;
+ try{
+  const r=await MI_STORE.propCommit(groupsKey,names,groups.n);
+  if(viewer()===who){setGroups(names,r.version.number);toast('사용자 그룹을 저장했어요');}
+ }catch(e){
+  if(viewer()===who){
+   const conflict=e.status===409||(e.status===400&&groups.n===0);
+   if(conflict)groups=null;
+   toast('그룹 저장 실패 · '+(conflict?'최신 명단을 확인하려면 연결 확인을 다시 열어 주세요':e.message));}
+ }finally{groupsSaving=false;if(viewer()===who&&groups){if(form.isConnected)form.disabled=false;refreshGroupForm();}}
+}
 function modeHTML(){var m=MI_STORE.s,c=m.mode==='online'?'':m.mode==='checking'?' warn':' off',t;
- if(m.mode==='online'&&(m.writeDenied?.prop||m.writeDenied?.page)){c=' warn';t=MI_LANDING.status(m,true);}
+ if(m.mode==='online'&&m.canUpdate===false){c=' warn';t='읽기 권한 · 내 일지는 이 기기에만 저장';}
+ else if(m.mode==='online'&&(m.writeDenied?.prop||m.writeDenied?.page)){c=' warn';t=MI_LANDING.status(m,true);}
  else if(m.mode==='online')t=esc(m.name||m.user)+' · Confluence 저장'+(m.saved?' · '+esc(m.saved):'')+(m.productMigration?' · '+esc(m.productMigration):'')+(m.copyError?' · '+esc(m.copyError):'');
  else if(m.mode==='checking')t='연결 확인 중…';
  else t=MI_LANDING.status(m,root.dataset.host==='confluence');
@@ -10321,6 +10411,7 @@ el.content.addEventListener('scroll',function(){el.tb.classList.toggle('scrolled
 /* ── 라우팅 ── */
 function go(path){var h='#/'+path;if(location.hash===new URL(h,location.href).hash)route();else location.hash=h;}
 function route(){
+ if(location.hash)leftStart=true;
  var h=decodeURIComponent((location.hash||'').replace(/^#\/?/,'')).split('/');var v=h[0];
  if(PLAIN&&v==='issues')v='mod-issues';
  if(PLAIN&&v==='vendor')v='mod-vendor';
@@ -11387,7 +11478,9 @@ var PLAIN_VIEWS=['today','overview','notes','product','requests'];
 function dataEnsure(){if(!DATA)DATA={v:1,seq:0,mods:[],prods:[]};return DATA;}
 function dataKey(){DATA.seq++;return 'i'+DATA.seq.toString(36);}
 var saveChain=Promise.resolve(),productRevision=0,productError='',gridEdit=null,productReady=root.getAttribute('data-host')!=='confluence';
-function canEditProduct(){if(productReady)return true;toast(productError||'제품 데이터를 불러오는 중이에요');return false;}
+function canEditProduct(){
+ if(MI_STORE.s.mode==='online'&&MI_STORE.s.canUpdate===false){toast('이 페이지 편집 권한이 없어 제품·스텝은 읽기만 돼요');return false;}
+ if(productReady)return true;toast(productError||'제품 데이터를 불러오는 중이에요');return false;}
 function productMessage(message){
  var changed=productError!==message;productError=message;
  if(changed&&S.view==='product'&&!gridEdit)render(true);
@@ -11429,7 +11522,7 @@ function seVal(id){var e=host.querySelector('#'+id);return e?e.value.trim():'';}
 function prodEditModal(pid){
  if(!canEditProduct())return;
  var p=pdata(pid);if(!p)return;
- openModal(mh('제품 정보',esc(productLabel(pid)),tile('set'))+'<div class="m-b"><dl class="fl">'+fld('종류','<input class="in" id="pe-type" value="'+esc(p.type||'')+'" autofocus>')+fld('TD','<input class="in" id="pe-td" value="'+esc(p.td||'')+'">')+fld('제품 PL','<input class="in" id="pe-pl" value="'+esc(p.pl||'')+'">')+fld('계획 준비율 %','<input class="in" id="pe-plan" type="number" min="0" max="100" value="'+(p.plan==null?'':p.plan)+'" style="max-width:120px" placeholder="비우면 계획 없음">')+'</dl></div>'+
+ openModal(mh('제품 정보',esc(productLabel(pid)),tile('set'))+'<div class="m-b"><dl class="fl">'+fld('종류','<input class="in" id="pe-type" value="'+esc(p.type||'')+'" autofocus>')+fld('TD','<input class="in" id="pe-td" list="mi-names-TD" value="'+esc(p.td||'')+'">')+fld('제품 PL','<input class="in" id="pe-pl" value="'+esc(p.pl||'')+'">')+fld('계획 준비율 %','<input class="in" id="pe-plan" type="number" min="0" max="100" value="'+(p.plan==null?'':p.plan)+'" style="max-width:120px" placeholder="비우면 계획 없음">')+'</dl></div>'+
   '<div class="m-f"><button class="btn ghost" style="color:var(--red-t)"'+A('proddel:'+pid)+'>제품 삭제</button><span class="sp"></span><button class="btn"'+A('closemodal')+'>취소</button><button class="btn pri"'+A('prodsave:'+pid)+'>저장</button></div>');
  el.modal.style.width='min(480px,94%)';
 }
@@ -11564,6 +11657,7 @@ function beginGrid(button,draft){
  var choices=field==='stage'?D.STAGES.map(function(v,i){return [i,v];}):field==='st'?[['','정상'],['orange','주의'],['red','위험']]:null;
  var input=document.createElement(choices?'select':field==='ppid'?'textarea':'input');
  if(choices)choices.forEach(function(c){input.add(new Option(c[1],c[0]));});
+ if(field==='who')input.setAttribute('list','mi-names-MI');
  if(field==='lot')input.type='date';
  if(field==='ppid'){input.rows=2;input.placeholder='쉼표 또는 줄바꿈';}
  input.className='grid-input';input.setAttribute('aria-label',button.getAttribute('aria-label'));input.value=gridValue(o,field);
@@ -11683,7 +11777,7 @@ function reqSheetPlain(it){
  openSheet('<div class="sh-h">'+shTop('요청','item/'+it.id,'item/'+it.id)+'<div class="sh-t">'+esc(it.t)+'</div><div class="sh-m"><span class="mono">'+esc(it.id)+'</span> · '+esc(it.type||'')+' · '+esc(it.from||'')+' → '+esc(it.who&&it.who!=='—'?it.who:'배정 전')+' · 기한 '+esc(it.due||'')+'</div>'+
   '<div class="seg" style="margin:14px 0 4px;flex-wrap:wrap">'+stg5.map(function(s,i){return '<button'+A('reqstage:'+it.id+':'+i)+' aria-pressed="'+(it.stage===i)+'">'+s+'</button>';}).join('')+'</div></div>'+
   '<div class="sh-b"><dl class="fl" style="margin:12px 0 16px">'+fieldRow('스텝',it.p?'<button class="chip"'+A(it.sk?'gridrow:'+it.sk:'step:'+it.p+'/'+it.s)+'>'+esc(productLabel(it.p))+' '+esc(it.s||'')+'</button>':'—')+fieldRow('Lot',esc(it.lot||'—'))+fieldRow('설명',esc(it.desc||it.t).replace(/\n/g,'<br>'))+fieldRow('급한 이유',esc(it.why||'—'))+
-  MI_WRITING.question(it,esc,A)+fieldRow('담당','<input class="in" id="rq-who" value="'+esc(it.who&&it.who!=='—'?it.who:'')+'" placeholder="담당자 이름" style="max-width:200px"> <button class="btn sm"'+A('reqwho:'+it.id)+'>저장</button>')+'</dl></div>'+
+  MI_WRITING.question(it,esc,A)+fieldRow('담당','<input class="in" id="rq-who" list="mi-names-MI" value="'+esc(it.who&&it.who!=='—'?it.who:'')+'" placeholder="담당자 이름" style="max-width:200px"> <button class="btn sm"'+A('reqwho:'+it.id)+'>저장</button>')+'</dl></div>'+
   '<div class="sh-f"><button class="btn"'+A('copylink:item/'+it.id)+'>'+I('link')+'링크 복사</button></div>');
 }
 async function reqUpdate(id,patch){
@@ -11701,7 +11795,7 @@ async function reqUpdate(id,patch){
 }
 function connModal(){
  var m=MI_STORE.s;
- openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(MI_LANDING.status(m,root.dataset.host==='confluence'),m.writeDenied?.prop||m.writeDenied?.page?'c-orange':m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
+ openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(MI_LANDING.status(m,root.dataset.host==='confluence'),m.writeDenied?.prop||m.writeDenied?.page?'c-orange':m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+groupsForm()+dgHTML()+
   '<button class="btn sm"'+A('clearCopies')+'>이 PC의 사본 지우기</button>'+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
   '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('entitytools')+'>모듈 저장 전환</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
@@ -11846,7 +11940,7 @@ function act(a,node){
  case 'search':openSearch();break;
  case 'pal':var it=palItems[+v];closePal();if(it)act(it.a);break;
  case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+ '<div data-team-lenses></div><div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');screenUI.fillTeam(el.pop.querySelector('[data-team-lenses]'));break;
- case 'lens':S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
+ case 'lens':manualLens=true;S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
  case 'landingNew':history.pushState(null,'','#/mod-'+v);route();modules.dispatch('mod',v+':new',node);break;
  case 'landingCopy':copyText(v);toast('복사했어요');break;
  case 'clearCopies':MI_CACHE.clear().then(()=>toast('이 PC의 사본을 지웠어요'),e=>toast('사본 삭제 실패 · '+e.message));break;
@@ -11908,7 +12002,8 @@ function act(a,node){
  case 'fbk':host.querySelectorAll('[data-fbk]').forEach(function(b){b.setAttribute('aria-pressed',String(b===node));});break;
  case 'fbsend':fbSend();break;
  case 'audiencesave':saveAudience();break;
- case 'conn':connModal();loadAudience().then(()=>{if(host.querySelector('.modal.on #mi-audience:disabled')&&audience)connModal();}).catch(e=>toast('버전 대상 읽기 실패 · '+e.message));break;
+ case 'groupssave':saveGroups();break;
+ case 'conn':connModal();loadGroups().then(refreshGroupForm).catch(e=>toast('그룹 읽기 실패 · '+e.message));loadAudience().then(()=>{if(host.querySelector('.modal.on #mi-audience:disabled')&&audience){const input=el.modal.querySelector('#mi-audience');input.value=audience.v.join(', ');input.disabled=false;el.modal.querySelector('[data-a="audiencesave"]').disabled=false;}}).catch(e=>toast('버전 대상 읽기 실패 · '+e.message));break;
  case 'productretry':if(canEditProduct())persistProduct();break;
  case 'gridrow':closeSheet(true);closeModal();openGridRow(v);break;
  case 'detailadd':case 'detaildel':case 'rowadd':case 'rowdel':case 'rowup':case 'rowdown':case 'rowstage':gridAction(k,v);break;
@@ -12328,6 +12423,7 @@ route();
  }).catch(()=>{});
  connecting.then(async function(ok){
   moduleConnected(ok);
+  const groupLoad=ok&&loadGroups(ST.s.userGroups).then(refreshGroupForm).catch(e=>console.warn('사용자 그룹 읽기 실패',e.message));
   var prop=ST.s.versionAudience;
   if(ok&&Array.isArray(prop?.value)&&prop.version){
    audienceOwner=viewer();audience={n:prop.version.number,v:prop.value.filter(v=>typeof v==='string')};
@@ -12375,6 +12471,7 @@ route();
     }
    }
    if(!hadPersonal&&!journalTouched&&!editing()&&personalVisible())ST.applyNotes(Object.fromEntries(['jr','todos','tseq','noteTree'].map(k=>[k,localStorage.getItem('mi4.'+k)])),true);
+   groupLoad.then(applyGroupLens);
    obsidian.start();requestListReady=true;requestListIfVisible();jImgSync();MI_IMPORT.scheduleMigration(ST);
    if(ST.s.canUpdate)miAutoMigrate(ST,requestStore);
   });

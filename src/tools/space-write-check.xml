@@ -90,7 +90,7 @@ function runAll(){
  if(busy)return;busy=true;lock(true);$('tw-list').innerHTML='';results=[];cnt={ok:0,bad:0,warn:0};ids=[];
  var ts=(new Date()).toISOString().replace(/[^0-9]/g,'').slice(0,14);
  var P={title:PFX+' '+ts},A={title:PFX+' A '+ts},B={title:PFX+' B '+ts};
- var seq=[];
+ var seq=[],bigRejected=false;
  grp('1. 임시 페이지 만들기');
  seq.push(function(n){step('임시 부모 페이지 생성','POST','/rest/api/content',pageBody(P.title,pg,sp,'<p>쓰기 점검용 임시 페이지입니다. 곧 삭제됩니다.</p>'),[200],function(j){P.id=j.id;P.v=j.version.number;ids.push(j.id);return '#'+j.id+' v'+P.v;},function(ok){n(ok);});});
  seq.push(function(n){addLabel(P.id,LBL,function(){n(true);});});
@@ -111,14 +111,15 @@ function runAll(){
  seq.push(function(n){
   var s='',i;for(i=0;i<20000;i++)s+='가나다라마바사아자차'.charAt(i%10)+'0123456789'.charAt(i%10);
   var big=s;for(i=0;i<4;i++)big+=s; // 약 200,000자
-  step('큰 속성 쓰기 (약 '+big.length+'자)','POST','/rest/api/content/'+A.id+'/property',{key:'mi.wc.big',value:{s:big}},[200],function(j){return 'OK';},function(ok){
+  step('큰 속성 쓰기 (약 '+big.length+'자)','POST','/rest/api/content/'+A.id+'/property',{key:'mi.wc.big',value:{s:big}},[200],function(j){return 'OK';},function(ok,j,st){
+   bigRejected=st===413;
    if(!ok){n(true);return;}
    step('큰 속성 읽기·길이 검증','GET','/rest/api/content/'+A.id+'/property/mi.wc.big',null,[200],function(j){if(!j.value||j.value.s.length!==big.length)throw new Error('길이 불일치');return '길이 일치 '+big.length;},function(){n(true);},'warn');
   },'warn');
  });
  seq.push(function(n){step('속성 목록 읽기','GET','/rest/api/content/'+A.id+'/property?limit=50',null,[200],function(j){return (j.results||[]).length+'개';},function(){n(true);});});
  seq.push(function(n){step('속성 삭제','DELETE','/rest/api/content/'+A.id+'/property/mi.wc',null,[204,200],null,function(){n(true);});});
- seq.push(function(n){step('큰 속성 삭제','DELETE','/rest/api/content/'+A.id+'/property/mi.wc.big',null,[204,200,404],null,function(){n(true);});});
+ seq.push(function(n){step('큰 속성 삭제','DELETE','/rest/api/content/'+A.id+'/property/mi.wc.big',null,bigRejected?[204,200,404,403]:[204,200,404],function(j,tx,st){return st===403?'413으로 생성되지 않은 속성':'';},function(){n(true);});});
  grp('4. Page Properties Report (부모 페이지)');
  seq.push(function(n){step('부모 본문에 Page Properties Report 넣기','PUT','/rest/api/content/'+P.id,{id:P.id,type:'page',title:P.title,version:{number:P.v+1},body:{storage:{value:report(sp),representation:'storage'}}},[200],function(j){P.v=j.version.number;return 'v'+P.v;},function(){setTimeout(function(){n(true);},4000);});});
  seq.push(function(n){step('Report 렌더 확인 (하위 A·B 가 표에 나오는지)','GET','/rest/api/content/'+P.id+'?expand=body.view',null,[200],function(j){var v=(j.body&&j.body.view&&j.body.view.value)||'';var a=v.indexOf('TEST-A')>=0,b=v.indexOf('TEST-B')>=0;if(!a||!b)throw new Error('표에 TEST-A '+(a?'있음':'없음')+' / TEST-B '+(b?'있음':'없음')+' (검색 색인 지연일 수 있음, 본문 '+v.length+'자)');return 'A·B 모두 표시됨';},function(){n(true);},'warn');});

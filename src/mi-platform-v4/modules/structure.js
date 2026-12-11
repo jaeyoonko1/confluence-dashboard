@@ -76,7 +76,7 @@
   const d=draft;
   const opts=f==='p'?[['','공통'],...ctx.products().map(p=>[p.id,product(p.id)])]:f==='st'?states.filter(v=>v!=='멈춤'||!['req','step'].includes(r.source)).map(v=>[v,v]):null;
   return opts?'<select class="grid-input" data-editor aria-label="'+names[f]+' 편집">'+opts.map(([v,l])=>'<option value="'+esc(v)+'"'+(d.value===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select>':
-   '<input class="grid-input" data-editor aria-label="'+names[f]+' 편집" value="'+esc(d.value)+'">';
+   '<input class="grid-input" data-editor'+(f==='who'?' list="mi-names-MI"':'')+' aria-label="'+names[f]+' 편집" value="'+esc(d.value)+'">';
  }
  function rowHTML(r,path){
   const i=rowIndices.get(r);

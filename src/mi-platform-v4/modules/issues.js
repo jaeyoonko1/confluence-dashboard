@@ -62,7 +62,7 @@ var MI_ISSUES=(function(){
   let html='<div class="m-h"><h2>'+ (isNew?'이슈 추가':'이슈 편집')+'</h2></div><div class="m-b"><dl class="fl">';
   for(const [key,label,list] of fields){
    const value=key==='phase'?phases[r.phase]:r[key]||'';
-   const attrs=' name="'+key+'" aria-label="'+label+'"'+(key===focus?' autofocus':'');
+   const attrs=(key==='owner'?' list="mi-names-MI"':'')+' name="'+key+'" aria-label="'+label+'"'+(key===focus?' autofocus':'');
    html+='<dt>'+label+'</dt><dd>'+(list?'<select'+attrs+'>'+options(c,list,value)+'</select>':'<input class="in"'+attrs+' value="'+c.esc(value)+'">')+'</dd>';
   }
   for(const key of r.links)if(!steps.has(key))steps.set(key,{label:'삭제된 스텝 · '+key});

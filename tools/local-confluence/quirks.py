@@ -18,12 +18,10 @@ def main():
     else:
         print("문자 참조 변환", "재현" if changed else "미재현", delta, sep="\t")
     content = "content/" + page_id
-    expand = ["space", "version", "operations", "metadata.labels"]
-    expand.extend(f"metadata.properties.mitest{i}.version" for i in range(1, 17))
     cases = [
         ("하위 페이지 HTML 500", content + "/descendant/page", {}, 500, "text/html"),
         ("빈 레이블 CQL 400", "content/search", {"cql": f'space="{SPACE}" AND label is not empty'}, 400, None),
-        ("다중 속성 expand 500", content, {"expand": ",".join(expand)}, 500, None),
+        ("하이픈 속성 키 펼치기", content, {"expand": "metadata.properties.mi-entity-2"}, 500, "text/html"),
     ]
     for name, path, query, expected, mime in cases:
         result = api.request(path, query=query)

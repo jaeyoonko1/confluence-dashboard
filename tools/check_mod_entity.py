@@ -23,6 +23,10 @@ class EntityPages:
             return False
         path = url.path.removeprefix("/rest/api/content").strip("/")
         query = parse_qs(url.query)
+        if any(part.startswith("metadata.properties.") and "-" in part
+               for part in query.get("expand", [""])[0].split(",")):
+            route.fulfill(status=500, content_type="text/html", body="<html>500</html>")
+            return True
         method = route.request.method
         data = route.request.post_data_json if "application/json" in route.request.headers.get("content-type", "") else None
         parts = path.split("/")
@@ -52,7 +56,9 @@ class EntityPages:
             if method == "GET":
                 return send(old, 200 if old else 404)
             if method == "DELETE":
-                props.pop(key, None)
+                if not old:
+                    return send({"message": "jsonproperty.invalid.key"}, 403)
+                props.pop(key)
                 return send(status=204)
             version = data.get("version", {"number": 1})
             if version["number"] != (old["version"]["number"] if old else 0) + 1:
@@ -149,6 +155,11 @@ def verify(browser):
     expect(output).not_to_contain_text("전환 완료")
     assert "entity" not in props[key]["value"]
     prop["value"] = original
+    # 중단된 구버전 전환을 재개할 때 같은 제목의 페이지와 항목을 그대로 이어 쓴다.
+    for entries in server.properties.values():
+        for new in list(entries):
+            if new.startswith("mi.entity."):
+                entries[new.replace("mi.entity.", "mi-entity-")] = entries.pop(new)
     peer, _, peer_errors, _ = open_macro(browser, ROOT / OUTPUTS[0], props, account="synthetic-b")
     peer.wait_for_function("MI_STORE.s.mode==='online'")
     peer.evaluate(define)
@@ -231,7 +242,7 @@ def verify(browser):
     assert any(row["title"] == "셋째" for row in summary)
     assert all(url.startswith("/rest/api/content/101/property/") for url in urls)
     target = next(p for p in server.pages.values() if " · B · " in p["title"])
-    server.fault = lambda m, p, k, d: 503 if k.startswith("mi-entity-") and m=="PUT" and (d or {}).get("value", {}).get("deleted") else None
+    server.fault = lambda m, p, k, d: 503 if k.startswith("mi.entity.") and m=="PUT" and (d or {}).get("value", {}).get("deleted") else None
     assert page.evaluate("a.save([],['B']).then(()=>false,()=>true)")
     assert props[key]["value"]["entity"].get("tx")
     server.fault = None

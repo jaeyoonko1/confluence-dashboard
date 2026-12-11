@@ -155,15 +155,15 @@ async function legacyMirrors(st,data){
  return links;
 }
 function adopter(links){
- return async(id,{call,get,put,owner,parent,title})=>{
+ return async(id,{call,readOwner,put,owner,parent,title})=>{
   const old=links.get(id);
   if(!old)return null;
   const p=await call('GET','/'+old.id+'?expand=ancestors,version,body.storage');
   if(String(p.ancestors.at(-1)?.id)!==String(old.parent)||p.title!==old.title)throw Error('기존 사본이 이동됐어요 · '+id);
-  const prop=await get(p.id,'mi-entity-owner');
-  if(!prop.n){
+  const prop=await readOwner(p.id);
+  if(!prop.v){
    if(!p.body.storage.value.startsWith('<p>앱에서 자동으로 만드는 읽기용 사본입니다.'))throw Error('기존 사본의 본문을 확인해 주세요 · '+id);
-   await put(p.id,'mi-entity-owner',owner,0);
+   await put(p.id,'mi.entity.owner',owner,0);
   }else if(prop.v?.dashboard!==owner.dashboard||prop.v?.type!==owner.type||prop.v?.itemKey!==id)throw Error('다른 항목이 사용하는 페이지입니다 · '+id);
   const body={storage:{representation:'storage',value:p.body.storage.value}};
   await call('PUT','/'+p.id,{type:'page',title,ancestors:[{id:parent}],body,version:{number:p.version.number+1,minorEdit:true}});

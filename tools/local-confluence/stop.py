@@ -40,6 +40,9 @@ def stop(name):
                             "stop", "-m", "fast", "-w", "-t", "120"], check=True)
         else:
             _winapi.TerminateProcess(handle, 0)
+        if name == "confluence" and _winapi.WaitForSingleObject(handle, 60000) != 0:
+            # Tomcat 이 HTTP 를 닫고도 JVM 이 남는 일이 있다. 기록한 cmd 와 그 자식만 끝낸다.
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=True, stdout=subprocess.DEVNULL)
         if _winapi.WaitForSingleObject(handle, 120000) != 0:
             raise SystemExit(f"{name} 종료 대기 시간 초과. 로그 확인 후 다시 실행하세요.")
         record(name).unlink()

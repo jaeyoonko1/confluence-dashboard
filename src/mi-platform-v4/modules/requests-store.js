@@ -258,7 +258,11 @@ function miRequestStore(store,notice){
   const patch={...value};
   for(const k of Object.keys(old))if(k!=='page'&&!Object.hasOwn(value,k))patch[k]=undefined;
   const saved=await update(old,patch),route=await repo.settled();
-  const prop=await store.http('GET',path(saved.page,route.v?.entity?'mi-entity-'+route.v.entity.epoch:'mi.item'));
+  if(route.v?.entity){
+   const head=await repo.readHead(saved.page,route.v.entity);
+   return {key:'mi.item',value,version:{number:head.n||head.legacyVersion}};
+  }
+  const prop=await store.http('GET',path(saved.page,'mi.item'));
   return {key:'mi.item',value,version:prop.version};
  }
  return {load,update,create,replace,migration:{run:migrate,auto:progress=>migrate(progress,true),rollback:repo.rollback,restore:repo.restore},
@@ -266,7 +270,7 @@ function miRequestStore(store,notice){
    const route=await repo.settled();
    if(!route.v?.entity){
     if(legacyItem)return {...legacyItem,page};
-    const owner=(await store.http('GET',path(page,'mi-entity-owner'))).value;
+    const owner=(await repo.readOwner(page)).v;
     if(owner?.dashboard===String(store.s.pid)&&owner.type==='requests')return (await load()).find(r=>r.id===owner.itemKey);
     return;
    }

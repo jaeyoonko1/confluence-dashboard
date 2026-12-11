@@ -158,9 +158,23 @@ def verify(browser):
     created = page.evaluate("""Promise.all(['합성 추가','합성 동시 등록'].map(t=>
         miRequestStore(MI_STORE,console.warn).create({t,stage:0,requesterKey:'demo'})))""")
     assert sorted(r["id"] for r in created) == ["R-2502", "R-2503"]
+    editable = False
+    reader, reader_errors = open_page()
+    reader.locator('[data-a="go:requests"]').first.click()
+    reader.locator('[data-a="ask"]:visible').first.click()
+    reader.locator('[data-a="askt:측정 의뢰"]').click()
+    reader.locator("#mi-ask-step").fill("합성 1000")
+    reader.locator("#mi-ask-desc").fill("새로고침 접수 확인")
+    reader.locator('[data-a="askstep:3"]').click()
+    reader.locator('[data-a="asksend"]').click()
+    expect(reader.locator('.toast')).to_contain_text('R-2504 접수')
+    reader.close()
+    assert not reader_errors, reader_errors
+    editable = True
     page.evaluate("requests.migration.restore('R-2501')")
     page.reload()
     page.evaluate(SWITCH, "requests")
+    expect(page.get_by_text("새로고침 접수 확인", exact=True)).to_be_visible()
     expect(page.get_by_text("합성 추가", exact=True)).to_be_visible()
     page.evaluate("releaseIdle()")
     page.wait_for_timeout(150)

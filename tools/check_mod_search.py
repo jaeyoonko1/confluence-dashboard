@@ -19,6 +19,9 @@ def check(browser):
 
     def search(route):
         params = parse_qs(urlsplit(route.request.url).query)
+        if any(key.startswith("metadata.properties.") and "-" in key for key in params["expand"][0].split(",")):
+            route.fulfill(status=500, content_type="text/html", body="<html>500</html>")
+            return
         calls.append(params)
         cql = params["cql"][0]
         if "지연" in cql:
@@ -31,12 +34,14 @@ def check(browser):
                   "metadata": {"labels": {"results": [{"name": "mi-req"}]}}}
         second = params["start"] != ["0"]
         if "사본" in cql:
-            result = {"id": "904", "type": "page", "title": "사본 · [MI 101 p0 s0-1]",
+            result = {"id": "904", "type": "page", "title": "합성 구버전 사본", "metadata": {"labels": {"results": [{"name": "mi-entity-products"}]}},
                       "ancestors": [{"id": "101"}, {"id": "903"}]}
         if second:
             result = {"id": "902", "type": "page", "title": "합성 문서", "_links": {"webui": "/pages/902"}}
         route.fulfill(json={"results": [result], "_links": {} if second else {"next": "/next"}})
 
+    page.route("**/904/property/mi-entity-owner", lambda r: r.fulfill(json={
+        "value": {"type": "products", "dashboard": "101", "itemKey": "s:p0/s0-1"}}))
     page.route("**/content/search?*", search)
     page.route("**/901/property/mi.item", lambda r: r.fulfill(json={"value": {"id": "R-2501", "t": "합성 상세"}}))
     root = page.locator("#mi")
@@ -90,7 +95,7 @@ def check(browser):
     expect(field).to_have_count(0)
     page.keyboard.press("Control+f")
     field.fill("사본")
-    page.get_by_role("button", name="사본 · [MI 101 p0 s0-1]").click()
+    page.get_by_role("button", name="합성 구버전 사본").click()
     assert page.url.endswith("#/product/P0")
     assert not errors, errors
     page.close()

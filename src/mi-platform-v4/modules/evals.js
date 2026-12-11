@@ -15,7 +15,7 @@
   const attrs=' data-eval-field="'+key+'" aria-label="'+label+'" class="grid-input" style="width:100%;min-width:4em"';
   if(key==='conclusion')return '<textarea rows="2"'+attrs+'>'+c.esc(draft[key])+'</textarea>'+MI_WRITING.tpl('evaluation');
   if(options)return '<select'+attrs+'>'+options.map(v=>'<option'+(v===draft[key]?' selected':'')+'>'+c.esc(v)+'</option>').join('')+'</select>';
-  return '<input'+attrs+' value="'+c.esc(draft[key])+'">';
+  return '<input'+(key==='owner'?' list="mi-names-MI"':'')+attrs+' value="'+c.esc(draft[key])+'">';
  }
  function drawStage(c,r){
   const at=stages.indexOf(r.stage);

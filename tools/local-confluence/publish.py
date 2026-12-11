@@ -10,6 +10,8 @@ def put_page(api, title, storage):
         payload["version"] = {"number": page["version"]["number"] + 1}
         result = api.request("content/" + page["id"], method="PUT", payload=payload)
     else:
+        space = api.request("space/" + SPACE, query={"expand": "homepage"}).data()
+        payload["ancestors"] = [{"id": space["homepage"]["id"]}]
         result = api.request("content", method="POST", payload=payload)
     return result.data()["id"]
 

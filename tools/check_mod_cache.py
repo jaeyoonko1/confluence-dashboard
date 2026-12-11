@@ -172,7 +172,7 @@ def entity_changes(browser):
       const e=(await repo.settled()).v.entity;
       const rows=await repo.summary();
       return (await Promise.all(rows.map(async r=>{
-       const h=(await MI_STORE.http('GET','/rest/api/content/'+r.page+'/property/mi-entity-'+e.epoch)).value;
+       const h=(await MI_STORE.http('GET','/rest/api/content/'+r.page+'/property/mi.entity.'+e.epoch)).value;
        return h.drawn===h.rev;
       }))).every(Boolean);
     }""")
@@ -195,7 +195,7 @@ def entity_changes(browser):
     start = len(server.calls)
     rows = page.evaluate("async()=>[...(await repo.snapshot(await repo.settled())).items.values()].map(JSON.parse)")
     assert [r["title"] for r in rows] == ["합성 A", "다른 사용자 편집", "합성 C"]
-    bodies = [k for m, p, k in server.calls[start:] if m == "GET" and k.startswith("mi-entity-")]
+    bodies = [k for m, p, k in server.calls[start:] if m == "GET" and k.startswith("mi.entity.") and not k.startswith("mi.entity.index.")]
     assert len(bodies) == 1, server.calls[start:]
     assert not errors and not peer_errors
     page.close()
