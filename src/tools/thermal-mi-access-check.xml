@@ -1,0 +1,119 @@
+<ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- Thermal MI 조회 확인용 (읽기 전용 · GET 만 사용 · 다른 앱과 무관한 단독 매크로) -->
+<div id="tm" aria-label="Thermal MI 조회 확인">
+<style>
+#tm{--bg:#fff;--surface:#f6f6f8;--text:#1d1d1f;--text-2:#4a4a4f;--text-3:#86868b;--sep:rgba(0,0,0,.1);--ok:#1e8a3c;--okbg:rgba(52,199,89,.14);--bad:#d70015;--badbg:rgba(255,59,48,.12);--warn:#c25d00;--warnbg:rgba(255,149,0,.14);--blue:#0066d6;
+ font:13px/1.45 -apple-system,"Segoe UI","Malgun Gothic",system-ui,sans-serif;color:var(--text);background:var(--bg);padding:12px;border-radius:10px;max-width:960px}
+@media (prefers-color-scheme:dark){#tm{--bg:#1c1c1e;--surface:#2a2a2d;--text:#f2f2f4;--text-2:#c7c7cc;--text-3:#8e8e93;--sep:rgba(255,255,255,.14);--ok:#4cd470;--okbg:rgba(52,199,89,.2);--bad:#ff6b60;--badbg:rgba(255,59,48,.2);--warn:#ffb340;--warnbg:rgba(255,149,0,.2);--blue:#64a8ff}}
+#tm *{box-sizing:border-box}
+#tm h3{margin:0 0 2px;font-size:15px;font-weight:600}
+#tm .sub{color:var(--text-3);font-size:12px;margin-bottom:10px}
+#tm .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+#tm label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--text-3)}
+#tm input{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--sep);border-radius:6px;padding:4px 8px;height:28px}
+#tm button{font:inherit;height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--sep);background:var(--surface);color:var(--text);cursor:pointer}
+#tm button.pri{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+#tm button:disabled{opacity:.5;cursor:default}
+#tm .sum{margin:0 0 8px;font-weight:600}
+#tm .row{border-top:1px solid var(--sep);padding:6px 0}
+#tm .head{display:flex;gap:8px;align-items:center;cursor:pointer}
+#tm .badge{min-width:44px;text-align:center;font-size:11px;font-weight:700;border-radius:5px;padding:1px 6px}
+#tm .b-ok{background:var(--okbg);color:var(--ok)}#tm .b-bad{background:var(--badbg);color:var(--bad)}#tm .b-warn{background:var(--warnbg);color:var(--warn)}#tm .b-wait{background:var(--surface);color:var(--text-3)}
+#tm .nm{font-weight:600}#tm .meta{color:var(--text-3);font-size:12px;margin-left:auto;white-space:nowrap}
+#tm .pv{color:var(--text-2);font-size:12px;margin:2px 0 0 52px;word-break:break-all}
+#tm pre{margin:4px 0 0 52px;padding:6px 8px;background:var(--surface);border-radius:6px;font:11px/1.4 Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto;display:none}
+#tm .row.open pre{display:block}
+#tm .url{color:var(--text-3);font:11px Consolas,monospace;margin:2px 0 0 52px;word-break:break-all}
+</style>
+<h3>Thermal MI 조회 확인</h3>
+<div class="sub">이 페이지에서 REST 로 아래 항목을 읽을 수 있는지 확인합니다. 읽기 전용(GET)이며 아무것도 저장하지 않습니다. 행을 누르면 응답 일부가 펼쳐집니다.</div>
+<div class="bar">
+<label>스페이스 키<input id="tm-space" value="ThermalMI" size="12"></label>
+<label>페이지 ID<input id="tm-page" value="2318245318" size="14"></label>
+<button class="pri" id="tm-run">확인 시작</button>
+<button id="tm-copy" disabled>결과 복사</button>
+</div>
+<div class="sum" id="tm-sum"></div>
+<div id="tm-list"></div>
+<script>
+(function(){
+var root=document.getElementById('tm');
+var base=(window.AJS&&AJS.contextPath)?AJS.contextPath():'';
+var AMP=String.fromCharCode(38);
+var results=[];
+function q(s){return encodeURIComponent(s);}
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
+function cut(s,n){s=String(s==null?'':s).replace(/\s+/g,' ');return s.length>n?s.slice(0,n)+'…':s;}
+function titles(a){var o=[];for(var i=0;i<a.length&&i<8;i++)o.push(a[i].title||a[i].name||a[i].key||a[i].id);return o.join(' · ');}
+function list(j,label){var n=(j.results||[]).length;var tot=j.totalSize!=null?j.totalSize:(j.size!=null?j.size:n);return label+' '+n+'건'+(tot>n?' (전체 '+tot+')':'')+(n?' — '+titles(j.results):'');}
+function checks(sp,pg){
+ var c=base+'/rest/api/content/'+pg;
+ return [
+ {n:'로그인 사용자',u:base+'/rest/api/user/current',f:function(j){return (j.displayName||j.username||'?')+(j.type?' ('+j.type+')':'');}},
+ {n:'스페이스 정보',u:base+'/rest/api/space/'+q(sp)+'?expand=description.plain,homepage',f:function(j){return j.name+' ['+j.key+'] · 홈 '+(j.homepage?j.homepage.title+' #'+j.homepage.id:'-');}},
+ {n:'페이지 본문(storage)',u:c+'?expand=body.storage,version,space,ancestors',f:function(j){var b=j.body&&j.body.storage?j.body.storage.value:'';return j.title+' · v'+(j.version?j.version.number:'?')+' · 스페이스 '+(j.space?j.space.key:'?')+' · 본문 '+b.length+'자 · 상위 '+(j.ancestors||[]).length+'단계 · 미리보기: '+cut(b,160);},raw:function(j){return j.body&&j.body.storage?j.body.storage.value.slice(0,1500):'';}},
+ {n:'페이지 본문(view)',u:c+'?expand=body.view',f:function(j){var b=j.body&&j.body.view?j.body.view.value:'';return '렌더 본문 '+b.length+'자';}},
+ {n:'페이지 이력',u:c+'/history',f:function(j){return '작성 '+(j.createdBy?j.createdBy.displayName:'?')+' '+(j.createdDate||'')+' · 최근판 '+(j.lastUpdated?j.lastUpdated.when:'?');}},
+ {n:'하위 페이지(직속)',u:c+'/child/page?limit=50',f:function(j){return list(j,'직속');}},
+ {n:'하위 페이지(전체 descendant)',u:c+'/descendant/page?limit=100',f:function(j){return list(j,'전체');}},
+ {n:'CQL: 이 페이지 하위 전체',u:base+'/rest/api/content/search?cql='+q('ancestor='+pg+' and type=page')+AMP+'limit=100',f:function(j){return list(j,'CQL');}},
+ {n:'CQL: 스페이스 최근 수정 페이지',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and type=page order by lastmodified desc')+AMP+'limit=10',f:function(j){return list(j,'최근');}},
+ {n:'스페이스 전체 페이지 목록',u:base+'/rest/api/space/'+q(sp)+'/content/page?limit=10',f:function(j){var p=j.page||j;return list(p,'페이지');}},
+ {n:'첨부 파일',u:c+'/child/attachment?limit=50',f:function(j){return list(j,'첨부');}},
+ {n:'라벨',u:c+'/label',f:function(j){return list(j,'라벨');}},
+ {n:'페이지 속성(content property)',u:c+'/property?limit=50',f:function(j){return list(j,'속성');}},
+ {n:'댓글',u:c+'/child/comment?limit=20',f:function(j){return list(j,'댓글');}},
+ {n:'조회·편집 제한',u:c+'/restriction/byOperation',f:function(j){var k=[];for(var o in j){if(o.charAt(0)==='_')continue;var r=j[o]&&j[o].restrictions;k.push(o+':'+(r?((r.user&&r.user.size)||0)+'명/'+((r.group&&r.group.size)||0)+'그룹':'-'));}return k.join(' · ')||'제한 정보 없음';}},
+ {n:'Page Properties 매크로 검색(CQL)',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and ancestor='+pg+' and label is not empty')+AMP+'limit=10',f:function(j){return list(j,'라벨 달린 하위');}}
+ ];
+}
+function get(url,cb){
+ var t0=Date.now(),x=new XMLHttpRequest();
+ x.open('GET',url,true);x.setRequestHeader('Accept','application/json');x.setRequestHeader('X-Atlassian-Token','no-check');
+ x.onreadystatechange=function(){if(x.readyState!==4)return;cb(x.status,x.responseText||'',Date.now()-t0);};
+ x.onerror=function(){cb(0,'',Date.now()-t0);};
+ try{x.send();}catch(e){cb(0,String(e),0);}
+}
+function run(){
+ var sp=document.getElementById('tm-space').value.replace(/\s/g,''),pg=document.getElementById('tm-page').value.replace(/\s/g,'');
+ var runB=document.getElementById('tm-run'),cpB=document.getElementById('tm-copy'),box=document.getElementById('tm-list'),sum=document.getElementById('tm-sum');
+ runB.disabled=true;cpB.disabled=true;box.innerHTML='';results=[];sum.textContent='확인 중…';
+ var cs=checks(sp,pg),rows=[],i,ok=0,done=0;
+ for(i=0;i<cs.length;i++){(function(c){
+  var r=el('div','row'),h=el('div','head'),b=el('span','badge b-wait','…'),nm=el('span','nm',c.n),mt=el('span','meta','대기'),pv=el('div','pv',''),us=el('div','url',c.u),pr=el('pre');
+  h.appendChild(b);h.appendChild(nm);h.appendChild(mt);r.appendChild(h);r.appendChild(pv);r.appendChild(us);r.appendChild(pr);
+  h.onclick=function(){r.className=r.className.indexOf('open')>=0?'row':'row open';};
+  box.appendChild(r);rows.push({c:c,b:b,mt:mt,pv:pv,pr:pr});
+ })(cs[i]);}
+ var k=0;
+ function next(){
+  if(k>=rows.length){sum.textContent='완료: '+ok+' / '+rows.length+' 항목 OK'+(ok<rows.length?' (실패 항목은 상태 코드를 확인하세요: 401=로그인/권한, 403=권한 없음, 404=ID·키 오류 또는 기능 없음)':'');runB.disabled=false;cpB.disabled=false;return;}
+  var R=rows[k++];
+  get(R.c.u,function(st,txt,ms){
+   var j=null,msg='',good=st>=200&&st<300;
+   try{j=JSON.parse(txt);}catch(e){j=null;}
+   if(good&&j){try{msg=R.c.f(j);}catch(e2){msg='응답을 해석하지 못함: '+e2.message;good=false;}}
+   else if(good){msg='JSON 이 아닌 응답: '+cut(txt,120);good=false;}
+   else{msg=st===0?'네트워크 오류/차단(주소·CORS 확인)':cut((j&&j.message)||txt,200);}
+   if(good)ok++;
+   R.b.textContent=st||'ERR';R.b.className='badge '+(good?'b-ok':(st===403||st===401?'b-warn':'b-bad'));
+   R.mt.textContent=(good?'OK':'실패')+' · '+ms+'ms';R.pv.textContent=msg;
+   R.pr.textContent=R.c.raw&&j?R.c.raw(j):cut(txt,1500);
+   results.push((good?'[OK] ':'[FAIL] ')+R.c.n+' · HTTP '+st+' · '+ms+'ms\n  '+R.c.u+'\n  '+cut(msg,300));
+   sum.textContent='확인 중… '+k+' / '+rows.length;
+   next();
+  });
+ }
+ next();
+}
+function copy(){
+ var s='Thermal MI 조회 확인 '+new Date().toLocaleString()+'\n'+document.getElementById('tm-sum').textContent+'\n\n'+results.join('\n\n');
+ var done=function(){var b=document.getElementById('tm-copy');b.textContent='복사됨';setTimeout(function(){b.textContent='결과 복사';},1500);};
+ var fb=function(){var t=document.createElement('textarea');t.value=s;document.body.appendChild(t);t.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(t);};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(done,fb);}else fb();
+}
+document.getElementById('tm-run').onclick=run;
+document.getElementById('tm-copy').onclick=copy;
+})();
+</script>
+</div>
+]]></ac:plain-text-body></ac:structured-macro>
