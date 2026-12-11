@@ -203,7 +203,7 @@ ST.push=function(){
    if(JSON.stringify(snapshot().jr)===JSON.stringify(sn.jr)){
     localStorage.removeItem(PREFIX+'jrPending');localStorage.removeItem(PREFIX+'jrBase');localStorage.removeItem(PREFIX+'jrAncestor');ST.s.pending=0;ST.s.dirty=false;
    }else {localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);ST.queue('jr');}
-   ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);emit();queueJournalCopy();return true;
+   ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);emit();queueJournalCopy();if(ST.notesSaved)ST.notesSaved();return true;
   }catch(e){ST.s.saved='저장 실패 · '+e.message;ST.s.dirty=true;emit();return false;}
  });
  return pushing;

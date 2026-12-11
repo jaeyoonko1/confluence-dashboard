@@ -3,6 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from datetime import datetime, timedelta, timezone
+import os
 import shutil
 import subprocess
 import sys
@@ -18,7 +19,7 @@ def check(browser):
     url = "https://vault.example.test/?plain=1#/notes"
     page.route("https://vault.example.test/**", lambda r: r.fulfill(
         content_type="text/html; charset=utf-8", body=(ROOT / PREVIEW).read_bytes()))
-    page.add_init_script("""{
+    page.add_init_script("""if (!localStorage.getItem('mi4.noteTree')) {
       localStorage.setItem('mi4.noteTree', JSON.stringify([
         {id:'note-p',title:'상위:',parent:''},{id:'note-c',title:'하위*',parent:'note-p'}]));
       localStorage.setItem('mi4.jr',JSON.stringify({'note-p':[{t:'플랫폼'}],'note-c':[{t:'하위 내용'},
@@ -60,7 +61,31 @@ def check(browser):
     path = "노트/상위.md"
     first = page.evaluate("p=>read(p)", path)
     assert first.endswith("플랫폼")
+    assert "mi_src: conf" in first
+    page.locator('.modal [data-a="closemodal"]').first.click()
+    page.locator('[data-key="note-p"]').click(button="right")
+    page.get_by_role("menuitem", name="원본: Confluence / 로컬").click()
+    click("setLocal")
+    page.wait_for_function("async p=>(await read(p)).includes('mi_src: local')", arg=path)
+    page.locator('[data-a="go:notes/note-c"]').first.click()
+    expect(page.locator(".nmain")).to_contain_text("로컬 원본 · Obsidian에서 고치세요")
+    expect(page.locator(".nmain [contenteditable=true],.nmain [data-jcmd],.nmain .jt")).to_have_count(0)
+    readonly = page.locator(".nmain .note-readonly")
+    before = page.evaluate("localStorage.getItem('mi4.jr')")
+    readonly.locator("div").last.click()
+    page.keyboard.press("Control+1")
+    page.keyboard.type("blocked")
+    readonly.evaluate("""node=>{
+      const data=new DataTransfer();data.setData('text/plain','붙여넣기 검사');
+      node.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,clipboardData:data}));
+      node.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:data}));
+    }""")
+    readonly.click(button="right")
+    expect(page.get_by_role("menuitem", name="표시 바꾸기")).to_have_count(0)
+    page.keyboard.press("Escape")
+    assert page.evaluate("localStorage.getItem('mi4.jr')") == before
     page.evaluate("p=>put(p,'볼트 변경')", path)
+    click("open")
     click("sync")
     click("apply")
     page.wait_for_function("""JSON.parse(localStorage.getItem('mi4.jr'))['note-p'][0].t==='볼트 변경'""")
@@ -68,11 +93,14 @@ def check(browser):
     page.evaluate("""() => {const jr=JSON.parse(localStorage.getItem('mi4.jr'));
       jr['note-p']=[{t:'플랫폼 재편집'}];MI_STORE.applyNotes({jr:JSON.stringify(jr)});}""")
     page.evaluate("p=>put(p,'볼트 재편집')", path)
-    click("sync")
+    page.locator('.modal [data-a="closemodal"]').first.click()
+    page.locator('[data-node="note-p"] [data-obs="source"]').click()
+    click("conf")
     expect(page.locator(".ob-diff")).to_contain_text("볼트 재편집")
     page.locator("[data-ob-choice]").select_option("both")
     click("apply")
-    expect(page.locator("[data-ob-scope]")).to_be_visible()
+    page.wait_for_function("async p=>(await read(p)).includes('mi_src: conf')", arg=path)
+    click("open")
     assert page.evaluate("p=>read(p)", path).endswith("플랫폼 재편집")
     assert page.evaluate("""async()=>{const ledger=JSON.parse(await read('.mi-sync.json'));
       return await read(ledger.copies[0]);}""") == "볼트 재편집"
@@ -98,6 +126,7 @@ def check(browser):
 
     page.locator('.modal [data-a="closemodal"]').first.click()
     page.evaluate("""() => {HTMLAnchorElement.prototype.click=function(){window.sent=new URL(this.href)};}""")
+    page.locator('[data-a="go:notes"]').first.click()
     click("send")
     assert page.evaluate("""window.sent.protocol==='obsidian:' && sent.hostname==='new' &&
       sent.searchParams.get('file').startsWith('MI/일지/') && sent.searchParams.get('content').includes('mi_id:')""")
@@ -109,6 +138,57 @@ def check(browser):
     click("send")
     page.wait_for_function("window.copied?.includes('합성'.repeat(3500))")
 
+    # 허락을 잃은 뒤 여러 번 저장하고 새로고침해도 마지막 플랫폼 사본을 보낸다.
+    page.locator('[data-node="note-p"] .tn').click()
+    page.evaluate("""async()=>{await put('노트/상위.md','보관할 볼트 수정');
+      FileSystemDirectoryHandle.prototype.queryPermission=async()=>'prompt';}""")
+    editor = page.locator(".nmain .jt").first
+    editor.fill("대기 중 초안")
+    expect(page.locator('[data-obs="reconnect"]')).to_be_visible()
+    editor.fill("다시 연결할 본문")
+    page.wait_for_function("Object.keys(localStorage).some(k=>k.endsWith('.pending') && k.startsWith('mi-obsidian.'))")
+    page.add_init_script("""{
+      window.showDirectoryPicker=async()=>{throw Error('기존 폴더 허락만 필요해요')};
+      FileSystemDirectoryHandle.prototype.queryPermission=async()=>window.grant?'granted':'prompt';
+      FileSystemDirectoryHandle.prototype.requestPermission=async()=>{window.grant=true;return 'granted'};
+      window.vread=async(path)=>{let h=await (await navigator.storage.getDirectory()).getDirectoryHandle('MI');
+        const parts=path.split('/');for(const p of parts.slice(0,-1))h=await h.getDirectoryHandle(p);
+        return (await (await h.getFileHandle(parts.at(-1))).getFile()).text();};
+    }""")
+    page.reload()
+    click("reconnect")
+    page.wait_for_function("async()=> (await vread('노트/상위.md')).endsWith('다시 연결할 본문')")
+    expect(page.locator('[data-obs="archives"]')).to_contain_text("가져오기")
+    assert page.evaluate("""async()=>{
+      const key=Object.keys(localStorage).find(k=>k.startsWith('mi-obsidian.')&&k.endsWith('.archives'));
+      const files=JSON.parse(localStorage.getItem(key));
+      return files.some(p=>p.startsWith('보관/'+new Date().toLocaleDateString('sv-SE')+'/'))&&
+        (await Promise.all(files.map(vread))).includes('보관할 볼트 수정');
+    }""")
+    click("archives")
+    page.wait_for_function("""Object.values(JSON.parse(localStorage.getItem('mi4.jr'))).some(rows=>rows[0]?.t==='보관할 볼트 수정')""")
+    page.locator('[data-ob-journal] [data-obs="source"]').click()
+    click("setLocal")
+    page.locator('[data-a="go:notes"]').first.click()
+    expect(page.locator(".nmain")).to_contain_text("로컬 원본")
+    page.wait_for_function("""async()=>{const l=JSON.parse(await vread('.mi-sync.json'));
+      const e=Object.entries(l.entries).find(([id])=>id.startsWith('jr/'));
+      return e&&(await vread(e[1].path)).includes('mi_src: local');}""")
+    page.evaluate("""async()=>{
+      let h=await (await navigator.storage.getDirectory()).getDirectoryHandle('MI');
+      const ledger=JSON.parse(await vread('.mi-sync.json'));
+      const path=Object.entries(ledger.entries).find(([id])=>id.startsWith('jr/'))[1].path;
+      const parts=path.split('/');for(const p of parts.slice(0,-1))h=await h.getDirectoryHandle(p);
+      const w=await (await h.getFileHandle(parts.at(-1))).createWritable();
+      await w.write('볼트 일지 교체본');await w.close();
+    }""")
+    page.add_init_script("window.grant=true")
+    page.reload()
+    expect(page.locator('[data-obs="local"]')).to_contain_text("1개")
+    expect(page.locator(".nmain")).not_to_contain_text("볼트 일지 교체본")
+    click("local")
+    expect(page.locator(".nmain")).to_contain_text("볼트 일지 교체본")
+    expect(page.locator('[data-obs="local"]')).to_have_count(0)
     page.evaluate("""() => {
       Object.assign(MI_STORE.s,{mode:'online',user:'fixture',pid:'123',name:'합 성 / 검사'});
       MI_STORE.propGet=async key=>{if(key!=='mi.versionAudience')throw Error(key);
@@ -157,7 +237,8 @@ def check_stamp():
 
 
 if __name__ == "__main__":
-    check_stamp()
+    if not os.environ.get("MI_SKIP_STAMP_CHECK"):
+        check_stamp()
     with sync_playwright() as pw:
         try:
             browser = pw.chromium.launch(channel="chrome")

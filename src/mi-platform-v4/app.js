@@ -38,7 +38,7 @@ function jLocal(){
   Object.keys(state).forEach(function(k){var value=JSON.stringify(state[k]);
    if(localStorage.getItem('mi4.'+k)!==value){localStorage.setItem('mi4.'+k,value);changed=true;}
   });
-  if(changed){var owner=localStorage.getItem('mi4.owner');if(owner){localStorage.setItem('mi4.jrPending',owner);MI_STORE.dirty();}}
+  if(changed){if(obsidian&&MI_STORE.s.mode!=='online')obsidian.schedule();var owner=localStorage.getItem('mi4.owner');if(owner){localStorage.setItem('mi4.jrPending',owner);MI_STORE.dirty();}}
   MI_STORE.s.draftError='';
  }catch(e){MI_STORE.s.draftError='기기 저장 실패 · '+e.message;toast(MI_STORE.s.draftError);}
 }
@@ -309,7 +309,7 @@ function sideHTML(){
  if(!custom)h+=modules.sidebar(function(view,label,icon){return view==='mod-data-admin'||view==='mod-requester'||(!PLAIN&&view==='mod-learn')?'':navItem(view,label,icon);});
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
-  '<button class="btn ghost"'+A('go:mod-data-admin')+'>저장 데이터</button><button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
+  '<span data-obs-status>'+(obsidian?obsidian.chips():'')+'</span><button class="btn ghost"'+A('go:mod-data-admin')+'>저장 데이터</button><button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
  return h;
 }
 function crumbHTML(){
@@ -434,7 +434,7 @@ function wQueue(){var live=qLive();
  if(S.stallOpen&&!PLAIN)qh+=STALL.map(rowQ).join('');
  return qh+'</div>';}
 function wJournal(){var day=TD;
- return '<div class="card wj"><div class="h2">오늘 일지<span class="t3">· '+day+' · 한 줄씩</span><div class="acts"><button class="btn ghost sm"'+A('go:notes')+'>노트에서 열기</button></div></div>'+journalCapture.toolbar(day)+jRender(day)+
+ return '<div class="card wj"><div class="h2">오늘 일지<span class="t3">· '+day+' · 한 줄씩</span><div class="acts"><button class="btn ghost sm"'+A('go:notes')+'>노트에서 열기</button></div></div>'+(localNote(day)?'':journalCapture.toolbar(day))+jRender(day)+
   '<div class="jhint t3">Ctrl+. 글머리 · Tab 들여쓰기 · Ctrl+1 표시(☐☑★!) · <span class="mono">@사람 ~12/12</span> 쓰고 Ctrl+⇧+Enter → 할일</div></div>';}
 function wOvernight(){var on=[['data','DATAS 경보 · DF-03','3150 결함 수 상한(120) 초과 3 Lot · 21:40','step:HBM4-A/3150/his'],['req','R-2431 답변 추가','최TD: 비교 Lot W03 추가 · 08:12','item:R-2431'],['know','새 지식 K-0156','Cu 돌출 높이와 DF 신호 상관 · 정광학','kc:K-0156'],['case','새 결함 사례 DC-0240','3150 Al·O 파티클 · AI 초안','case:DC-0240'],['ai','AI 초안 2건','메신저 1 · 메일 1 → 검토 대기','knowreview']];
  return '<div class="card flush"><div class="h2 fh">밤사이 바뀐 것<span class="t3">· 어제 18:00 이후</span></div>'+on.map(function(o){return '<div class="rw"'+A(o[3])+'>'+tile(o[0],1)+'<div class="mn"><div class="tt" style="font-size:12.5px"><span class="ell">'+esc(o[1])+'</span></div><div class="mt">'+esc(o[2])+'</div></div><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';}
@@ -756,7 +756,31 @@ function jLine(l,i,foldable,number){var tk=/T-\d{4}/.test(l.t),bk=jBlock(l);
  return '<div class="jl'+(l.h?' hd hd-'+Number(l.h):'')+(bk?' bk':'')+(l.m?' m-'+l.m:'')+(S.jHL&&l.t.indexOf(S.jHL)>=0?' hl':'')+'" data-i="'+i+'" style="--d:'+(l.d|0)+'">'+(foldable?'<button class="jfold" aria-label="줄 접기 또는 펼치기" aria-expanded="'+!l.fold+'" data-j="fold">'+(l.fold?'▸':'▾')+'</button>':'<span class="jfold"></span>')+'<button class="jm" tabindex="-1" data-j="mark" title="표시 바꾸기 (Ctrl+1)" >'+(l.number?number+'.':jMark(l))+'</button>'+
   (bk||'<div class="jt" contenteditable="true" spellcheck="false"'+(i===0&&!l.t?' data-ph="한 줄 적고 Enter · # 제목 · 엑셀 표·이미지 붙여넣기"':'')+'>'+(l.rich?MI_RICH.clean(l.rich):jFmt(l.t))+'</div>')+
   (tk||bk?'':'<button class="jp" tabindex="-1" data-j="promote" title="할일로 올리기 (Ctrl+Shift+Enter) · @사람 ~날짜 ! 를 속성으로 읽어요">할일로</button>')+'</div>';}
-function jRender(day){var L=S.jr[day]||(S.jr[day]=[]);if(!L.length)L.push({d:0,b:0,m:'',t:''});
+function localNote(day){return MI_OBSIDIAN.source(noteTree,day)==='local';}
+function sourceButton(day,label){return '<button class="btn ghost sm" data-obs="source" data-key="'+esc(day)+'" aria-label="섹션 원본">'+label+'</button>';}
+function readOnlyNote(day){
+ const lines=S.jr[day]||[],columns=MI_NOTE.groups(lines);
+ function readLines(rows){
+  let html='';const counts=[];
+  for(let i=0;i<rows.length;i++){
+   const line=rows[i],depth=line.d||0;
+   counts.length=depth+1;counts[depth]=line.number?(counts[depth]||0)+1:0;
+   const mark=line.number?counts[depth]+'. ':jMark(line);
+   const text=line.rich?MI_RICH.clean(line.rich):jFmt(line.t||'',true);
+   const content=line.tb?MI_TABLE.render(line,esc,false):line.img?'<figure><img alt="'+esc(line.img.caption||'이미지')+'" src="'+esc(MI_NOTEFMT.imageURL(line.img)||'')+'"><figcaption>'+esc(line.img.caption||'')+'</figcaption></figure>':
+    mark+(line.h?'<strong>'+text+'</strong>':text);
+   const end=sectionEnd(rows,i),indent=' style="padding-inline-start:'+depth*12+'px"';
+   if(end>i+1){
+    html+='<details'+(line.fold?'':' open')+'><summary'+indent+'>'+content+'</summary>'+readLines(rows.slice(i+1,end))+'</details>';
+    i=end-1;
+   }else html+='<div'+indent+'>'+content+'</div>';
+  }
+  return html;
+ }
+ const body=columns.length<2?readLines(lines):'<div class="note-columns">'+columns.map(c=>'<section class="note-column" style="flex:'+c.width+' 1 0">'+readLines(lines.slice(c.start,c.start+c.items.length))+'</section>').join('')+'</div>';
+ return '<div class="note-readonly" data-day="'+esc(day)+'"><div class="t3">로컬 원본 · Obsidian에서 고치세요 · '+sourceButton(day,'원본 바꾸기')+'</div>'+body+'</div>';
+}
+function jRender(day){if(localNote(day))return readOnlyNote(day);var L=S.jr[day]||(S.jr[day]=[]);if(!L.length)L.push({d:0,b:0,m:'',t:''});
  L.forEach(l=>{if(!l.uid)l.uid=MI_NOTE.id();});
  if(noteTools)noteTools.open(day);
  var cols=MI_NOTE.groups(L),body=cols.length===1?renderLines(L):'<div class="note-columns">'+cols.map((c,n)=>'<section class="note-column" style="flex:'+c.width+' 1 0" data-start="'+c.start+'">'+(n?'<button class="note-divider" aria-label="열 폭 조절"></button>':'')+renderLines(L.slice(c.start,c.start+c.items.length),c.start)+'</section>').join('')+'</div>';
@@ -950,13 +974,13 @@ function updateFormatState(){
 document.addEventListener('selectionchange',updateFormatState);
 function noteSidebar(){
  var rows=orderedNotes(),seen=new Set();
- function branch(parent,depth){return rows.filter(n=>n.parent===parent&&!seen.has(n.id)).map(function(n){
+ function branch(parent,depth){return rows.filter(n=>n.id!==MI_OBSIDIAN.journalSection&&n.parent===parent&&!seen.has(n.id)).map(function(n){
   seen.add(n.id);var route=n.id.replace('/','-'),kids=rows.some(x=>x.parent===n.id);
   return '<div class="note-node" style="--level:'+depth+'" data-node="'+esc(n.id)+'" draggable="true">'+
    (kids?'<button class="tree-fold" aria-expanded="'+!n.fold+'"'+A('treefold:'+n.id)+' aria-label="하위 노트 접기 또는 펼치기">'+(n.fold?'▸':'▾')+'</button>':'<span></span>')+
-   '<button class="tn'+((S.arg||TD.replace('/','-'))===route?' on':'')+'"'+A('go:notes/'+route)+'>'+I(n.id.includes('/')?'cal':'note')+'<span class="ell">'+esc(n.title)+'</span></button></div>'+
+   '<button class="tn'+((S.arg||TD.replace('/','-'))===route?' on':'')+'"'+A('go:notes/'+route)+'>'+I(n.id.includes('/')?'cal':'note')+'<span class="ell">'+esc(n.title)+'</span></button>'+(!depth&&!n.id.includes('/')?sourceButton(n.id,'⋯'):'')+'</div>'+
    (n.fold?'':branch(n.id,depth+1));}).join('');}
- return '<section class="note-tree"><div class="nh">내 노트<span class="sp"></span><button class="ib" aria-label="새 노트"'+A('newnote')+'>'+I('plus')+'</button></div>'+branch('',0)+
+ return '<section class="note-tree"><div class="nh">내 노트<span class="sp"></span><button class="ib" aria-label="새 노트"'+A('newnote')+'>'+I('plus')+'</button></div><div class="nh" data-ob-journal>일지<span class="sp"></span>'+sourceButton(MI_OBSIDIAN.journalSection,'⋯')+'</div>'+branch('',0)+
  D.notes.map(n=>'<button class="tn"'+A('go:notes/'+n.id)+'>'+I('note')+esc(n.t)+'</button>').join('')+'</section>';
 }
 function noteNameDialog(node){
@@ -970,9 +994,9 @@ VIEWS.notes=function(arg){
  var h=hd('노트','', '<button class="btn"'+A('go:notes')+'>'+I('cal')+'오늘 일지</button><button class="btn pri"'+A('newnote')+'>'+I('plus')+'새 노트</button>');
  var main,side;
  if(day){var dl=day.split('/');
-  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-obs="open">'+(MI_OBSIDIAN.supported()?'Obsidian 연동':'ZIP 내보내기')+'</button>'+(MI_OBSIDIAN.supported()?'<button class="btn sm" data-obs="send">Obsidian으로</button>':'')+'<button class="btn sm" data-nf="import">노트 가져오기</button><button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
-   '<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>'+
-   journalCapture.toolbar(day)+jRender(day)+'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div></div>';
+  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-obs="open">'+(MI_OBSIDIAN.supported()?'Obsidian 연동':'ZIP 내보내기')+'</button>'+(MI_OBSIDIAN.supported()&&!localNote(day)?'<button class="btn sm" data-obs="send">Obsidian으로</button>':'')+(localNote(day)?'':'<button class="btn sm" data-nf="import">노트 가져오기</button>')+'<button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named&&!localNote(day)?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
+   (localNote(day)?'':'<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>')+
+   (localNote(day)?'':journalCapture.toolbar(day))+jRender(day)+(localNote(day)?'':'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div>')+'</div>';
   side='<div class="card"><div class="h2">이 일지가 가리키는 것</div><div id="mi-jrefs">'+jRefs(day)+'</div></div><div class="card"><div class="h2">저장 방식<span class="t3">· 설계</span></div><p class="t2" style="font-size:12px;line-height:1.6">개인 속성에 저장하고, 큰 일지는 여러 조각으로 나누어요. 페이지 본문은 검색·읽기용으로 함께 써요. 할일로 올린 줄은 일 항목과 번호 하나로 이어져요.</p></div>';
  } else {var bk=backlinks(note.t);
   main='<div class="card nmain"><div class="nhd"><div><b>'+esc(note.t)+'</b><span class="t3"> · '+esc(note.sp)+' · '+esc(note.who)+' · '+note.ed+' 수정 · 버전 '+note.ver+'</span></div><span class="sp"></span>'+(note.step?'<button class="btn sm"'+A('step:'+note.step+'/his')+'>'+I('layers')+'스텝 카드</button>':'')+'<button class="btn sm"'+A('copylink:notes/'+note.id)+'>'+I('link')+'링크</button><button class="btn sm pri"'+A('toast:Confluence 편집기가 새 탭에서 열려요 (실제 환경) · 표·단·이미지는 Confluence 기능 그대로')+'>Confluence에서 편집</button></div><div class="nbody">'+nBlocks(note.body)+'</div></div>';
@@ -1976,7 +2000,7 @@ function act(a,node){
   else{node={id:'note-'+Array.from(crypto.getRandomValues(new Uint32Array(2))).join('-'),title:name,parent:'',month:new Date().toLocaleDateString('sv-SE').slice(0,7)};noteTree.push(node);S.jr[node.id]=[];}
   closeModal();jSave();go('notes/'+node.id);break;}
  case 'treefold':noteTree=orderedNotes();var folder=noteTree.find(n=>n.id===v);folder.fold=!folder.fold;jSave();render(true);break;
- case 'notedelete':{
+ case 'notedelete':{if(localNote(S.arg))break;
   var index=noteTree.findIndex(n=>n.id===S.arg);if(index<0)break;
   var removed=noteTree.splice(index,1)[0],content=S.jr[removed.id],kids=noteTree.filter(n=>n.parent===removed.id);
   kids.forEach(n=>n.parent=removed.parent);delete S.jr[removed.id];jSave();go('notes');
@@ -2021,7 +2045,7 @@ document.addEventListener('click',function(e){if(!el.pop.contains(e.target)&&!(e
 var jNav=null,composingNote=false;
 var noteTools=installNoteTools(host,S,{refresh:jRefresh,read:readEditable,op:jOp,sync:jSync,toast:toast,upload:jImgSync,composing:()=>composingNote});
 var journalCapture=installJournalCapture(host,S,{day:TD,plain:PLAIN,toast,
- ready:()=>!MI_STORE.s.reloading&&(root.dataset.host!=='confluence'||MI_STORE.journalVersion()!==undefined),
+ ready:()=>!localNote(TD)&&!MI_STORE.s.reloading&&(root.dataset.host!=='confluence'||MI_STORE.journalVersion()!==undefined),
  save:days=>{if(days)noteTools.forget(days);jSave();},
  refresh:()=>{var jr=host.querySelector('.jr');if(jr?.dataset.day===TD){
   var editor=document.activeElement.closest('.jt'),i=editor?+editor.closest('.jl').dataset.i:null;
@@ -2042,7 +2066,7 @@ MI_STORE.applyNotes=function(data){
   if(jr?.dataset.day===day)setCaret(jr.querySelector('.jl[data-i="'+(pos<0?Math.min(index,S.jr[day].length-1):pos)+'"] .jt'),off);
  }
 };
-MI_OBSIDIAN.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todos,pref:LS,day:TD,
+var obsidian=MI_OBSIDIAN.bind({host,toast,close:closeModal,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todos,pref:LS,day:TD,
  ready:()=>root.dataset.host!=='confluence'||(MI_STORE.s.mode==='online'&&MI_STORE.journalVersion()!==undefined&&!MI_STORE.s.reloading),
  editing:()=>composingNote||!!document.activeElement.closest('.jr'),
  modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
@@ -2050,6 +2074,8 @@ MI_OBSIDIAN.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todo
   if(MI_STORE.s.mode==='online'&&!await MI_STORE.push())throw Error(MI_STORE.s.saved);},
  refresh:()=>render(true)
 });
+MI_STORE.notesSaved=obsidian.schedule;
+if(root.dataset.host!=='confluence')obsidian.start();
 MI_NOTEFMT.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,
  modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
  saved:key=>{jSave();closeModal();render(true);if(key)go('notes/'+key.replace('/','-'));},
@@ -2077,7 +2103,7 @@ host.addEventListener('keydown',function(e){var jx=e.target.closest&&e.target.cl
 installContextMenu(host,noteTools.contextItems,toast,()=>composingNote);
 host.addEventListener('keyup',function(e){var jt=e.target.closest&&e.target.closest('.jt');if(jt&&S.jFocus)S.jFocus.off=caretOff(jt);});
 /* 일지 블록: 엑셀 표(탭 구분) · 이미지 붙여넣기. 블록 줄은 {tb:[[셀]]} 또는 {img:{...}} 로 같은 줄 목록에 들어가요 */
-function jInsert(jr,i,obj){var L=S.jr[jr.getAttribute('data-day')],l=L[i],at=(l.t||l.tb||l.img)?i+1:i;if(at===i)L.splice(i,1);L.splice(at,0,Object.assign({d:l.d,b:0,m:'',t:''},obj));if(!L[at+1]||L[at+1].tb||L[at+1].img)L.splice(at+1,0,{d:l.d,b:0,m:'',t:''});jSave();jRefresh(jr,at+1,0);}
+function jInsert(jr,i,obj){if(localNote(jr.dataset.day))return;var L=S.jr[jr.getAttribute('data-day')],l=L[i],at=(l.t||l.tb||l.img)?i+1:i;if(at===i)L.splice(i,1);L.splice(at,0,Object.assign({d:l.d,b:0,m:'',t:''},obj));if(!L[at+1]||L[at+1].tb||L[at+1].img)L.splice(at+1,0,{d:l.d,b:0,m:'',t:''});jSave();jRefresh(jr,at+1,0);}
 MI_TABLE.install(host,S,jSave,toast,esc,()=>composingNote);
 host.addEventListener('drop',function(e){if(e.target.closest('.jt,.jtab'))e.preventDefault();});
 function jxKey(e,jx){if(composingNote||e.isComposing||e.keyCode===229||e.target.closest('td,th,.jtable-op'))return;var jl=jx.closest('.jl'),jr=jx.closest('.jr'),L=S.jr[jr.getAttribute('data-day')],i=+jl.getAttribute('data-i');
@@ -2336,7 +2362,7 @@ route();
   }).catch(function(e){productMessage('제품 불러오기 실패 · '+e.message);}).then(function(){return ST.pull();}).then(function(ch){
    if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
-   requestListReady=true;requestListIfVisible();jImgSync();MI_IMPORT.scheduleMigration(ST);
+   obsidian.start();requestListReady=true;requestListIfVisible();jImgSync();MI_IMPORT.scheduleMigration(ST);
    if(ST.s.canUpdate)miAutoMigrate(ST,requestStore);
   });
  }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});}

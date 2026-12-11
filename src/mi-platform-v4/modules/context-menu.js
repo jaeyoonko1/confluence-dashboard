@@ -45,6 +45,8 @@ function installContextMenu(host,noteItems,toast,composing){
    });
   }
   if(target.closest('.jl')){noteItems(target,add);return result;}
+  const section=target.closest('[data-node],[data-ob-journal]')?.querySelector('[data-obs="source"]');
+  if(section)add('원본: Confluence / 로컬',()=>section.click());
   const action=target.closest('[data-a],[data-grid]');
   const row=target.closest('tr,.rw,.wpr,.srw,article,.card');
   function rowControl(node){

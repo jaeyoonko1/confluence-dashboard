@@ -695,7 +695,7 @@
 #mi .app{transition:grid-template-columns .16s ease}
 #mi .note-tree{border-top:1px solid var(--sep);margin-top:6px}
 #mi.collapsed .note-tree{display:none}
-#mi .note-node{display:grid;grid-template-columns:15px minmax(0,1fr);align-items:center;padding-left:calc(var(--level)*12px)}
+#mi .note-node{display:grid;grid-template-columns:15px minmax(0,1fr) auto;align-items:center;padding-left:calc(var(--level)*12px)}
 #mi .note-node .tn{min-width:0;width:100%}
 #mi .tree-fold,#mi .jfold{background:transparent;color:var(--text-3);border:0;padding:0}
 #mi .jfold{width:12px;flex:0 0 12px;align-self:flex-start;line-height:22px}
@@ -758,3 +758,8 @@
 #mi [data-wid="inspections"]{min-width:0}
 #mi[data-reduce-guidance] :is(.landing-guide,.jhint,button span.kbd,.pi span.kbd,.pf){display:none}
 #mi[data-reduce-guidance] .jt:empty::before{content:none}
+
+#mi .note-readonly{padding:6px 10px;overflow-wrap:anywhere}
+#mi .note-readonly summary{cursor:pointer}
+#mi .note-readonly figure{margin:2px 0}
+#mi .note-readonly img{max-width:100%;height:auto}

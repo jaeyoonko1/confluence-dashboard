@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 09:30" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 09:47" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -698,7 +698,7 @@
 #mi .app{transition:grid-template-columns .16s ease}
 #mi .note-tree{border-top:1px solid var(--sep);margin-top:6px}
 #mi.collapsed .note-tree{display:none}
-#mi .note-node{display:grid;grid-template-columns:15px minmax(0,1fr);align-items:center;padding-left:calc(var(--level)*12px)}
+#mi .note-node{display:grid;grid-template-columns:15px minmax(0,1fr) auto;align-items:center;padding-left:calc(var(--level)*12px)}
 #mi .note-node .tn{min-width:0;width:100%}
 #mi .tree-fold,#mi .jfold{background:transparent;color:var(--text-3);border:0;padding:0}
 #mi .jfold{width:12px;flex:0 0 12px;align-self:flex-start;line-height:22px}
@@ -761,6 +761,11 @@
 #mi [data-wid="inspections"]{min-width:0}
 #mi[data-reduce-guidance] :is(.landing-guide,.jhint,button span.kbd,.pi span.kbd,.pf){display:none}
 #mi[data-reduce-guidance] .jt:empty::before{content:none}
+
+#mi .note-readonly{padding:6px 10px;overflow-wrap:anywhere}
+#mi .note-readonly summary{cursor:pointer}
+#mi .note-readonly figure{margin:2px 0}
+#mi .note-readonly img{max-width:100%;height:auto}
 
 </style>
 <script>
@@ -1129,8 +1134,8 @@ function filename(s,used){
  used.add(name.toLowerCase());return name;
 }
 function hash(s){let h=2166136261;for(const b of new TextEncoder().encode(s))h=Math.imul(h^b,16777619);return (h>>>0).toString(16).padStart(8,'0');}
-const keys=['mi_id','mi_page','mi_ver','mi_order','mi_hash','mi_exported','tags'];
-function header(meta){return '---\n'+keys.filter(k=>meta[k]!=null).map(k=>k+': '+JSON.stringify(meta[k])).join('\n')+'\n---\n';}
+const keys=['mi_id','mi_page','mi_ver','mi_order','mi_src','mi_hash','mi_exported','tags'];
+function header(meta){return '---\n'+keys.filter(k=>meta[k]!=null).map(k=>k+': '+(k==='mi_src'&&['conf','local'].includes(meta[k])?meta[k]:JSON.stringify(meta[k]))).join('\n')+'\n---\n';}
 function splitHeader(text){
  const match=/^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text),meta={};
  if(match)for(const entry of match[1].split('\n')){
@@ -1462,6 +1467,7 @@ function bind(ctx){
     plans.push({p,key,mode,rows:await readyRows(p.rows,state.cache)});
    }
    if(!button.closest('.modal.on')||session!==state)return;
+   if(plans.some(x=>MI_OBSIDIAN.source(ctx.tree(),x.key)==='local'))throw Error('로컬 원본 · Obsidian에서 고치세요');
    for(const {key,mode} of plans)if(mode==='new'&&Object.hasOwn(ctx.journal(),key))throw Error('대상 노트가 새로 생겼어요. 미리보기를 다시 열어 주세요');
    for(const {p,key,mode} of plans)if(mode==='same'&&(!ctx.tree().some(n=>n.id===key)||JSON.stringify(ctx.journal()[key]||[])!==p.before))throw Error('미리보기 뒤 노트가 바뀌었어요. 파일을 다시 선택해 주세요');
    for(const {p,key,mode,rows} of plans){
@@ -1475,7 +1481,7 @@ function bind(ctx){
  host.addEventListener('click',e=>{
   const b=e.target.closest('[data-nf]');if(!b)return;
   if(b.dataset.nf==='import')chooser();
-  if(b.dataset.nf==='copy'){const day=b.closest('.nmain').querySelector('.jr').dataset.day;copy(ctx.journal()[day]||[]).then(()=>toast('OneNote에 붙여넣을 수 있어요')).catch(report);}
+  if(b.dataset.nf==='copy'){const day=b.closest('.nmain').querySelector('[data-day]').dataset.day;copy(ctx.journal()[day]||[]).then(()=>toast('OneNote에 붙여넣을 수 있어요')).catch(report);}
   if(b.dataset.nf==='save')save(b).catch(report);
  });
  host.addEventListener('change',e=>{if(e.target.matches('[data-nf-files]'))preview(Array.from(e.target.files)).catch(report);});
@@ -1713,7 +1719,7 @@ ST.push=function(){
    if(JSON.stringify(snapshot().jr)===JSON.stringify(sn.jr)){
     localStorage.removeItem(PREFIX+'jrPending');localStorage.removeItem(PREFIX+'jrBase');localStorage.removeItem(PREFIX+'jrAncestor');ST.s.pending=0;ST.s.dirty=false;
    }else {localStorage.setItem(PREFIX+'jrAncestor',JSON.stringify(journalAncestor));localStorage.setItem(PREFIX+'jrBase',journalVersion);ST.queue('jr');}
-   ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);emit();queueJournalCopy();return true;
+   ST.s.saved='서버에 저장됨 '+new Date().toTimeString().slice(0,5);emit();queueJournalCopy();if(ST.notesSaved)ST.notesSaved();return true;
   }catch(e){ST.s.saved='저장 실패 · '+e.message;ST.s.dirty=true;emit();return false;}
  });
  return pushing;
@@ -3516,6 +3522,8 @@ function installContextMenu(host,noteItems,toast,composing){
    });
   }
   if(target.closest('.jl')){noteItems(target,add);return result;}
+  const section=target.closest('[data-node],[data-ob-journal]')?.querySelector('[data-obs="source"]');
+  if(section)add('원본: Confluence / 로컬',()=>section.click());
   const action=target.closest('[data-a],[data-grid]');
   const row=target.closest('tr,.rw,.wpr,.srw,article,.card');
   function rowControl(node){
@@ -5834,6 +5842,19 @@ function dateOf(key){
  const m=/^(?:(\d{4})-)?(\d{1,2})\/(\d{1,2})$/.exec(key);
  return m&&[m[1]||today().slice(0,4),m[2].padStart(2,'0'),m[3].padStart(2,'0')].join('-');
 }
+const journalSection='@journal';
+function section(tree,key){
+ const seen=new Set();
+ while(key&&!seen.has(key)){
+  if(key===journalSection||dateOf(key))return journalSection;
+  seen.add(key);
+  const parent=tree.find(n=>n.id===key)?.parent;
+  if(!parent)return key;
+  key=parent;
+ }
+ throw Error('노트 트리 순환');
+}
+function source(tree,key){const group=section(tree,key);return tree.find(n=>n.id===group)?.src==='local'?'local':'conf';}
 function catalog(ctx){
  const journal=ctx.journal(),tree=ctx.tree(),docs=[],assets=new Map(),names=new Set(),paths=new Map(),siblings=new Map();
  function location(id,seen=new Set()){
@@ -5856,13 +5877,14 @@ function catalog(ctx){
    return {...row,img:{n:asset.name}};
   });
   const body=f.markdown(rows),hash=f.hash(body),version=MI_STORE.journalVersion()||0;
-  const text=f.header({mi_id:id,mi_page:MI_STORE.s.pid,mi_ver:version,mi_order:order,mi_hash:hash,mi_exported:new Date().toISOString(),tags:['mi',id.startsWith('jr/')?'mi/일지':'mi/노트']})+body;
-  docs.push({id,key,path,hash,text,images,snapshot:JSON.stringify(journal[key]||[])});
+  const group=section(tree,key),src=source(tree,key);
+  const text=f.header({mi_src:src,mi_id:id,mi_page:MI_STORE.s.pid,mi_ver:version,mi_order:order,mi_hash:hash,mi_exported:new Date().toISOString(),tags:['mi',id.startsWith('jr/')?'mi/일지':'mi/노트']})+body;
+  docs.push({id,key,group,src,path,hash,text,images,snapshot:JSON.stringify(journal[key]||[])});
  }
  for(const [key] of Object.entries(journal)){
   const date=dateOf(key);if(date)add(key,'jr/'+date,'일지/'+date.slice(0,4)+'/'+date+'.md');
  }
- for(const node of tree)if(!dateOf(node.id))add(node.id,'note/'+node.id,'노트/'+location(node.id).slice(0,-1)+'.md',tree.filter(n=>n.parent===node.parent).indexOf(node));
+ for(const node of tree)if(node.id!==journalSection&&!dateOf(node.id))add(node.id,'note/'+node.id,'노트/'+location(node.id).slice(0,-1)+'.md',tree.filter(n=>n.parent===node.parent).indexOf(node));
  return docs;
 }
 async function assetBytes(asset){
@@ -5944,26 +5966,36 @@ async function scan(root){
   for await(const [name,h] of dir.entries()){
    if(name.startsWith('.'))continue;
    const path=prefix+name;
-   if(!prefix&&['보관','첨부','.mi-sync.json','할일.md'].includes(name))continue;
+   if(!prefix&&['보관','공유','첨부','.mi-sync.json','할일.md'].includes(name))continue;
    if(h.kind==='directory'){await walk(h,path+'/');continue;}
    if(!/\.md$/i.test(name))continue;
    const file=await h.getFile(),text=await file.text(),{meta,body}=f.splitHeader(text.replace(/\r\n?/g,'\n'));
-   pages.push({path,text,hash:f.hash(body),id:meta.mi_id||'',page:meta.mi_page,file});
+   pages.push({path,text,hash:f.hash(body),id:meta.mi_id||'',page:meta.mi_page,src:meta.mi_src,file});
   }
  }
  await walk(root,'');return pages;
 }
 function bind(ctx){
  const {host,modal,toast,pref}=ctx;
- let directory,folderOwner,plan,report=[],timer,busy=false,ledgerText;
- const labels={send:'보내기',restore:'볼트에 다시 쓰기',pull:'플랫폼으로 가져오기',archive:'보관으로 이동',new:'새 노트로 가져오기',adopt:'기준 기록',conflict:'양쪽 변경'};
+ let directory,folderOwner,plan,report=[],timer,busy=false,ledgerText,saveTimer,waiting=false,reconnect=false,localCount=0;
+ const labels={platform:'플랫폼 원본 쓰기',header:'원본 표시 갱신',send:'보내기',restore:'볼트에 다시 쓰기',pull:'플랫폼으로 가져오기',archive:'보관으로 이동',new:'새 노트로 가져오기',adopt:'기준 기록',conflict:'양쪽 변경'};
+ const device=k=>'mi-obsidian.'+owner()+'.'+k;
+ const configured=()=>supported()&&localStorage.getItem(device('folder'))==='1';
+ const archives=()=>JSON.parse(localStorage.getItem(device('archives'))||'[]');
+ function chips(){
+  if(!configured())return '';
+  return (reconnect?button('reconnect','Obsidian 폴더 다시 연결'):'')+
+   (localCount?button('local','볼트에 바뀐 것 '+localCount+'개 · 가져오기'):'')+
+   (archives().length?button('archives','볼트에서 고친 파일 '+archives().length+'개를 보관했어요 · 가져오기'):'');
+ }
+ function update(){const slot=host.querySelector('[data-obs-status]');if(slot)slot.innerHTML=chips();}
  function button(key,label){return '<button class="btn sm" data-obs="'+key+'">'+label+'</button>';}
  function tasks(){return f.markdown(ctx.todos().filter(t=>!t.done).map(t=>({t:t.t+' → '+t.id,m:'todo'})));}
  function open(){
   modal('Obsidian 연동','<div class="m-b"><label>내보낼 범위<select class="in" data-ob-scope><option value="today">오늘</option><option value="month">이번 달</option><option value="all">전체 일지</option>'+
-   ctx.tree().filter(n=>!dateOf(n.id)).map(n=>'<option value="'+esc(n.id)+'">'+esc(n.title)+' 이하</option>').join('')+'</select></label>'+button('zip','ZIP 내려받기')+
+   ctx.tree().filter(n=>n.id!==journalSection&&!dateOf(n.id)).map(n=>'<option value="'+esc(n.id)+'">'+esc(n.title)+' 이하</option>').join('')+'</select></label>'+button('zip','ZIP 내려받기')+
    (supported()?'<label>볼트 이름<input class="in" data-ob-vault value="'+esc(pref.get('obs.vault',''))+'"></label>'+button('vault','이름 저장')+button('folder','MI 폴더 선택')+button('sync','동기화')+
-   '<label><input type="checkbox" data-ob-auto '+(timer?'checked':'')+'> 열려 있는 동안 10분마다</label>':'<p>이 브라우저에서는 ZIP 내보내기와 파일 가져오기를 사용할 수 있어요.</p>')+
+   '<label><input type="checkbox" data-ob-auto '+(timer?'checked':'')+'> 열려 있는 동안 10분마다 로컬 원본 가져오기</label>':'<p>이 브라우저에서는 ZIP 내보내기와 파일 가져오기를 사용할 수 있어요.</p>')+
    '<details><summary>최근 동기화 결과</summary>'+report.map(x=>'<p>'+esc(x)+'</p>').join('')+'</details></div>');
  }
  async function download(){
@@ -5985,14 +6017,15 @@ function bind(ctx){
   if(folderOwner!==owner()){directory=null;folderOwner=owner();}
   if(choose){let h=await window.showDirectoryPicker({mode:'readwrite'});
    if(h.name!=='MI')h=await h.getDirectoryHandle('MI',{create:true});
-   await remembered(h);directory=h;plan=null;
+   await remembered(h);directory=h;plan=null;localStorage.setItem(device('folder'),'1');
   }else if(!directory)directory=await remembered();
-  if(!directory)throw Error('먼저 MI 폴더를 선택해 주세요');
+  if(!directory){reconnect=configured();update();throw Error('먼저 MI 폴더를 선택해 주세요');}
   const opt={mode:'readwrite'};
-  if(await directory.queryPermission(opt)!=='granted'&&(automatic||await directory.requestPermission(opt)!=='granted'))throw Error('폴더 읽기·쓰기 허락이 필요해요');
-  return directory;
+  if(await directory.queryPermission(opt)!=='granted'&&(automatic||await directory.requestPermission(opt)!=='granted')){reconnect=true;update();throw Error('폴더 읽기·쓰기 허락이 필요해요');}
+  reconnect=false;update();return directory;
  }
- async function compare(automatic=false){
+ async function compare(mode="manual",change=null){
+  const automatic=["auto","timer","local"].includes(mode);
   const root=await folder(false,automatic),raw=await existing(root,'.mi-sync.json');
   ledgerText=raw?await raw.text():null;
   const ledger=raw?JSON.parse(ledgerText):{owner:owner(),entries:{}};
@@ -6002,10 +6035,12 @@ function bind(ctx){
     /^(?:보관\/|첨부\/|할일\.md$)/.test(entry.path)||entry.path.split('/').some(p=>!p||p.startsWith('.')||p.includes('\\')))throw Error('장부 파일 경로 오류');
   }
   const docs=catalog(ctx),files=await scan(root),byId=new Map(),items=[];
+  const knownPaths=new Map(Object.entries(ledger.entries).map(([id,e])=>[e.path,id]));
   for(const disk of files){
    if(ledger.copies?.includes(disk.path))continue;
-   if(disk.page&&String(disk.page)!==String(MI_STORE.s.pid))continue;
-   const id=disk.id||Object.keys(ledger.entries).find(k=>ledger.entries[k].path===disk.path);
+   const known=knownPaths.get(disk.path);
+   if(!known&&disk.page&&String(disk.page)!==String(MI_STORE.s.pid))continue;
+   const id=known||disk.id;
    if(!id){items.push({disk,kind:'new'});continue;}
    if(byId.has(id))throw Error('중복 노트 ID · '+disk.path);
    byId.set(id,disk);
@@ -6018,13 +6053,51 @@ function bind(ctx){
     if(base.localPath&&local.path!==base.localPath)kind='send';
     else if(base.path!==disk.path)kind='adopt';
    }
+   if(local&&disk&&base?.fileHash&&base.fileHash!==f.hash(disk.text)){
+    if(kind==='none')kind='pull';else if(kind==='send')kind='conflict';
+   }
+   if(mode==='manual'&&local&&disk){
+    if(local.src==='conf'&&['pull','conflict'].includes(kind))kind='platform';
+    if(local.src==='local'&&['send','pull'].includes(kind))kind='pull';
+   }
+   if(local&&disk&&['none','adopt'].includes(kind)&&disk.src!==local.src)kind='header';
+   if(change&&local&&local.group!==change.group)continue;
+   if(change&&local&&disk&&['send','pull'].includes(kind))kind='conflict';
    if(kind!=='none')items.push({id,local,disk,base,kind});
   }
-  plan={root,ledger,items,user:owner(),automatic};
-  if(automatic&&items.some(x=>['restore','new','archive','conflict'].includes(x.kind))){toast('동기화 선택이 필요해요. 동기화 창을 열어 주세요');return;}
-  if(automatic)return apply(items.map(i=>i.kind));
+  const folders=docs.filter(d=>d.src==='local'&&d.id.startsWith('note/')).sort((a,b)=>b.path.length-a.path.length);
+  for(const item of items){
+   if(item.kind!=='new')continue;
+   const parent=folders.find(d=>item.disk.path.startsWith(d.path.slice(0,-3)+'/'));
+   if(parent)item.parent=parent;
+   const date=/^일지\/(\d{4})\/\1-(\d{2})-(\d{2})\.md$/.exec(item.disk.path);
+   if(date&&source(ctx.tree(),journalSection)==='local'){
+    item.day=f.dayKey(date.slice(1).join('-'),ctx.journal());
+   }
+  }
+  let selected=change?items.filter(x=>(x.local?.group||x.parent?.group||(x.day&&journalSection))===change.group):items;
+  if(automatic){
+   const changes=items.filter(x=>x.parent||x.day||x.local?.src==='local'&&x.disk&&['pull','send','conflict'].includes(x.kind));
+   localCount=changes.length;update();
+   if(mode==='auto'){
+    selected=items.filter(x=>x.local&&x.kind!=='restore'&&(x.local.src==='conf'||x.kind==='header'));
+   }else{
+    selected=changes;
+    if(changes.some(x=>x.kind==='conflict')){
+     if(mode==='timer')return;
+     mode='resolve';
+    }
+   }
+  }
+  plan={root,ledger,items:selected,user:owner(),automatic:automatic&&mode!=='resolve',change,mode};
+  if(change&&!selected.length){plan=null;return finishChange(change);}
+  if(plan.automatic){
+   if(selected.length)await apply(selected.map(x=>x.kind==='header'?'header':mode==='auto'?(x.kind==='adopt'?'adopt':'platform'):x.kind==='new'?'new':'pull'));
+   else plan=null;
+   return;
+  }
   const options=(values)=>values.map(v=>'<option value="'+v+'">'+(labels[v]||{skip:'건너뛰기',both:'둘 다',platform:'플랫폼 것',vault:'볼트 것'}[v])+'</option>').join('');
-  modal('폴더 동기화','<div class="m-b">'+(items.map(({local,disk,kind})=>'<section><b>'+esc(disk?.path||local.path)+'</b> · '+labels[kind]+(kind==='conflict'?'<div class="ob-diff"><pre>'+esc(f.splitHeader(local.text).body)+'</pre><pre>'+esc(f.splitHeader(disk.text).body)+'</pre></div>':'')+'<select data-ob-choice>'+options(kind==='conflict'?['skip','platform','vault','both']:[kind,'skip'])+'</select></section>').join('')||'노트 변경 없음')+'</div><div class="m-f">'+button('apply','선택 반영')+'</div>');
+  modal('폴더 동기화','<div class="m-b">'+(selected.map(({local,disk,kind})=>'<section><b>'+esc(disk?.path||local.path)+'</b> · '+labels[kind]+(kind==='conflict'?'<div class="ob-diff"><pre>'+esc(f.splitHeader(local.text).body)+'</pre><pre>'+esc(f.splitHeader(disk.text).body)+'</pre></div>':'')+'<select data-ob-choice>'+options(kind==='conflict'?['skip','platform','vault','both']:[kind,'skip'])+'</select></section>').join('')||'노트 변경 없음')+'</div><div class="m-f">'+button('apply','선택 반영')+'</div>');
 }
  async function apply(choices){
   if(navigator.locks)return navigator.locks.request('mi4-obsidian-sync',()=>applyPlan(choices));
@@ -6046,7 +6119,7 @@ function bind(ctx){
    await write(root,'.mi-sync.json',next);ledgerText=next;
   }
   async function backup(path,file){
-   await write(root,await unused(root,'보관/'+today()+'/'+path),file);
+   const target=await unused(root,'보관/'+today()+'/'+path);await write(root,target,file);return target;
   }
   async function replaceCopy(path,data){
    const old=await existing(root,path);
@@ -6070,7 +6143,11 @@ function bind(ctx){
    const old=await existing(root,path);
    if(disk?(!old||await old.text()!==disk.text):old)throw Error('비교 뒤 파일이 바뀌었거나 경로가 겹쳐요 · '+path);
    if(kind==='conflict')conflicts++;
-   if(choice==='archive'){
+   if(choice==='header'){
+    const parts=f.splitHeader(disk.text.replace(/\r\n?/g,'\n'));
+    await write(root,path,f.header({...parts.meta,mi_id:id,mi_page:MI_STORE.s.pid,mi_src:local.src})+parts.body);
+    entries[id]={...base,path,localPath:local.path,hash:disk.hash,localHash:local.hash};
+   }else if(choice==='archive'){
     await backup(path,old);
     await removeFile(root,path);delete entries[id];
    }else if(['new','pull','vault'].includes(choice)){
@@ -6081,16 +6158,17 @@ function bind(ctx){
     }
     const rows=await f.readyRows(page.rows,new Map());
     verifyLocal();
-    const key=local?.key||(/^note\/(note-[\w-]+)$/.exec(disk.id)||[])[1]||'note-'+crypto.randomUUID();
+    const key=local?.key||item.day||(/^note\/(note-[\w-]+)$/.exec(disk.id)||[])[1]||'note-'+crypto.randomUUID();
     if(!local&&Object.hasOwn(ctx.journal(),key))throw Error('같은 노트 ID가 이미 있어요 · '+path);
-    if(!local&&disk.id!=='note/'+key){
+    const importedId=local?.id||(item.day?'jr/'+dateOf(key):'note/'+key);
+    if((!local&&disk.id!==importedId)||(local&&disk.src!==local.src)){
      await backup(path,old);
-     await write(root,path,f.header({...page.meta,mi_id:'note/'+key,mi_page:MI_STORE.s.pid,mi_hash:disk.hash})+f.splitHeader(disk.text.replace(/\r\n?/g,'\n')).body);
+     await write(root,path,f.header({...page.meta,mi_id:importedId,mi_src:local?.src||(item.parent||item.day?'local':'conf'),mi_page:MI_STORE.s.pid,mi_hash:disk.hash})+f.splitHeader(disk.text.replace(/\r\n?/g,'\n')).body);
     }
-    if(!local)ctx.tree().push({id:key,parent:'',title:path.split('/').pop().slice(0,-3),month:today().slice(0,7)});
+    if(!local&&!item.day)ctx.tree().push({id:key,parent:item.parent?.key||'',title:path.split('/').pop().slice(0,-3),month:today().slice(0,7)});
     ctx.journal()[key]=rows;
     await ctx.save();
-    id=local?.id||'note/'+key;
+    id=importedId;
     const imported=catalog(ctx).find(d=>d.id===id);
     if(!imported||f.markdown(ctx.journal()[key])!==f.markdown(rows))throw Error('저장 중 플랫폼 내용이 바뀌었어요. 다시 비교해 주세요');
     entries[id]={path,localPath:imported.path,hash:disk.hash,localHash:imported.hash,version:MI_STORE.journalVersion()||0};
@@ -6099,7 +6177,13 @@ function bind(ctx){
     if(choice!=='adopt'){
      for(const img of local.images)await replaceCopy('첨부/'+img.name,await assetBytes(img));
      if(old){
-      await backup(path,old);
+      const edited=base?.fileHash?f.hash(disk.text)!==base.fileHash:disk.hash!==(base?.hash||local.hash);
+      if(!current.automatic||edited){
+       const saved=await backup(path,old);
+       if(edited&&local.src==='conf'&&['manual','auto'].includes(current.mode)){
+        localStorage.setItem(device('archives'),JSON.stringify([...archives(),saved]));update();
+       }
+      }
       if(choice==='both'){
        const copy=await unused(root,path.slice(0,-3)+' (충돌 '+today().slice(5)+').md');
        await write(root,copy,f.splitHeader(disk.text).body);
@@ -6114,27 +6198,93 @@ function bind(ctx){
     }
     entries[id]={path,localPath:local.path,hash:choice==='adopt'?disk.hash:local.hash,localHash:local.hash,version:MI_STORE.journalVersion()||0};
    }
+   if(entries[id]){
+    const written=await existing(root,entries[id].path);
+    if(written)entries[id].fileHash=f.hash(await written.text());
+   }
    await checkpoint();report.push(path+' · '+labels[kind]);
   }
-  await replaceCopy('할일.md',encoder.encode(tasks()));
+  if(!current.automatic)await replaceCopy('할일.md',encoder.encode(tasks()));
   if(!ledgerText)await checkpoint();
-  pref.set('obs.sync',{at:new Date().toISOString(),count:Object.keys(entries).length,sent,pulled,conflicts});
-  ctx.refresh();toast('보냄 '+sent+' · 가져옴 '+pulled+' · 충돌 '+conflicts);if(!current.automatic)open();
+  if(!current.automatic)pref.set('obs.sync',{at:new Date().toISOString(),count:Object.keys(entries).length,sent,pulled,conflicts});
+  if(current.change&&!choices.includes('skip'))return compare('switch',current.change);
+  if(current.mode==='local'||current.mode==='timer'){localCount=0;update();}
+  if(!current.automatic||pulled)ctx.refresh();
+  if(!current.automatic){toast('보냄 '+sent+' · 가져옴 '+pulled+' · 충돌 '+conflicts);open();}
  }
- async function run(task){
-  if(busy)return;busy=true;
-  try{await task();}catch(e){if(e.name!=='AbortError')toast('Obsidian 연동 실패 · '+e.message);}finally{busy=false;}
+ async function finishChange({group,src}){
+  let node=ctx.tree().find(n=>n.id===group);
+  if(!node&&group===journalSection){node={id:group,parent:'',title:'일지'};ctx.tree().push(node);}
+  if(!node)throw Error('섹션을 다시 선택해 주세요');
+  node.src=src;await ctx.save();ctx.close();ctx.refresh();schedule();
+ }
+ function sourceMenu(key){
+  const group=section(ctx.tree(),key),src=source(ctx.tree(),key);
+  modal('섹션 원본','<div class="m-b" data-ob-group="'+esc(group)+'">현재 원본 · '+(src==='conf'?'Confluence':'로컬')+
+   button('conf','원본: Confluence')+button('setLocal','원본: 로컬')+'</div>');
+ }
+ function schedule(){
+  if(!configured())return;
+  localStorage.setItem(device('pending'),'1');
+  clearTimeout(saveTimer);saveTimer=setTimeout(drain,250);
+ }
+ function drain(){
+  if(!configured()||!ctx.ready()||reconnect)return;
+  if(busy||plan&&host.querySelector('.modal.on [data-obs="apply"]')){waiting=true;return;}
+  run(async()=>{
+   await compare('auto');localStorage.removeItem(device('pending'));
+  });
+ }
+ async function importArchives(){
+  const root=await folder();
+  for(const path of archives()){
+   const file=await existing(root,path);
+   if(!file)throw Error('보관 파일이 없어요 · '+path);
+   const page=f.parseMarkdown(await file.text());
+   for(const row of page.rows)if(row.attachment){
+    if(!/^MI\/첨부\/[^/\\]+$/.test(row.attachment))throw Error('첨부 경로 오류');
+    row.file=await (await fileAt(root,row.attachment.slice(3))).getFile();
+   }
+   const rows=await f.readyRows(page.rows,new Map()),key='note-'+crypto.randomUUID();
+   ctx.tree().push({id:key,parent:'',title:path.split('/').pop().slice(0,-3)+' (보관본)'});
+   ctx.journal()[key]=rows;await ctx.save();
+   localStorage.setItem(device('archives'),JSON.stringify(archives().filter(p=>p!==path)));update();
+  }
+  ctx.refresh();
+ }
+ let tail=Promise.resolve();
+ function run(task){
+  tail=tail.then(()=>execute(task));return tail;
+ }
+ async function execute(task){
+  busy=true;
+  try{await task();}catch(e){if(e.name!=='AbortError')toast('Obsidian 연동 실패 · '+e.message);}finally{busy=false;if(waiting){waiting=false;schedule();}}
  }
  host.addEventListener('click',e=>{
-  const b=e.target.closest('[data-obs]');if(!b)return;
+  const b=e.target.closest('[data-obs]');
+  if(!b){
+   if(waiting&&!host.querySelector('.modal.on [data-obs="apply"]')){waiting=false;schedule();}
+   return;
+  }
   run(async()=>{
-   if(['zip','send','sync','apply'].includes(b.dataset.obs)&&!ctx.ready())throw Error('개인 일지를 불러온 뒤 다시 시도해 주세요');
+   if(['zip','send','sync','apply','reconnect','archives','local'].includes(b.dataset.obs)&&!ctx.ready())throw Error('개인 일지를 불러온 뒤 다시 시도해 주세요');
+   if(b.dataset.obs==='source'){sourceMenu(b.dataset.key);return;}
    switch(b.dataset.obs){
+    case 'conf':case 'setLocal':{
+     if(!ctx.ready())throw Error('개인 일지를 불러온 뒤 다시 시도해 주세요');
+     const group=b.closest('[data-ob-group]').dataset.obGroup,src=b.dataset.obs==='conf'?'conf':'local';
+     if(source(ctx.tree(),group)===src){ctx.close();break;}
+     if(!configured())await folder(true);
+     await compare('switch',{group,src});break;
+    }
+    case 'reconnect':await folder(!directory);await compare('auto');localStorage.removeItem(device('pending'));break;
+    case 'local':await compare('local');break;
+    case 'archives':await importArchives();break;
     case 'open':open();break;
     case 'vault':pref.set('obs.vault',host.querySelector('[data-ob-vault]').value.trim());toast('볼트 이름을 저장했어요');break;
     case 'zip':await download();break;
     case 'send':await send(b.closest('.nmain').querySelector('.jr').dataset.day);break;
-    case 'folder':await folder(true);toast('MI 폴더를 연결했어요');break;
+    case 'folder':await folder(true);schedule();toast('MI 폴더를 연결했어요');break;
     case 'sync':await compare();break;
     case 'apply':await apply(Array.from(host.querySelectorAll('[data-ob-choice]'),s=>s.value));break;
    }
@@ -6144,12 +6294,24 @@ function bind(ctx){
   if(!e.target.matches('[data-ob-auto]'))return;
   clearInterval(timer);timer=null;
   if(e.target.checked)run(async()=>{
-   try{await folder();timer=setInterval(()=>{if(ctx.ready()&&!document.hidden&&!host.querySelector('.modal.on')&&!ctx.editing())run(()=>compare(true));},600000);}
+   try{await folder();timer=setInterval(()=>{if(ctx.ready()&&!document.hidden&&!host.querySelector('.modal.on')&&!ctx.editing())run(()=>compare('timer'));},600000);}
    catch(err){e.target.checked=false;throw err;}
   });
  });
+ async function start(){
+  if(!supported()||!ctx.ready())return;
+  if(!configured()&&window.indexedDB?.databases){
+   const who=owner(),dbs=await indexedDB.databases();
+   if(who!==owner()||!dbs.some(db=>db.name==='mi4-obsidian'))return;
+   const handle=await remembered();
+   if(!handle||who!==owner())return;
+   directory=handle;folderOwner=who;localStorage.setItem(device('folder'),'1');
+  }
+  if(configured())schedule();
+ }
+ return {schedule,chips,start:()=>start().catch(e=>console.warn('볼트 연결 확인 실패',e.message))};
 }
-return {supported,bind,action,zip};
+return {supported,section,source,journalSection,bind,action,zip};
 })();
 
 
@@ -7839,7 +8001,7 @@ function jLocal(){
   Object.keys(state).forEach(function(k){var value=JSON.stringify(state[k]);
    if(localStorage.getItem('mi4.'+k)!==value){localStorage.setItem('mi4.'+k,value);changed=true;}
   });
-  if(changed){var owner=localStorage.getItem('mi4.owner');if(owner){localStorage.setItem('mi4.jrPending',owner);MI_STORE.dirty();}}
+  if(changed){if(obsidian&&MI_STORE.s.mode!=='online')obsidian.schedule();var owner=localStorage.getItem('mi4.owner');if(owner){localStorage.setItem('mi4.jrPending',owner);MI_STORE.dirty();}}
   MI_STORE.s.draftError='';
  }catch(e){MI_STORE.s.draftError='기기 저장 실패 · '+e.message;toast(MI_STORE.s.draftError);}
 }
@@ -8110,7 +8272,7 @@ function sideHTML(){
  if(!custom)h+=modules.sidebar(function(view,label,icon){return view==='mod-data-admin'||view==='mod-requester'||(!PLAIN&&view==='mod-learn')?'':navItem(view,label,icon);});
  var ME=meOf();
  h+='</nav><div class="side-ft"><div class="me">'+av(ME[0],1)+'<div><b>'+ME[0]+'</b><small>'+ME[1]+'</small></div><span class="sp"></span><button class="ib"'+A('feedback')+' title="의견 남기기">'+I('feedback')+'</button></div>'+
-  '<button class="btn ghost"'+A('go:mod-data-admin')+'>저장 데이터</button><button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
+  '<span data-obs-status>'+(obsidian?obsidian.chips():'')+'</span><button class="btn ghost"'+A('go:mod-data-admin')+'>저장 데이터</button><button class="mode"'+A('conn')+' title="저장소 연결 확인">'+modeHTML()+'</button></div>';
  return h;
 }
 function crumbHTML(){
@@ -8235,7 +8397,7 @@ function wQueue(){var live=qLive();
  if(S.stallOpen&&!PLAIN)qh+=STALL.map(rowQ).join('');
  return qh+'</div>';}
 function wJournal(){var day=TD;
- return '<div class="card wj"><div class="h2">오늘 일지<span class="t3">· '+day+' · 한 줄씩</span><div class="acts"><button class="btn ghost sm"'+A('go:notes')+'>노트에서 열기</button></div></div>'+journalCapture.toolbar(day)+jRender(day)+
+ return '<div class="card wj"><div class="h2">오늘 일지<span class="t3">· '+day+' · 한 줄씩</span><div class="acts"><button class="btn ghost sm"'+A('go:notes')+'>노트에서 열기</button></div></div>'+(localNote(day)?'':journalCapture.toolbar(day))+jRender(day)+
   '<div class="jhint t3">Ctrl+. 글머리 · Tab 들여쓰기 · Ctrl+1 표시(☐☑★!) · <span class="mono">@사람 ~12/12</span> 쓰고 Ctrl+⇧+Enter → 할일</div></div>';}
 function wOvernight(){var on=[['data','DATAS 경보 · DF-03','3150 결함 수 상한(120) 초과 3 Lot · 21:40','step:HBM4-A/3150/his'],['req','R-2431 답변 추가','최TD: 비교 Lot W03 추가 · 08:12','item:R-2431'],['know','새 지식 K-0156','Cu 돌출 높이와 DF 신호 상관 · 정광학','kc:K-0156'],['case','새 결함 사례 DC-0240','3150 Al·O 파티클 · AI 초안','case:DC-0240'],['ai','AI 초안 2건','메신저 1 · 메일 1 → 검토 대기','knowreview']];
  return '<div class="card flush"><div class="h2 fh">밤사이 바뀐 것<span class="t3">· 어제 18:00 이후</span></div>'+on.map(function(o){return '<div class="rw"'+A(o[3])+'>'+tile(o[0],1)+'<div class="mn"><div class="tt" style="font-size:12.5px"><span class="ell">'+esc(o[1])+'</span></div><div class="mt">'+esc(o[2])+'</div></div><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';}
@@ -8557,7 +8719,31 @@ function jLine(l,i,foldable,number){var tk=/T-\d{4}/.test(l.t),bk=jBlock(l);
  return '<div class="jl'+(l.h?' hd hd-'+Number(l.h):'')+(bk?' bk':'')+(l.m?' m-'+l.m:'')+(S.jHL&&l.t.indexOf(S.jHL)>=0?' hl':'')+'" data-i="'+i+'" style="--d:'+(l.d|0)+'">'+(foldable?'<button class="jfold" aria-label="줄 접기 또는 펼치기" aria-expanded="'+!l.fold+'" data-j="fold">'+(l.fold?'▸':'▾')+'</button>':'<span class="jfold"></span>')+'<button class="jm" tabindex="-1" data-j="mark" title="표시 바꾸기 (Ctrl+1)" >'+(l.number?number+'.':jMark(l))+'</button>'+
   (bk||'<div class="jt" contenteditable="true" spellcheck="false"'+(i===0&&!l.t?' data-ph="한 줄 적고 Enter · # 제목 · 엑셀 표·이미지 붙여넣기"':'')+'>'+(l.rich?MI_RICH.clean(l.rich):jFmt(l.t))+'</div>')+
   (tk||bk?'':'<button class="jp" tabindex="-1" data-j="promote" title="할일로 올리기 (Ctrl+Shift+Enter) · @사람 ~날짜 ! 를 속성으로 읽어요">할일로</button>')+'</div>';}
-function jRender(day){var L=S.jr[day]||(S.jr[day]=[]);if(!L.length)L.push({d:0,b:0,m:'',t:''});
+function localNote(day){return MI_OBSIDIAN.source(noteTree,day)==='local';}
+function sourceButton(day,label){return '<button class="btn ghost sm" data-obs="source" data-key="'+esc(day)+'" aria-label="섹션 원본">'+label+'</button>';}
+function readOnlyNote(day){
+ const lines=S.jr[day]||[],columns=MI_NOTE.groups(lines);
+ function readLines(rows){
+  let html='';const counts=[];
+  for(let i=0;i<rows.length;i++){
+   const line=rows[i],depth=line.d||0;
+   counts.length=depth+1;counts[depth]=line.number?(counts[depth]||0)+1:0;
+   const mark=line.number?counts[depth]+'. ':jMark(line);
+   const text=line.rich?MI_RICH.clean(line.rich):jFmt(line.t||'',true);
+   const content=line.tb?MI_TABLE.render(line,esc,false):line.img?'<figure><img alt="'+esc(line.img.caption||'이미지')+'" src="'+esc(MI_NOTEFMT.imageURL(line.img)||'')+'"><figcaption>'+esc(line.img.caption||'')+'</figcaption></figure>':
+    mark+(line.h?'<strong>'+text+'</strong>':text);
+   const end=sectionEnd(rows,i),indent=' style="padding-inline-start:'+depth*12+'px"';
+   if(end>i+1){
+    html+='<details'+(line.fold?'':' open')+'><summary'+indent+'>'+content+'</summary>'+readLines(rows.slice(i+1,end))+'</details>';
+    i=end-1;
+   }else html+='<div'+indent+'>'+content+'</div>';
+  }
+  return html;
+ }
+ const body=columns.length<2?readLines(lines):'<div class="note-columns">'+columns.map(c=>'<section class="note-column" style="flex:'+c.width+' 1 0">'+readLines(lines.slice(c.start,c.start+c.items.length))+'</section>').join('')+'</div>';
+ return '<div class="note-readonly" data-day="'+esc(day)+'"><div class="t3">로컬 원본 · Obsidian에서 고치세요 · '+sourceButton(day,'원본 바꾸기')+'</div>'+body+'</div>';
+}
+function jRender(day){if(localNote(day))return readOnlyNote(day);var L=S.jr[day]||(S.jr[day]=[]);if(!L.length)L.push({d:0,b:0,m:'',t:''});
  L.forEach(l=>{if(!l.uid)l.uid=MI_NOTE.id();});
  if(noteTools)noteTools.open(day);
  var cols=MI_NOTE.groups(L),body=cols.length===1?renderLines(L):'<div class="note-columns">'+cols.map((c,n)=>'<section class="note-column" style="flex:'+c.width+' 1 0" data-start="'+c.start+'">'+(n?'<button class="note-divider" aria-label="열 폭 조절"></button>':'')+renderLines(L.slice(c.start,c.start+c.items.length),c.start)+'</section>').join('')+'</div>';
@@ -8751,13 +8937,13 @@ function updateFormatState(){
 document.addEventListener('selectionchange',updateFormatState);
 function noteSidebar(){
  var rows=orderedNotes(),seen=new Set();
- function branch(parent,depth){return rows.filter(n=>n.parent===parent&&!seen.has(n.id)).map(function(n){
+ function branch(parent,depth){return rows.filter(n=>n.id!==MI_OBSIDIAN.journalSection&&n.parent===parent&&!seen.has(n.id)).map(function(n){
   seen.add(n.id);var route=n.id.replace('/','-'),kids=rows.some(x=>x.parent===n.id);
   return '<div class="note-node" style="--level:'+depth+'" data-node="'+esc(n.id)+'" draggable="true">'+
    (kids?'<button class="tree-fold" aria-expanded="'+!n.fold+'"'+A('treefold:'+n.id)+' aria-label="하위 노트 접기 또는 펼치기">'+(n.fold?'▸':'▾')+'</button>':'<span></span>')+
-   '<button class="tn'+((S.arg||TD.replace('/','-'))===route?' on':'')+'"'+A('go:notes/'+route)+'>'+I(n.id.includes('/')?'cal':'note')+'<span class="ell">'+esc(n.title)+'</span></button></div>'+
+   '<button class="tn'+((S.arg||TD.replace('/','-'))===route?' on':'')+'"'+A('go:notes/'+route)+'>'+I(n.id.includes('/')?'cal':'note')+'<span class="ell">'+esc(n.title)+'</span></button>'+(!depth&&!n.id.includes('/')?sourceButton(n.id,'⋯'):'')+'</div>'+
    (n.fold?'':branch(n.id,depth+1));}).join('');}
- return '<section class="note-tree"><div class="nh">내 노트<span class="sp"></span><button class="ib" aria-label="새 노트"'+A('newnote')+'>'+I('plus')+'</button></div>'+branch('',0)+
+ return '<section class="note-tree"><div class="nh">내 노트<span class="sp"></span><button class="ib" aria-label="새 노트"'+A('newnote')+'>'+I('plus')+'</button></div><div class="nh" data-ob-journal>일지<span class="sp"></span>'+sourceButton(MI_OBSIDIAN.journalSection,'⋯')+'</div>'+branch('',0)+
  D.notes.map(n=>'<button class="tn"'+A('go:notes/'+n.id)+'>'+I('note')+esc(n.t)+'</button>').join('')+'</section>';
 }
 function noteNameDialog(node){
@@ -8771,9 +8957,9 @@ VIEWS.notes=function(arg){
  var h=hd('노트','', '<button class="btn"'+A('go:notes')+'>'+I('cal')+'오늘 일지</button><button class="btn pri"'+A('newnote')+'>'+I('plus')+'새 노트</button>');
  var main,side;
  if(day){var dl=day.split('/');
-  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-obs="open">'+(MI_OBSIDIAN.supported()?'Obsidian 연동':'ZIP 내보내기')+'</button>'+(MI_OBSIDIAN.supported()?'<button class="btn sm" data-obs="send">Obsidian으로</button>':'')+'<button class="btn sm" data-nf="import">노트 가져오기</button><button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
-   '<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>'+
-   journalCapture.toolbar(day)+jRender(day)+'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div></div>';
+  main='<div class="card nmain"><div class="nhd"><div><b>'+(named?esc(named.title):esc(dl[0].replace('-','년 '))+'월 '+(+dl[1])+'일 일지')+'</b></div><span class="sp"></span><button class="btn sm" data-obs="open">'+(MI_OBSIDIAN.supported()?'Obsidian 연동':'ZIP 내보내기')+'</button>'+(MI_OBSIDIAN.supported()&&!localNote(day)?'<button class="btn sm" data-obs="send">Obsidian으로</button>':'')+(localNote(day)?'':'<button class="btn sm" data-nf="import">노트 가져오기</button>')+'<button class="btn sm" data-nf="copy">OneNote로 복사</button>'+(named&&!localNote(day)?'<button class="btn sm"'+A('noterename')+'>이름 바꾸기</button><button class="btn sm"'+A('notedelete')+'>삭제</button>':'')+'</div>'+
+   (localNote(day)?'':'<div class="jtb" role="toolbar" aria-label="줄 편집">'+[['bold','굵게','Ctrl+B','<b>B</b>'],['italic','기울임','Ctrl+I','<i>I</i>'],['underline','밑줄','Ctrl+U','<u>U</u>'],['strikeThrough','취소선','Ctrl+-','<s>S</s>'],['foreColor','글자색',''],['hiliteColor','형광펜',''],['heading','제목','Ctrl+3'],['number','번호',''],['table','표',''],['column','열 추가',''],['link','링크','',I('link')],['removeFormat','서식 지우기','Ctrl+Space'],['bullet','글머리','Ctrl+.'],['outdent','내어쓰기','⇧Tab'],['indent','들여쓰기','Tab'],['mark','표시','Ctrl+1'],['done','완료','Ctrl+Enter'],['up','위로','Alt+↑',I('up')],['down','아래로','Alt+↓',I('dn')],['promote','할일로 올리기','Ctrl+⇧+Enter',I('arrow')]].map(function(b){return '<button class="jb'+(b[3]&&b[0]!=='promote'?' ic':'')+'" data-jcmd="'+b[0]+'" title="'+b[1]+(b[2]?' ('+b[2]+')':'')+'" aria-label="'+b[1]+'">'+(b[3]&&b[0]!=='promote'?b[3]:(b[3]||'')+b[1])+'</button>';}).join('')+'</div>')+
+   (localNote(day)?'':journalCapture.toolbar(day))+jRender(day)+(localNote(day)?'':'<div class="jhint t3"><span class="kbd">Ctrl+.</span> 글머리 <span class="kbd">Tab</span>/<span class="kbd">⇧Tab</span> 들여·내어 <span class="kbd">Ctrl+1</span> 표시 <span class="kbd">Ctrl+↵</span> 완료 <span class="kbd">Alt+↑↓</span> 옮기기 <span class="kbd">Ctrl+⇧+↵</span> 할일로<br>표시 순환: 없음 → ☐ 할 일 → ☑ 끝 → ★ 중요 → ! 급함 · 할일로 올린 줄은 같은 번호로 내 큐·구조와 같이 바뀌어요</div>')+'</div>';
   side='<div class="card"><div class="h2">이 일지가 가리키는 것</div><div id="mi-jrefs">'+jRefs(day)+'</div></div><div class="card"><div class="h2">저장 방식<span class="t3">· 설계</span></div><p class="t2" style="font-size:12px;line-height:1.6">개인 속성에 저장하고, 큰 일지는 여러 조각으로 나누어요. 페이지 본문은 검색·읽기용으로 함께 써요. 할일로 올린 줄은 일 항목과 번호 하나로 이어져요.</p></div>';
  } else {var bk=backlinks(note.t);
   main='<div class="card nmain"><div class="nhd"><div><b>'+esc(note.t)+'</b><span class="t3"> · '+esc(note.sp)+' · '+esc(note.who)+' · '+note.ed+' 수정 · 버전 '+note.ver+'</span></div><span class="sp"></span>'+(note.step?'<button class="btn sm"'+A('step:'+note.step+'/his')+'>'+I('layers')+'스텝 카드</button>':'')+'<button class="btn sm"'+A('copylink:notes/'+note.id)+'>'+I('link')+'링크</button><button class="btn sm pri"'+A('toast:Confluence 편집기가 새 탭에서 열려요 (실제 환경) · 표·단·이미지는 Confluence 기능 그대로')+'>Confluence에서 편집</button></div><div class="nbody">'+nBlocks(note.body)+'</div></div>';
@@ -9777,7 +9963,7 @@ function act(a,node){
   else{node={id:'note-'+Array.from(crypto.getRandomValues(new Uint32Array(2))).join('-'),title:name,parent:'',month:new Date().toLocaleDateString('sv-SE').slice(0,7)};noteTree.push(node);S.jr[node.id]=[];}
   closeModal();jSave();go('notes/'+node.id);break;}
  case 'treefold':noteTree=orderedNotes();var folder=noteTree.find(n=>n.id===v);folder.fold=!folder.fold;jSave();render(true);break;
- case 'notedelete':{
+ case 'notedelete':{if(localNote(S.arg))break;
   var index=noteTree.findIndex(n=>n.id===S.arg);if(index<0)break;
   var removed=noteTree.splice(index,1)[0],content=S.jr[removed.id],kids=noteTree.filter(n=>n.parent===removed.id);
   kids.forEach(n=>n.parent=removed.parent);delete S.jr[removed.id];jSave();go('notes');
@@ -9822,7 +10008,7 @@ document.addEventListener('click',function(e){if(!el.pop.contains(e.target)&&!(e
 var jNav=null,composingNote=false;
 var noteTools=installNoteTools(host,S,{refresh:jRefresh,read:readEditable,op:jOp,sync:jSync,toast:toast,upload:jImgSync,composing:()=>composingNote});
 var journalCapture=installJournalCapture(host,S,{day:TD,plain:PLAIN,toast,
- ready:()=>!MI_STORE.s.reloading&&(root.dataset.host!=='confluence'||MI_STORE.journalVersion()!==undefined),
+ ready:()=>!localNote(TD)&&!MI_STORE.s.reloading&&(root.dataset.host!=='confluence'||MI_STORE.journalVersion()!==undefined),
  save:days=>{if(days)noteTools.forget(days);jSave();},
  refresh:()=>{var jr=host.querySelector('.jr');if(jr?.dataset.day===TD){
   var editor=document.activeElement.closest('.jt'),i=editor?+editor.closest('.jl').dataset.i:null;
@@ -9843,7 +10029,7 @@ MI_STORE.applyNotes=function(data){
   if(jr?.dataset.day===day)setCaret(jr.querySelector('.jl[data-i="'+(pos<0?Math.min(index,S.jr[day].length-1):pos)+'"] .jt'),off);
  }
 };
-MI_OBSIDIAN.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todos,pref:LS,day:TD,
+var obsidian=MI_OBSIDIAN.bind({host,toast,close:closeModal,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todos,pref:LS,day:TD,
  ready:()=>root.dataset.host!=='confluence'||(MI_STORE.s.mode==='online'&&MI_STORE.journalVersion()!==undefined&&!MI_STORE.s.reloading),
  editing:()=>composingNote||!!document.activeElement.closest('.jr'),
  modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
@@ -9851,6 +10037,8 @@ MI_OBSIDIAN.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,todos:()=>S.todo
   if(MI_STORE.s.mode==='online'&&!await MI_STORE.push())throw Error(MI_STORE.s.saved);},
  refresh:()=>render(true)
 });
+MI_STORE.notesSaved=obsidian.schedule;
+if(root.dataset.host!=='confluence')obsidian.start();
 MI_NOTEFMT.bind({host,toast,tree:()=>noteTree,journal:()=>S.jr,
  modal:(title,body)=>openModal(mh(title,'',tile('note'))+body),
  saved:key=>{jSave();closeModal();render(true);if(key)go('notes/'+key.replace('/','-'));},
@@ -9878,7 +10066,7 @@ host.addEventListener('keydown',function(e){var jx=e.target.closest&&e.target.cl
 installContextMenu(host,noteTools.contextItems,toast,()=>composingNote);
 host.addEventListener('keyup',function(e){var jt=e.target.closest&&e.target.closest('.jt');if(jt&&S.jFocus)S.jFocus.off=caretOff(jt);});
 /* 일지 블록: 엑셀 표(탭 구분) · 이미지 붙여넣기. 블록 줄은 {tb:[[셀]]} 또는 {img:{...}} 로 같은 줄 목록에 들어가요 */
-function jInsert(jr,i,obj){var L=S.jr[jr.getAttribute('data-day')],l=L[i],at=(l.t||l.tb||l.img)?i+1:i;if(at===i)L.splice(i,1);L.splice(at,0,Object.assign({d:l.d,b:0,m:'',t:''},obj));if(!L[at+1]||L[at+1].tb||L[at+1].img)L.splice(at+1,0,{d:l.d,b:0,m:'',t:''});jSave();jRefresh(jr,at+1,0);}
+function jInsert(jr,i,obj){if(localNote(jr.dataset.day))return;var L=S.jr[jr.getAttribute('data-day')],l=L[i],at=(l.t||l.tb||l.img)?i+1:i;if(at===i)L.splice(i,1);L.splice(at,0,Object.assign({d:l.d,b:0,m:'',t:''},obj));if(!L[at+1]||L[at+1].tb||L[at+1].img)L.splice(at+1,0,{d:l.d,b:0,m:'',t:''});jSave();jRefresh(jr,at+1,0);}
 MI_TABLE.install(host,S,jSave,toast,esc,()=>composingNote);
 host.addEventListener('drop',function(e){if(e.target.closest('.jt,.jtab'))e.preventDefault();});
 function jxKey(e,jx){if(composingNote||e.isComposing||e.keyCode===229||e.target.closest('td,th,.jtable-op'))return;var jl=jx.closest('.jl'),jr=jx.closest('.jr'),L=S.jr[jr.getAttribute('data-day')],i=+jl.getAttribute('data-i');
@@ -10137,7 +10325,7 @@ route();
   }).catch(function(e){productMessage('제품 불러오기 실패 · '+e.message);}).then(function(){return ST.pull();}).then(function(ch){
    if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
-   requestListReady=true;requestListIfVisible();jImgSync();MI_IMPORT.scheduleMigration(ST);
+   obsidian.start();requestListReady=true;requestListIfVisible();jImgSync();MI_IMPORT.scheduleMigration(ST);
    if(ST.s.canUpdate)miAutoMigrate(ST,requestStore);
   });
  }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});}

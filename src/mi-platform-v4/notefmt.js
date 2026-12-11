@@ -19,8 +19,8 @@ function filename(s,used){
  used.add(name.toLowerCase());return name;
 }
 function hash(s){let h=2166136261;for(const b of new TextEncoder().encode(s))h=Math.imul(h^b,16777619);return (h>>>0).toString(16).padStart(8,'0');}
-const keys=['mi_id','mi_page','mi_ver','mi_order','mi_hash','mi_exported','tags'];
-function header(meta){return '---\n'+keys.filter(k=>meta[k]!=null).map(k=>k+': '+JSON.stringify(meta[k])).join('\n')+'\n---\n';}
+const keys=['mi_id','mi_page','mi_ver','mi_order','mi_src','mi_hash','mi_exported','tags'];
+function header(meta){return '---\n'+keys.filter(k=>meta[k]!=null).map(k=>k+': '+(k==='mi_src'&&['conf','local'].includes(meta[k])?meta[k]:JSON.stringify(meta[k]))).join('\n')+'\n---\n';}
 function splitHeader(text){
  const match=/^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text),meta={};
  if(match)for(const entry of match[1].split('\n')){
@@ -352,6 +352,7 @@ function bind(ctx){
     plans.push({p,key,mode,rows:await readyRows(p.rows,state.cache)});
    }
    if(!button.closest('.modal.on')||session!==state)return;
+   if(plans.some(x=>MI_OBSIDIAN.source(ctx.tree(),x.key)==='local'))throw Error('로컬 원본 · Obsidian에서 고치세요');
    for(const {key,mode} of plans)if(mode==='new'&&Object.hasOwn(ctx.journal(),key))throw Error('대상 노트가 새로 생겼어요. 미리보기를 다시 열어 주세요');
    for(const {p,key,mode} of plans)if(mode==='same'&&(!ctx.tree().some(n=>n.id===key)||JSON.stringify(ctx.journal()[key]||[])!==p.before))throw Error('미리보기 뒤 노트가 바뀌었어요. 파일을 다시 선택해 주세요');
    for(const {p,key,mode,rows} of plans){
@@ -365,7 +366,7 @@ function bind(ctx){
  host.addEventListener('click',e=>{
   const b=e.target.closest('[data-nf]');if(!b)return;
   if(b.dataset.nf==='import')chooser();
-  if(b.dataset.nf==='copy'){const day=b.closest('.nmain').querySelector('.jr').dataset.day;copy(ctx.journal()[day]||[]).then(()=>toast('OneNote에 붙여넣을 수 있어요')).catch(report);}
+  if(b.dataset.nf==='copy'){const day=b.closest('.nmain').querySelector('[data-day]').dataset.day;copy(ctx.journal()[day]||[]).then(()=>toast('OneNote에 붙여넣을 수 있어요')).catch(report);}
   if(b.dataset.nf==='save')save(b).catch(report);
  });
  host.addEventListener('change',e=>{if(e.target.matches('[data-nf-files]'))preview(Array.from(e.target.files)).catch(report);});
