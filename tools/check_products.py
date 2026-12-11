@@ -11,7 +11,7 @@ from check_mod_entity import fixture_for
 
 
 def open_macro(browser, storage, props, account="demo", hold_requests=False, app_window=False,
-               init_script=None, copy_pages=None, operations=()):
+               init_script=None, copy_pages=None, operations=(), fail_expand=False):
     xml = '<root xmlns:ac="urn:ac">' + storage.read_text("utf-8") + '</root>'
     macro = ET.fromstring(xml).find(".//{urn:ac}plain-text-body").text
     page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -35,6 +35,8 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
             return r.fulfill(content_type="text/html; charset=utf-8", body=identity+macro)
         if path.endswith("/user/current"):
             value = {"username": account, "displayName": "합성 사용자"}
+        elif path.endswith("/content/101") and fail_expand and "metadata.properties" in r.request.url:
+            return r.fulfill(status=500, content_type="text/html", body="<html><style>* { box-sizing: border-box; }</style>500 Error</html>")
         elif path.endswith("/content/101"):
             value = {"title": "합성 앱", "space": {"key": "TEST"}, "operations": list(operations)}
         elif path.endswith("/child/page"):

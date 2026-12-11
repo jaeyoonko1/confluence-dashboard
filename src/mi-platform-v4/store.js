@@ -85,7 +85,7 @@ ST.firstProperty=async function(key,copy){
 /* ── 연결 확인과 처음 불러오기 ── */
 ST.connect=function(){
  var initial=MI_CACHE.ticket();
- var s=ST.s;s.base=detectBase();s.pid=detectPid();s.mode='checking';s.err='';emit();
+ var s=ST.s;s.base=detectBase();s.pid=detectPid();s.mode='checking';s.err='';s.expandFallback='';emit();
  var expand=['space','version','metadata.properties.mi.versionAudience','operations','metadata.properties.mi.module.requests'];
  var hostAccount=MI_CACHE.hostUser();
  var firstKeys=['mi.data.idx'];
@@ -93,7 +93,13 @@ ST.connect=function(){
  initialProperties.clear();
  for(const key of firstKeys)expand.push('metadata.properties.'+key+'.version');
  for(const id of Object.keys(MI_ENTITY.types))expand.push('metadata.properties.mi.module.'+id);
- var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand='+expand.join(',')):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
+ // 일부 사내 서버는 속성 메타데이터 펼치기(expand)에 500 등을 돌려준다. 그때는 기본 정보만 다시 읽고, 속성은 나중에 하나씩 읽는다.
+ var basic='space,version,operations';
+ var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand='+expand.join(',')).catch(function(e){
+  if(!e.status||MI_CACHE.denied(e.status)||e.status===401)throw e;
+  console.warn('[MI] 페이지 속성 펼치기 실패, 기본 정보로 다시 읽어요',e.message);
+  return http('GET','/rest/api/content/'+s.pid+'?expand='+basic).then(function(c){s.expandFallback=e.message;return c;});
+ }):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
  var user=http('GET','/rest/api/user/current').then(function(u){
   s.user=u.username||u.userKey||u.accountId||'';s.name=u.displayName||s.user;
  });
@@ -108,7 +114,7 @@ ST.connect=function(){
    const key='mi.module.'+id,head=properties[key]?.value;
    return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||properties._expandable?.[key];
   }):null;
-  s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience'];
+  s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience']??(s.expandFallback?true:undefined);
   s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){
   if(MI_CACHE.denied(e.status)){

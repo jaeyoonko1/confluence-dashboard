@@ -37,3 +37,11 @@ def check_boot(browser, storage):
         expect(box).to_contain_text("째 줄")
         expect(box).to_contain_text(marker + "(")
         page.close()
+
+    # 사내 서버가 속성 펼치기(expand)에 500 을 돌려줘도 기본 정보로 다시 읽어 연결된다
+    page, _, errors, _ = open_macro(browser, storage, {}, fail_expand=True)
+    expect(page.locator("#mi .host .app .side")).to_be_visible()
+    page.wait_for_function("()=>!/연결 확인 중/.test(document.querySelector('#mi').innerText)")
+    assert "팀 공간에 연결할 수 없어요" not in page.locator("#mi").inner_text()
+    expect(page.locator("#mi .mi-bootfail")).to_have_count(0)
+    page.close()
