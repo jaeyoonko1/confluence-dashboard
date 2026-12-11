@@ -54,7 +54,7 @@ function checks(sp,pg){
  {n:'페이지 본문(view)',u:c+'?expand=body.view',f:function(j){var b=j.body&&j.body.view?j.body.view.value:'';return '렌더 본문 '+b.length+'자';}},
  {n:'페이지 이력',u:c+'/history',f:function(j){return '작성 '+(j.createdBy?j.createdBy.displayName:'?')+' '+(j.createdDate||'')+' · 최근판 '+(j.lastUpdated?j.lastUpdated.when:'?');}},
  {n:'하위 페이지(직속)',u:c+'/child/page?limit=50',f:function(j){return list(j,'직속');}},
- {n:'하위 페이지(전체 descendant)',u:c+'/descendant/page?limit=100',f:function(j){return list(j,'전체');}},
+ {n:'하위 페이지(전체, child 반복 조회 · 최대 4단계/200건)',u:c+'/child/page (재귀)',walk:true,f:function(j){return list(j,'전체')+' · 최대 깊이 '+j.depth;}},
  {n:'CQL: 이 페이지 하위 전체',u:base+'/rest/api/content/search?cql='+q('ancestor='+pg+' and type=page')+AMP+'limit=100',f:function(j){return list(j,'CQL');}},
  {n:'CQL: 스페이스 최근 수정 페이지',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and type=page order by lastmodified desc')+AMP+'limit=10',f:function(j){return list(j,'최근');}},
  {n:'스페이스 전체 페이지 목록',u:base+'/rest/api/space/'+q(sp)+'/content/page?limit=10',f:function(j){var p=j.page||j;return list(p,'페이지');}},
@@ -63,7 +63,7 @@ function checks(sp,pg){
  {n:'페이지 속성(content property)',u:c+'/property?limit=50',f:function(j){return list(j,'속성');}},
  {n:'댓글',u:c+'/child/comment?limit=20',f:function(j){return list(j,'댓글');}},
  {n:'조회·편집 제한',u:c+'/restriction/byOperation',f:function(j){var k=[];for(var o in j){if(o.charAt(0)==='_')continue;var r=j[o]&&j[o].restrictions;k.push(o+':'+(r?((r.user&&r.user.size)||0)+'명/'+((r.group&&r.group.size)||0)+'그룹':'-'));}return k.join(' · ')||'제한 정보 없음';}},
- {n:'Page Properties 매크로 검색(CQL)',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and ancestor='+pg+' and label is not empty')+AMP+'limit=10',f:function(j){return list(j,'라벨 달린 하위');}}
+ {n:'CQL: 본문 텍스트 검색',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and type=page and text ~ "Thermal"')+AMP+'limit=10',f:function(j){return list(j,'검색');}}
  ];
 }
 function get(url,cb){
@@ -72,6 +72,24 @@ function get(url,cb){
  x.onreadystatechange=function(){if(x.readyState!==4)return;cb(x.status,x.responseText||'',Date.now()-t0);};
  x.onerror=function(){cb(0,'',Date.now()-t0);};
  try{x.send();}catch(e){cb(0,String(e),0);}
+}
+function walk(pg,cb){
+ var t0=Date.now(),all=[],depth=0,level=[pg],err=null;
+ function step(){
+  if(!level.length||depth>=4||all.length>=200){var ms=Date.now()-t0;cb(200,JSON.stringify({results:all,size:all.length,depth:depth}),ms);return;}
+  var nxt=[],i=0;depth++;
+  (function one(){
+   if(i>=level.length){level=nxt;step();return;}
+   var id=level[i++];
+   get(base+'/rest/api/content/'+id+'/child/page?limit=100',function(st,txt,ms){
+    if(st<200||st>=300){cb(st,txt,Date.now()-t0);return;}
+    var j;try{j=JSON.parse(txt);}catch(e){cb(st,txt,Date.now()-t0);return;}
+    for(var k=0;k<(j.results||[]).length;k++){all.push(j.results[k]);nxt.push(j.results[k].id);}
+    one();
+   });
+  })();
+ }
+ step();
 }
 function run(){
  var sp=document.getElementById('tm-space').value.replace(/\s/g,''),pg=document.getElementById('tm-page').value.replace(/\s/g,'');
@@ -88,7 +106,7 @@ function run(){
  function next(){
   if(k>=rows.length){sum.textContent='완료: '+ok+' / '+rows.length+' 항목 OK'+(ok<rows.length?' (실패 항목은 상태 코드를 확인하세요: 401=로그인/권한, 403=권한 없음, 404=ID·키 오류 또는 기능 없음)':'');runB.disabled=false;cpB.disabled=false;return;}
   var R=rows[k++];
-  get(R.c.u,function(st,txt,ms){
+  (R.c.walk?function(u,cb){walk(pg,cb);}:get)(R.c.u,function(st,txt,ms){
    var j=null,msg='',good=st>=200&&st<300;
    try{j=JSON.parse(txt);}catch(e){j=null;}
    if(good&&j){try{msg=R.c.f(j);}catch(e2){msg='응답을 해석하지 못함: '+e2.message;good=false;}}
