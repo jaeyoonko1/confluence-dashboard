@@ -53,22 +53,3 @@ function miScreenPrompts(schema,apply){
  }
  return {fallback,load,make};
 }
-
-const miScreenTeam=(()=>{
- const list=async key=>(await MI_STORE.propGet(key)).v||[];
- async function append(key,row){
-  for(let n=0;n<4;n++){
-   const {v,n:version}=await MI_STORE.propGet(key),rows=v||[];
-   if(rows.some(x=>x.id===row.id))return;
-   try{await MI_STORE.propCommit(key,[...rows,row],version);return;}
-   catch(e){if(e.status!==409||n===3)throw e;}
-  }
- }
- async function canEdit(){
-  const s=MI_STORE.s,p=await MI_STORE.http('GET','/rest/api/content/'+s.pid+'?expand=operations');
-  return (p.operations||[]).some(o=>o.operation==='update'&&o.targetType==='page');
- }
- return {list,canEdit,propose:config=>append('mi.lenses.prop',{id:crypto.randomUUID(),config}),
-  async register(row){if(!await canEdit())throw Error('앱 페이지 편집 권한을 확인해 주세요');await append('mi.lenses',row);}
- };
-})();

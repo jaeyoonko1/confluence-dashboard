@@ -437,6 +437,9 @@
 #mi .toast button{color:#6cb4ff;font-weight:600;padding:2px 6px;border-radius:6px}
 #mi .toast button:hover{background:rgba(255,255,255,.1)}
 #mi .toast svg{width:16px;height:16px;color:#30d158}
+#mi .pop:has([data-team-lenses]){max-height:70vh;overflow-y:auto}
+#mi .team-rows{max-height:24vh;overflow:auto}
+#mi [data-team-index]{padding:4px 2px;border-bottom:1px solid var(--sep);overflow-wrap:anywhere}
 #mi .pop{position:absolute;z-index:75;width:290px;background:var(--raised);border-radius:12px;box-shadow:var(--shadow-3);padding:6px;opacity:0;transform:translateY(-4px) scale(.98);transform-origin:top left;transition:opacity .15s,transform .2s var(--ease);pointer-events:none}
 #mi .pop.on{opacity:1;transform:none;pointer-events:auto}
 #mi .pop .po{display:flex;align-items:flex-start;gap:10px;width:100%;padding:8px 10px;border-radius:8px;transition:background .12s}

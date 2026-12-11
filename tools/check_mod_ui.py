@@ -93,18 +93,26 @@ def check_registry(browser):
         paste(page, {'sidebar': ['today', 'mod-synthetic'], 'today': [['mod-synthetic', 'side']]})
         control(page, 'apply').click()
         expect(page.locator('[data-wid="mod-synthetic"]')).to_have_text('합성 결과')
+        if query == '':
+            action(page, 'ui:open').click()
+            control(page, 'publish').click()
+            expect(page.locator('#ui-team [data-team-index]')).to_contain_text('합성 사용자')
+            page.reload()
+            action(page, 'lensmenu').click()
+            expect(page.locator('[data-team-lenses] [data-team-op=remove]')).to_be_visible()
         page.evaluate('localStorage.clear()')
     page.close()
 
 
 def check_shared(browser):
     storage = ROOT / SRC / 'mi-platform-v4-storage.xml'
-    props = {}
+    legacy = {'id': 'old', 'config': {'name': '이전 제안', 'tabs': ['home']}}
+    props = {'mi.lenses.prop': {'value': [legacy], 'version': {'number': 1}}}
     template = (ROOT / 'docs/preset-prompt.md').read_text('utf-8-sig').strip()
     def setup(user, editor):
-        page, _, errors, _ = open_macro(browser, storage, props, account=user)
-        page.route('**/content/101?expand=operations', lambda r: r.fulfill(json={
-            'operations': [{'targetType': 'page', 'operation': 'update'}] if editor else []}))
+        ops = [{'targetType': 'page', 'operation': 'update'}] if editor else []
+        page, _, errors, _ = open_macro(browser, storage, props, account=user, operations=ops)
+        assert not page.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/mi.lenses'))")
         page.route('**/api/content?type=page**', lambda r: r.fulfill(json={'results': [{
             'id': '207', 'ancestors': [{'id': '101'}, {'title': '90 시스템'}, {'title': '프롬프트'}],
             'version': {'number': 2}, 'body': {'storage': {'value':
@@ -128,17 +136,74 @@ def check_shared(browser):
     assert widget_ids.isdisjoint({'schedule', 'overnight', 'digest', 'daily', 'cases', 'vendorwait'})
     member, member_errors = setup('synthetic-b', False)
     paste(page, {'name': '합성 팀 렌즈', 'theme': 'dark'})
-    control(page, 'propose').click()
-    page.wait_for_function("document.querySelector('#ui-json')?.value===''")
-    assert 'mi.lenses.prop' in props and not control(page, 'register-0').count()
+    def row(p, name='합성 팀 렌즈'):
+        return p.locator('.on [data-team-index]').filter(has=p.get_by_text(name, exact=True))
+
+    def op(item, name):
+        return item.locator(f'[data-team-op="{name}"]')
+
+    page.locator('#ui-description').fill('합성 설명')
+    control(page, 'publish').click()
+    expect(row(page)).to_contain_text('합성 설명')
+    item = props['mi.lenses']['value'][0]
+    assert item['author'] == 'synthetic-a' and item['date'] and item['users'] == []
+    action(member, 'lensmenu').click()
+    search = member.locator('[data-team-lenses] input')
+    search.fill('합성 설명')
+    expect(row(member, '이전 제안')).to_have_count(0)
+    expect(op(row(member), 'remove')).to_have_count(0)
+    # 조작된 버튼도 저장 계층의 작성자 검사에서 거부한다.
+    op(row(member), 'use').evaluate("b => b.dataset.teamOp='remove'")
+    op(row(member), 'remove').click()
+    expect(member.get_by_text('팀 화면 처리 실패 · 내가 올린 화면만 내릴 수 있어요')).to_be_visible()
+    search.fill('')
+    op(row(member), 'preview').click()
+    expect(control(member, 'finish')).to_be_visible()
+    assert props['mi.lenses']['value'][0]['users'] == []
+    control(member, 'finish').click()
+    expect(member.locator('.on [data-ui=finish]')).to_have_count(0)
+    expect(member.locator('.lens')).to_contain_text('합성 팀 렌즈')
+    assert props['mi.lenses']['value'][0]['users'] == ['synthetic-b']
+    action(member, 'ui:open').click()
+    expect(member.locator('#ui-team [data-team-index]').first).to_contain_text('1명')
+    op(row(member), 'use').click()
+    expect(member.locator('.on #ui-team')).to_have_count(0)
+    expect(member.locator('#mi')).to_have_attribute('data-theme', 'dark')
+
+    # 다른 사용자가 먼저 쓴 버전을 돌려주고 실제 409 재시도를 확인한다.
+    rival = dict(item, id='race', author='synthetic-b')
+    def conflict(route):
+        if route.request.method != 'PUT':
+            return route.fallback()
+        head = props['mi.lenses']
+        head['value'].append(rival)
+        head['version']['number'] += 1
+        page.unroute('**/property/mi.lenses', conflict)
+        route.fulfill(status=409, json={})
+    page.route('**/property/mi.lenses', conflict)
+    page.locator('#ui-description').fill('새 설명')
+    control(page, 'publish').click()
+    expect(page.locator('#ui-team')).to_contain_text('새 설명')
+    items = props['mi.lenses']['value']
+    assert {x['id'] for x in items} == {item['id'], 'race'}
+    assert next(x for x in items if x['id'] == item['id'])['users'] == ['synthetic-b']
     champion, champion_errors = setup('synthetic-editor', True)
     action(champion, 'ui:open').click()
-    control(champion, 'register-0').click()
-    expect(champion.locator('[data-ui="register-0"]')).to_have_count(0)
+    old = row(champion, '이전 제안')
+    op(old, 'hide').click()
+    expect(op(old, 'show')).to_be_visible()
+    action(member, 'ui:open').click()
+    expect(member.locator('#ui-team input')).to_be_visible()
+    expect(row(member, '이전 제안')).to_have_count(0)
+    op(old, 'show').click()
+    expect(op(old, 'hide')).to_be_visible()
+    member.keyboard.press('Escape')
     action(member, 'lensmenu').click()
-    action(member, 'ui:team-0').click()
-    expect(member.locator('#mi')).to_have_attribute('data-theme', 'dark')
-    expect(member.locator('.lens')).to_contain_text('합성 팀 렌즈')
+    expect(row(member, '이전 제안')).to_be_visible()
+    op(row(page).filter(has_text='새 설명'), 'remove').click()
+    expect(page.locator('#ui-team')).not_to_contain_text('새 설명')
+    assert props['mi.lenses.prop']['value'] == [legacy]
+    assert {x['id'] for x in props['mi.lenses']['value']} == {'race', 'old'}
     assert not errors + champion_errors + member_errors
     for p in (page, champion, member):
         p.close()

@@ -1907,7 +1907,7 @@ function act(a,node){
  case 'palette':openPal();break;
  case 'search':openSearch();break;
  case 'pal':var it=palItems[+v];closePal();if(it)act(it.a);break;
- case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+ '<div data-team-lenses>'+screenUI.teamMenu()+'</div><div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');screenUI.fillTeam(el.pop.querySelector('[data-team-lenses]'));break;
+ case 'lensmenu':openPop(node,Object.keys(LENS).map(function(l){var L=LENS[l];return '<button class="po"'+A('lens:'+l)+' aria-checked="'+(S.lens===l)+'"><span class="dot" style="background:'+L.c+';margin-top:5px"></span><div><b>'+L.n+'</b><span>'+(PLAIN?plainLens[l].description:L.d)+'</span></div><span class="chk">'+I('check')+'</span></button>';}).join('')+ '<div data-team-lenses></div><div class="t3" style="font-size:11px;padding:6px 10px 4px;border-top:1px solid var(--sep);margin-top:4px">렌즈는 보는 순서만 바꿔요. 권한은 그대로예요.</div>');screenUI.fillTeam(el.pop.querySelector('[data-team-lenses]'));break;
  case 'lens':S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
  case 'landingNew':history.pushState(null,'','#/mod-'+v);route();modules.dispatch('mod',v+':new',node);break;
  case 'landingCopy':copyText(v);toast('복사했어요');break;
@@ -2326,7 +2326,7 @@ var modules=MI_MODULES.mount(VIEWS,{
  prod:prod,pt:pt,pts:pts,products:function(){return D.products.slice();},
  hosted:root.getAttribute('data-host')==='confluence',connection:moduleConnection
 });
-var screenUI=miScreenSettings({S,LS,WG,LENS,plainLens,WDEF,modules,plain:PLAIN,connection:moduleConnection,root,esc,render,modal:el.modal,openModal,closeModal,closePal,toast,mh,go,lay,lensStart,copy:copyText,
+var screenUI=miScreenSettings({S,LS,WG,LENS,plainLens,WDEF,modules,plain:PLAIN,connection:moduleConnection,root,esc,render,modal:el.modal,openModal,closeModal,closePop,closePal,toast,mh,go,lay,lensStart,copy:copyText,
  firstProduct:()=>D.products.length?'product/'+D.products[0].id:'today'});
 /* 가져온 데이터(엑셀) 먼저 얹기 */
 try{var d0=!hostedCache&&MI_IMPORT.localGet();if(d0&&d0.prods&&d0.prods.length){DATA=d0;MI_IMPORT.apply(D,d0);impAfterApply();}}catch(e){}

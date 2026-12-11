@@ -128,6 +128,7 @@ def check(browser):
     page.evaluate("""() => {HTMLAnchorElement.prototype.click=function(){window.sent=new URL(this.href)};}""")
     page.locator('[data-a="go:notes"]').first.click()
     click("send")
+    page.wait_for_function("()=>window.sent")
     assert page.evaluate("""window.sent.protocol==='obsidian:' && sent.hostname==='new' &&
       sent.searchParams.get('file').startsWith('MI/일지/') && sent.searchParams.get('content').includes('mi_id:')""")
     page.evaluate("""() => {
