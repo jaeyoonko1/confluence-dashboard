@@ -21,7 +21,8 @@ def install(name, url, marker):
         stage = Path(temp)
         if not archive.exists():
             partial = stage / "download.part"
-            with urllib.request.urlopen(url, timeout=120) as response, partial.open("wb") as out:
+            request = urllib.request.Request(url, headers={"User-Agent": "local-test-setup/1.0"})  # 기본 UA 는 403
+            with urllib.request.urlopen(request, timeout=300) as response, partial.open("wb") as out:
                 shutil.copyfileobj(response, out)
             with zipfile.ZipFile(partial):
                 pass
