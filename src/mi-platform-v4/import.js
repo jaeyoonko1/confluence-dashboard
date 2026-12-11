@@ -305,35 +305,55 @@ async function fromHead(ST,head,fresh=false){
  }
  return migrate(data);
 }
-function cacheKey(ST,k){return ST.s.pid+'/'+k;}
-// 제품 본문과 확인한 색인 버전을 한 번에 교체한다. 페이지가 다른 캐시는 공유하지 않는다.
-var localKey=document.querySelector('#mi[data-host="confluence"]')?'mi-product:'+location.pathname+':'+MI_STORE.pageId():'mi4.data';
-var localVersion=0,localData,localParts,committed=new WeakMap();
+function cacheKey(ST,k){return JSON.stringify([ST.s.pid,ST.s.user,k]);}
+var hosted=!!document.querySelector('#mi[data-host="confluence"]');
+function localKey(){return hosted?'mi4.productDraft.'+(MI_STORE.s.pid||MI_STORE.pageId())+'.'+encodeURIComponent(MI_STORE.s.user||MI_CACHE.hostUser()):'mi4.data';}
+var localVersion=0,localData,localParts,localChunks,localIndexHead,localOwner,committed=new WeakMap();
+function forget(){
+ localData=null;localParts=localChunks=localIndexHead=null;localVersion=0;chunkCache.clear();
+}
+async function warm(t){
+ const copy=await MI_CACHE.read('products',t);
+ if(!MI_CACHE.current(t))return null;
+ if(localOwner!==t.owner){forget();localOwner=t.owner;}
+ if(!copy||!Array.isArray(copy.data?.prods)||!Number.isSafeInteger(copy.version))return null;
+ try{
+  localData=migrate(copy.data);localParts=copy.parts;localChunks=copy.chunks;localVersion=copy.version;
+  localIndexHead=copy.head;
+  cleanBase=structuredClone(localData);
+  return localData;
+ }catch(e){forget();return null;}
+}
 function localGet(refresh){
  if(!refresh&&localData!==undefined)return localData;
  try{
-  var saved=JSON.parse(localStorage.getItem(localKey));
-  if(!saved&&localKey!=='mi4.data'&&MI_STORE.pageId()&&(localStorage.getItem('mi4.owner')||'').split(':')[0]===MI_STORE.pageId()){
-   saved=JSON.parse(localStorage.getItem('mi4.data'));
-  }
+  var saved=(!hosted||MI_CACHE.owner())&&JSON.parse(localStorage.getItem(localKey()));
   localVersion=saved&&saved.version||0;
   localParts=saved&&saved.parts;
-  localData=migrate(saved&&saved.prods?saved:saved&&saved.data);
+  localData=migrate(saved?.prods?saved:saved?.draft||saved?.data);
  }catch(e){localData=null;localVersion=0;}
  return localData;
 }
-function localSet(d,version,parts){
+function localSet(d,version,parts,chunks){
  var published=d&&committed.get(d);
  if(published){version=published.version;parts=published.parts;}
- localData=d;localVersion=version||0;localParts=parts;
- if(d)localStorage.setItem(localKey,JSON.stringify(localKey==='mi4.data'?d:{version:localVersion,data:d,parts:parts}));
- else localStorage.removeItem(localKey);
+ localData=d;localVersion=version||0;localParts=parts;localChunks=chunks||editHead?.v?.prods?.map(chunkKeys);
+ if(hosted&&MI_STORE.s.mode==='online'){
+  if(d&&localVersion){
+   cleanBase=structuredClone(d);
+   localIndexHead=editHead?.n===localVersion&&(editHead.v?.prods||editHead.v?.entity?.sum)?editHead:null;
+   MI_CACHE.write('products',{version:localVersion,data:d,parts,chunks:localChunks,head:localIndexHead});
+  }else if(!d){cleanBase=null;MI_CACHE.invalidate('products');}
+  return;
+ }
+ if(hosted&&!MI_CACHE.owner())return;
+ if(d)localStorage.setItem(localKey(),JSON.stringify(hosted?{draft:d,base:draftAncestor||cleanBase}:d));else localStorage.removeItem(localKey());
 }
 function localEdit(data){
  var previous;
- try{previous=localStorage.getItem(localKey);}catch(e){MI_HISTORY.fail(e);}
+ try{previous=localStorage.getItem(localKey());}catch(e){MI_HISTORY.fail(e);}
  localSet(data);
- if(previous!==undefined)try{var old=JSON.parse(previous);MI_HISTORY.products(old&&old.data||old,data);}catch(e){MI_HISTORY.fail(e);}
+ if(previous!==undefined)try{var old=JSON.parse(previous);MI_HISTORY.products(old?.draft||old?.data||old,data);}catch(e){MI_HISTORY.fail(e);}
 }
 function bytes(v){return new TextEncoder().encode(JSON.stringify(v)).length;}
 async function entityView(ST,head){
@@ -477,16 +497,17 @@ async function save(ST,data,expectedVersion,retried){
  return data===submitted?'online':data;
 }
 function chunkKeys(p){return p.chunks||Array.from({length:p.parts||1},function(_,i){return p.key+(i?'.'+i:'');});}
+var cleanBase;
 async function load(ST,useCache,restoreDraft){
  if(ST.s.mode!=='online')return localGet(!useCache);
- if(restoreDraft)draftAncestor=structuredClone(localGet(true)||empty());
+ if(restoreDraft)draftAncestor=structuredClone(restoreDraft.base||localData||empty());
  async function read(){
-  var head=await ST.propGet('mi.data.idx'),idx=head.v;
+  var head=useCache&&ST.firstProperty?await ST.firstProperty('mi.data.idx',localIndexHead):await ST.propGet('mi.data.idx'),idx=head.v;
   if(useCache)editHead=structuredClone(head);
   if(!idx)return null;
   if(idx.entity){
    if(useCache&&localData&&head.n===localVersion&&!idx.entity.tx&&!idx.entity.needsReport){
-    entityBase=structuredClone(localData);
+    cleanBase=entityBase=structuredClone(localData);
     return localData;
    }
    const view=await entityView(ST,head),result=MI_STEP_PAGES.decode(view.items);
@@ -509,11 +530,27 @@ async function load(ST,useCache,restoreDraft){
      chunkCache.set(cacheKey(ST,k),JSON.stringify({s:rows.slice(start,start+count)}));start+=count;
     });
    });
-   return localData;
+   cleanBase=structuredClone(localData);return localData;
   }
   var {retained,...source}=idx;
   var data={...source,seq:idx.seq||0,mods:idx.mods||DEF_MODS.slice(),prods:[]};
   var keys=idx.prods.flatMap(chunkKeys),pieces=new Map();
+  // 게시 시 매번 새 이름을 받는 세대 조각만 색인 변경을 넘어 재사용한다.
+  if(useCache&&localChunks&&localParts&&localData){
+   const needed=new Set(keys);
+   localData.prods.forEach((p,i)=>{
+    let offset=0;
+    (localChunks[i]||[]).forEach((k,j)=>{
+     const count=localParts[i]?.[j];
+     if(Number.isSafeInteger(count)&&needed.has(k)&&k.startsWith(p.key+'.')&&/^[a-z0-9]+-[a-z0-9]+\.\d+$/.test(k.slice(p.key.length+1))){
+      const rows=p.steps.slice(offset,offset+count);
+      if(rows.length===count){pieces.set(k,rows);chunkCache.set(cacheKey(ST,k),JSON.stringify({s:rows}));}
+     }
+     offset+=count;
+    });
+   });
+   keys=keys.filter(k=>!pieces.has(k));
+  }
   for(var i=0;i<keys.length;i+=6){
    await Promise.all(keys.slice(i,i+6).map(async function(k){
     var value=(await ST.propGet('mi.data.p.'+k)).v;
@@ -530,7 +567,10 @@ async function load(ST,useCache,restoreDraft){
   return data;
  }
  var result;
- try{result=await read();}catch(e){result=await read();}
+ try{result=await read();}catch(e){
+  if(MI_CACHE.denied(e.status)){MI_CACHE.invalidate('products');throw e;}
+  result=await read();
+ }
  return result;
 }
 async function clear(ST){
@@ -543,5 +583,5 @@ function mapKey(source){return source==='PKG'?'mi4.impmap.PKG':'mi4.impmap';}
 function mapGet(source){try{var s=localStorage.getItem(mapKey(source));return s?JSON.parse(s):null;}catch(e){return null;}}
 function mapSet(rows,hdr,map,defProd,source){try{localStorage.setItem(mapKey(source),JSON.stringify({sig:sig(rows,hdr),hdr:hdr,map:map,defProd:defProd||''}));}catch(e){}}
 
-return {migration:migration,scheduleMigration:scheduleMigration,copySteps:copySteps,routeId:routeId,localEdit:localEdit,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
+return {warm,forget,draftBase:()=>draftAncestor||cleanBase,migration:migration,scheduleMigration:scheduleMigration,copySteps:copySteps,routeId:routeId,localEdit:localEdit,recipes:recipes,linkUrl:linkUrl,localSet:localSet,FIELDS:FIELDS,LABEL:LABEL,parse:parse,looksHeader:looksHeader,guess:guess,build:build,merge:merge,count:count,apply:apply,save:save,load:load,clear:clear,mapGet:mapGet,mapSet:mapSet,stageOf:stageOf,iso:iso,rowOf:rowOf,dateOf:dateOf,statusOf:statusOf,localGet:localGet,sig:sig};
 })();

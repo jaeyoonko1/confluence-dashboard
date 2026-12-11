@@ -1,5 +1,6 @@
 """사내 매크로의 제품 표, 가져오기, 속성 저장을 브라우저에서 확인한다."""
 import json
+from html import escape
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
@@ -30,7 +31,8 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
         path = urlsplit(r.request.url).path
         method = r.request.method
         if path == "/pages/101/":
-            return r.fulfill(content_type="text/html; charset=utf-8", body=macro)
+            identity = '<meta name="ajs-remote-user" content="'+escape(account, quote=True)+'">'
+            return r.fulfill(content_type="text/html; charset=utf-8", body=identity+macro)
         if path.endswith("/user/current"):
             value = {"username": account, "displayName": "합성 사용자"}
         elif path.endswith("/content/101"):

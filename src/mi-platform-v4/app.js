@@ -15,7 +15,18 @@ if(PLAIN){
  D.NOW={date:(n0.getMonth()+1)+'월 '+n0.getDate()+'일 '+'일월화수목금토'.charAt(n0.getDay())+'요일',h:n0.getHours()+n0.getMinutes()/60,label:p2(n0.getHours())+':'+p2(n0.getMinutes())};
  TD=(n0.getMonth()+1)+'/'+n0.getDate();
 }
-var LS={get:function(k,d){try{var v=localStorage.getItem('mi4.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set:function(k,v){var old;if(k==='req')try{old=localStorage.getItem('mi4.req');}catch(e){MI_HISTORY.fail(e);}try{localStorage.setItem('mi4.'+k,JSON.stringify(v));if(old!==undefined)MI_HISTORY.localRequests(old,v);}catch(e){}if(typeof MI_STORE!=='undefined')MI_STORE.queue(k);}};
+const hostedCache=root.dataset.host==='confluence';
+const initialCopy=MI_CACHE.ticket();
+const productCopy=hostedCache&&MI_IMPORT.warm(initialCopy);
+const connecting=hostedCache&&MI_STORE.connect();
+const personalKeys=new Set(['jr','todos','noteTree','tseq','req']);
+function personalVisible(){
+ try{return !hostedCache||!!MI_CACHE.owner()&&localStorage.getItem('mi4.copyOwner')===MI_CACHE.owner()&&
+  (localStorage.getItem('mi4.copyFormat')===MI_CACHE.format||!!localStorage.getItem('mi4.jrPending'));}catch(e){return false;}
+}
+const hadPersonal=personalVisible();
+let waitingPreferences=hostedCache&&!hadPersonal;
+var LS={get:function(k,d){try{if((waitingPreferences&&localStorage.getItem('mi4.owner'))||(personalKeys.has(k)&&!personalVisible()))return d;var v=localStorage.getItem('mi4.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set:function(k,v){var old;if(k==='req')try{old=localStorage.getItem('mi4.req');}catch(e){MI_HISTORY.fail(e);}try{localStorage.setItem('mi4.'+k,JSON.stringify(v));if(old!==undefined)MI_HISTORY.localRequests(old,v);}catch(e){}if(typeof MI_STORE!=='undefined')MI_STORE.queue(k);}};
 var qs=new URLSearchParams(location.search);
 var prefersDark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;
 var S={view:'today',arg:null,lens:qs.get('lens')||LS.get('lens','work'),theme:qs.get('theme')||LS.get('theme',prefersDark?'dark':'light'),
@@ -376,7 +387,8 @@ function render(keep){if(gridEdit&&S.view==='product'&&S.arg===gridEdit.pid)retu
  if(positions.size)view.querySelectorAll('[data-window]').forEach(function(box){
   var pos=positions.get(box.dataset.window);if(pos){box.scrollTop=pos[0];box.scrollLeft=pos[1];scrollWindow(box);}
  });
- if(same)el.content.scrollTop=sc;else el.content.scrollTop=0;
+ // 맨 위에서 같은 위치를 쓰면 방금 붙인 제품 표 전체의 레이아웃이 동기 계산된다.
+ if(sc)el.content.scrollTop=same?sc:0;
  lastView=S.view+'|'+S.arg;
  fillBars(el.content,same);
  requestListIfVisible();
@@ -1457,12 +1469,13 @@ function productMessage(message){
  var m=host.querySelector('.mode');if(m)m.innerHTML=modeHTML();
  if(message)toast(message);
 }
-function draftKey(){return 'mi4.productDraft.'+MI_STORE.s.pid+'.'+encodeURIComponent(MI_STORE.s.user);}
+function draftKey(){return 'mi4.productDraft.'+(MI_STORE.s.pid||MI_STORE.pageId())+'.'+encodeURIComponent(MI_STORE.s.user||MI_CACHE.hostUser());}
 function persistProduct(){
  var snapshot=JSON.parse(JSON.stringify(DATA)),revision=++productRevision;
  var online=MI_STORE.s.mode==='online',key=draftKey();
  try{
-  if(online)localStorage.setItem(key,JSON.stringify(snapshot));else MI_IMPORT.localEdit(snapshot);
+  if(online||(hostedCache&&MI_CACHE.owner()))localStorage.setItem(key,JSON.stringify({draft:snapshot,base:MI_IMPORT.draftBase()}));
+  else MI_IMPORT.localEdit(snapshot);
  }catch(e){productMessage('기기 저장 실패 · '+e.message);}
  saveChain=saveChain.then(async function(){
   if(revision!==productRevision)return;
@@ -1764,6 +1777,7 @@ async function reqUpdate(id,patch){
 function connModal(){
  var m=MI_STORE.s;
  openModal(mh('저장소 연결 확인','처음 한 번, 위에서부터 눌러 보세요',tile('req'))+'<div class="m-b"><dl class="fl"><dt>상태</dt><dd>'+chip(MI_LANDING.status(m,root.dataset.host==='confluence'),m.writeDenied?.prop||m.writeDenied?.page?'c-orange':m.mode==='online'?'c-green':'c-gray',true)+' <span class="t3" style="font-size:12px">'+esc(m.mode==='online'?(m.name||m.user)+' · 공간 '+m.space+' · 페이지 '+m.pid:(m.err||'아직 확인 전'))+'</span></dd></dl>'+audienceForm()+dgHTML()+
+  '<button class="btn sm"'+A('clearCopies')+'>이 PC의 사본 지우기</button>'+
   '<div class="row-f" style="flex-wrap:wrap;gap:6px;margin-top:6px"><button class="btn pri"'+A('dg:basic')+'>1 기본 연결</button><button class="btn"'+A('dg:prop')+'>2 속성 저장</button><button class="btn"'+A('dg:comment')+'>3 댓글 쓰기</button><button class="btn"'+A('dg:page')+'>4 하위 페이지</button></div>'+
   '<div class="t3" style="font-size:11.5px;margin-top:10px">3·4번은 댓글/페이지가 실제로 하나씩 생겨요 (지워도 됩니다). 이 페이지의 속성 mi.* 와 하위 페이지 외에는 건드리지 않아요.</div></div><div class="m-f"><button class="btn ghost"'+A('dgcopy')+'>결과 복사</button><button class="btn sm"'+A('adminCopy')+'>관리자에게 보낼 문장 복사</button><button class="btn"'+A('go:mod-data-admin')+'>저장 데이터</button>'+(m.mode==='online'?'<button class="btn"'+A('entitytools')+'>모듈 저장 전환</button>':'')+'<span class="sp"></span><button class="btn"'+A('closemodal')+'>닫기</button></div>');
 }
@@ -1897,6 +1911,7 @@ function act(a,node){
  case 'lens':S.lens=v;LS.set('lens',v);closePop();go(lensStart());if(inConf)root.focus({preventScroll:true});toast('렌즈: '+LENS[v].n);break;
  case 'landingNew':history.pushState(null,'','#/mod-'+v);route();modules.dispatch('mod',v+':new',node);break;
  case 'landingCopy':copyText(v);toast('복사했어요');break;
+ case 'clearCopies':MI_CACHE.clear().then(()=>toast('이 PC의 사본을 지웠어요'),e=>toast('사본 삭제 실패 · '+e.message));break;
  case 'adminCopy':copyText(MI_LANDING.request(MI_STORE.s));toast('권한 확인 문장을 복사했어요');break;
  case 'newmenu':openPop(node,MI_LANDING.newRow(A)+(PLAIN?[['ask','요청 (문의하기)','req'],['imp','엑셀에서 제품·스텝 가져오기','upload']]:[['ask','요청 (문의하기)','req'],['newissue','이슈 기록','iss'],['newven','설비사 건','ven'],['change','공정 변경 알리기','chg'],['capture','딸깍 캡처 (지식)','spark'],['csnew','결함 사례 등록','target'],['imp','엑셀에서 제품·스텝 가져오기','upload'],['newnote','노트 (Confluence 페이지)','note']]).map(function(x){return '<button class="po"'+A(x[0])+'><span class="t3" style="margin-top:1px">'+I(x[2]).replace('<svg','<svg style="width:16px;height:16px"')+'</span><div><b>'+x[1]+'</b></div></button>';}).join(''));break;
  case 'snooze':S.snooze[v]=1;render(true);toast(v+' 내일 09:00에 다시 보여요',function(){delete S.snooze[v];render(true);});break;
@@ -2059,14 +2074,15 @@ var journalCapture=installJournalCapture(host,S,{day:TD,plain:PLAIN,toast,
  }}
 });
 MI_STORE.noteEditing=()=>composingNote||!!host.querySelector('.note-photo[open]');
-MI_STORE.applyNotes=function(data){
+MI_STORE.applyNotes=function(data,background){
  var active=document.activeElement.closest('.jt'),day=active?.closest('.jr').dataset.day;
  var index=active?+active.closest('.jl').dataset.i:0,uid=day&&S.jr[day]?.[index]?.uid,off=active?caretOff(active):0;
  if(data.jr)S.jr=Object.fromEntries(Object.entries(JSON.parse(data.jr)).map(([day,lines])=>[day,lines.map(MI_NOTE.legacy)]));
  if(data.noteTree)noteTree=JSON.parse(data.noteTree);
  if(data.todos)S.todos=JSON.parse(data.todos);
  if(data.tseq)S.tseq=Number(data.tseq);
- noteTools.reset();jSkip++;try{render(true);}finally{jSkip--;}
+ noteTools.reset();if(background&&!['today','notes'].includes(S.view))return;
+ jSkip++;try{render(true);}finally{jSkip--;}
  if(active&&day&&S.jr[day]){
   var pos=S.jr[day].findIndex(line=>line.uid===uid),jr=host.querySelector('.jr');
   if(jr?.dataset.day===day)setCaret(jr.querySelector('.jl[data-i="'+(pos<0?Math.min(index,S.jr[day].length-1):pos)+'"] .jt'),off);
@@ -2313,7 +2329,7 @@ var modules=MI_MODULES.mount(VIEWS,{
 var screenUI=miScreenSettings({S,LS,WG,LENS,plainLens,WDEF,modules,plain:PLAIN,connection:moduleConnection,root,esc,render,modal:el.modal,openModal,closeModal,closePal,toast,mh,go,lay,lensStart,copy:copyText,
  firstProduct:()=>D.products.length?'product/'+D.products[0].id:'today'});
 /* 가져온 데이터(엑셀) 먼저 얹기 */
-try{var d0=MI_IMPORT.localGet();if(d0&&d0.prods&&d0.prods.length){DATA=d0;MI_IMPORT.apply(D,d0);impAfterApply();}}catch(e){}
+try{var d0=!hostedCache&&MI_IMPORT.localGet();if(d0&&d0.prods&&d0.prods.length){DATA=d0;MI_IMPORT.apply(D,d0);impAfterApply();}}catch(e){}
 var requestListReady=false,requestListStarted=false,narrowNav=matchMedia('(max-width:900px)');
 function requestListIfVisible(){
  if(!requestListReady||requestListStarted)return;
@@ -2342,7 +2358,22 @@ route();
  try{var rq=LS.get('req',null);if(rq&&rq.length){S.extraReq=rq.concat(S.extraReq);render(true);}}catch(e){}
  ST.on(function(){var m=host.querySelector('.mode');if(m)m.innerHTML=modeHTML();});
  if(root.getAttribute('data-host')!=='confluence')return;
- function connect(){ST.connect().then(function(ok){
+ let hydrated=false;
+ const initial=initialCopy;
+ const editing=()=>gridEdit||composingNote||el.modal.classList.contains('on')||
+  !!document.activeElement?.closest('.content input,.content textarea,.content [contenteditable="true"]');
+ function showProduct(value){
+  DATA=value;MI_IMPORT.apply(D,impCurData());impAfterApply();
+  if(editing())return;
+  if(!gridEdit&&(!location.hash||/^#\/(product|step)\//.test(location.hash)))route();else render(true);
+ }
+ const warm=productCopy.then(data=>{
+  if(!data||!MI_CACHE.current(initial,'products')||productRevision||gridEdit)return;
+  const user=MI_CACHE.hostUser(),key='mi4.productDraft.'+ST.pageId()+'.'+encodeURIComponent(user);
+  const pending=JSON.parse(localStorage.getItem(key));
+  hydrated=true;showProduct(pending?.draft||pending||data);
+ }).catch(()=>{});
+ connecting.then(async function(ok){
   moduleConnected(ok);
   var prop=ST.s.versionAudience;
   if(ok&&Array.isArray(prop?.value)&&prop.version){
@@ -2351,27 +2382,50 @@ route();
   }else if(ok&&prop!=null){
    loadAudience().catch(e=>console.warn('버전 대상 읽기 실패',e.status));
   }
-  if(!ok){productReady=true;return;}
-  var draft=localStorage.getItem(draftKey());
-  return MI_IMPORT.load(ST,true,!!draft).then(function(remote){
+  await warm;
+  if(!ok){
+   if(ST.s.cacheDenied&&hydrated){MI_IMPORT.forget();showProduct(null);}
+   productReady=!ST.s.cacheDenied&&!!MI_CACHE.owner();
+   if(productReady){
+    const draft=JSON.parse(localStorage.getItem(draftKey()));
+    const edit=draft?.draft||draft||MI_IMPORT.localGet(true);if(edit)showProduct(edit);
+   }
+   return;
+  }
+  if(!initial.owner||initial.owner!==MI_CACHE.owner()){
+   if(hydrated){MI_IMPORT.forget();showProduct(null);}
+   await MI_IMPORT.warm(MI_CACHE.ticket());
+  }
+  var draft=JSON.parse(localStorage.getItem(draftKey()));
+  return MI_IMPORT.load(ST,true,draft).then(function(remote){
    if(productRevision)return;
    productReady=true;
    var previous=DATA;
-   DATA=draft?JSON.parse(draft):remote;
+   DATA=draft?(draft.draft||draft):remote;
    if(DATA||PLAIN){
     if(DATA!==previous){MI_IMPORT.apply(D,impCurData());impAfterApply();}
     if(draft)productMessage('서버에 반영되지 않은 제품 편집을 복원했어요 · 제품 화면에서 저장 재시도');
-    if(!gridEdit&&(!location.hash||/^#\/(product|step)\//.test(location.hash)))route();else render(true);
+    if(!editing()){if(!location.hash||/^#\/(product|step)\//.test(location.hash))route();else render(true);}
    }
    if(!remote&&!draft)MI_IMPORT.localSet(null);
-  }).catch(function(e){productMessage('제품 불러오기 실패 · '+e.message);}).then(function(){return ST.pull();}).then(function(ch){
-   if(ch&&!gridEdit&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
+  }).catch(function(e){
+   if(hydrated&&!draft&&!productRevision&&(MI_CACHE.denied(e.status)||!MI_CACHE.current(initial,'products'))){MI_IMPORT.forget();showProduct(null);}
+   productMessage('제품 불러오기 실패 · '+e.message);
+  }).then(function(){return ST.pull();}).then(function(ch){
+   if(ch&&!editing()&&!journalTouched&&!productRevision&&!sessionStorage.getItem('mi4.rl')){sessionStorage.setItem('mi4.rl','1');MI_STORE.s.reloading=true;location.reload();return;}
    sessionStorage.removeItem('mi4.rl');
+   if(waitingPreferences){
+    waitingPreferences=false;
+    if(!editing()){
+     S.lens=qs.get('lens')||LS.get('lens',S.lens);S.theme=qs.get('theme')||LS.get('theme',S.theme);
+     S.density=qs.get('density')||LS.get('density',S.density);S.stG=LS.get('stG',S.stG);
+    }
+   }
+   if(!hadPersonal&&!journalTouched&&!editing()&&personalVisible())ST.applyNotes(Object.fromEntries(['jr','todos','tseq','noteTree'].map(k=>[k,localStorage.getItem('mi4.'+k)])),true);
    obsidian.start();requestListReady=true;requestListIfVisible();jImgSync();MI_IMPORT.scheduleMigration(ST);
    if(ST.s.canUpdate)miAutoMigrate(ST,requestStore);
   });
- }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});}
- if(DATA&&!document.hidden)requestAnimationFrame(()=>setTimeout(connect,0));else connect();
+ }).catch(function(e){ST.s.saved='불러오기 실패 · '+e.message;var badge=host.querySelector('.mode');if(badge)badge.innerHTML=modeHTML();});
 })();
 
 var demo=qs.get('demo');

@@ -39,11 +39,12 @@ function miModuleStore(id, app, store){
   }
   return map;
  }
- async function snapshot(){
+ async function snapshot(copy,ticket){
   for(let attempt=0;attempt<4;attempt++){
    let route=await read(key);
    if(entity&&(route.v?.entity?.tx||route.v?.entity?.needsReport))route=await entity.settled();
    const {v:head,n}=route;
+   if(copy&&MI_CACHE.current(ticket,key)&&n&&copy.n===n&&!copy.epoch&&!head?.entity)return copy;
    if(entity&&head?.entity)return {n,epoch:head.entity.epoch,...await entity.snapshot(route)};
    if(!n||head?.empty)return {n,head,keys:[],items:new Map()};
    if(!head||!Number.isSafeInteger(head.count)||head.count<1||!/^\w+$/.test(head.tag))throw new Error('모듈 색인을 읽을 수 없어요');
@@ -65,6 +66,14 @@ function miModuleStore(id, app, store){
   throw new Error('다른 사용자가 저장 중이에요. 다시 불러와 주세요');
  }
  function values(map){return Array.from(map.values(),v=>JSON.parse(v));}
+ function accept(current){
+  baselineEpoch=current.epoch;baselineVersion=current.n;revisions=current.versions||new Map();
+  baseline=latest=current.items;
+  return values(baseline);
+ }
+ function load(){
+  return MI_CACHE.loadModule({key,app,ordered,snapshot,accept,baseline:()=>baseline,discard:()=>{baseline=latest=null;}});
+ }
  function migrate(current,progress){
   return entity.migrate({...current,verify:async()=>{
    const check=await snapshot();
@@ -142,14 +151,7 @@ function miModuleStore(id, app, store){
   }
  }
  return {
-  load:()=>ordered(async()=>{
-   const current=await snapshot();
-   baselineEpoch=current.epoch;
-   baselineVersion=current.n;
-   revisions=current.versions||new Map();
-   baseline=latest=current.items;
-   return values(baseline);
-  }),
+  load:()=>ordered(load),
   // 구조 화면의 읽기 전용 조회는 원본 편집기가 충돌 검사에 쓰는 baseline을 바꾸지 않는다.
   inspect:force=>ordered(async()=>{
    if(force||!latest)latest=(await snapshot()).items;

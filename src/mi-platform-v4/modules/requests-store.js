@@ -12,7 +12,7 @@ function miRequestStore(store,notice){
  async function children(){
   const pages=[];
   for(let start=0;;){
-   const batch=await store.http('GET',api+store.s.pid+'/child/page?limit=200&expand=metadata.labels,history&start='+start);
+   const batch=await store.http('GET',api+store.s.pid+'/child/page?limit=200&expand=metadata.labels,history,metadata.properties.mi.item.version&start='+start);
    pages.push(...batch.results);
    if(!batch._links?.next)return pages;
    if(!batch.results.length)throw Error('요청 페이지 목록이 불완전해요');
@@ -29,12 +29,15 @@ function miRequestStore(store,notice){
  function originalPages(pages){
   return pages.filter(p=>p.metadata?.labels?.results?.some(l=>l.name==='mi-req'));
  }
- async function legacy(pages){
+ async function legacy(pages,copy){
   const rows=[];
   const originals=originalPages(pages);
   for(let i=0;i<originals.length;i+=4){
    rows.push(...await Promise.all(originals.slice(i,i+4).map(async page=>{
-    const prop=await store.http('GET',path(page.id,'mi.item'));
+    const meta=page.metadata?.properties?.['mi.item'],saved=copy?.get(String(page.id));
+    const prop=meta?.version?.number&&saved?.version===meta.version.number?{value:saved.value,version:meta.version}:
+     meta?.version?.number&&meta.value?meta:await store.http('GET',path(page.id,'mi.item'));
+    if(copy)copy.set(String(page.id),{version:prop.version.number,value:prop.value});
     if(!prop.value||typeof prop.value!=='object'||Array.isArray(prop.value))throw Error('요청 속성 오류 · '+page.id);
     const item={...prop.value},creator=page.history?.createdBy;
     if(!item.id)item.id=page.title.split(' ')[0];
@@ -127,12 +130,22 @@ function miRequestStore(store,notice){
   return Array.from(view.items,([id,raw])=>display(JSON.parse(raw),view.pages.get(id),view.origins.get(id)));
  }
  async function load(){
+  const ticket=MI_CACHE.ticket();
+  try{return await readRows(ticket);}catch(e){
+   if(MI_CACHE.denied(e.status))MI_CACHE.invalidate('request-pages',ticket.owner);
+   throw e;
+  }
+ }
+ async function readRows(ticket){
   let pages;
   if(store.s.requestRoute||(pages=await listPages()).some(p=>p.title==='MI 요청 목록 · '+store.s.pid)){
    const route=await repo.settled();
    if(route.v?.entity)return entityRows(await repo.snapshot(route));
   }
-  return (await legacy(pages||await listPages())).map(r=>display(r.item,r.page,r.origin));
+  const copy=new Map(await MI_CACHE.read('request-pages',ticket));
+  const rows=await legacy(pages||await listPages(),copy);
+  MI_CACHE.write('request-pages',rows.map(r=>[r.page,copy.get(r.page)]),ticket);
+  return rows.map(r=>display(r.item,r.page,r.origin));
  }
  async function migrate(progress,auto=false){
   const connected=store.s.requestRoute?.value;

@@ -78,9 +78,16 @@ const MI_ENTITY = (() => {
   const headKey=e=>content&&e.epoch==='1'?'mi.'+type:'mi-entity-'+e.epoch;
   const call=(m,url,body)=>request(store,m,api+url,body);
   const cache=new Map();
+  const copyKey='entity:'+type;
+  let copyOwner,copyEpoch,copyRows;
   async function get(page,key){
    try{const p=await call('GET','/'+page+'/property/'+key);return {n:p.version.number,v:p.value};}
-   catch(e){if(e.status===404)return {n:0,v:null};throw e;}
+   catch(e){
+    if(MI_CACHE.denied(e.status)&&(key.startsWith('mi-entity-')||key.startsWith('mi.part.')||key===routeKey)){
+     cache.clear();copyRows=null;MI_CACHE.invalidate(copyKey);MI_CACHE.invalidate(routeKey==='mi.data.idx'?'products':routeKey);
+    }
+    if(e.status===404)return {n:0,v:null};throw e;
+   }
   }
   function put(page,key,v,n){
    const path='/'+page+'/property';
@@ -256,7 +263,7 @@ const MI_ENTITY = (() => {
    projections.set(key,{timer:setTimeout(flush,350),flush});
   }
   async function readItems(e,rows,heads=new Map()){
-   if(!content&&!heads.size&&rows.filter(r=>cache.get(r[1])?.rev!==r[2]).length>4)await children(e,heads);
+   if(!content&&!cache.size&&!heads.size&&rows.length>4)await children(e,heads);
    const pairs=await Promise.all(rows.map(async row=>{
     const [id,page,rev]=row,saved=cache.get(page);
     if(saved?.rev===rev)return [id,saved.value];
@@ -264,7 +271,7 @@ const MI_ENTITY = (() => {
     if(!h||h.rev!==rev||h.id!==id||h.deleted!==row[6])throw Error('항목 버전이 달라요 · '+id);
     const value=h.deleted?undefined:await unpack(page,h.current);
     if(value!==undefined&&JSON.parse(value).id!==id)throw Error('항목 키 오류 · '+id);
-    cache.set(page,{rev,value});
+    cache.set(page,{rev,value,projected:h.drawn===rev});
     if(h.drawn!==rev)schedule(e,page);
     return [id,value];
    }));
@@ -313,17 +320,34 @@ const MI_ENTITY = (() => {
    throw Error('다른 사용자가 저장 중이에요. 다시 시도해 주세요');
   }
   async function snapshot(route,ids){
+   const ticket=MI_CACHE.ticket();
    for(let i=0;;i++){
     const e=route.v.entity;
     try{
+     if(copyOwner!==ticket.owner||copyEpoch!==e.epoch){
+      cache.clear();copyRows=null;copyOwner=ticket.owner;copyEpoch=e.epoch;
+      const copy=await MI_CACHE.read(copyKey,ticket);
+      if(copy?.epoch===e.epoch&&Array.isArray(copy.items)&&Array.isArray(copy.rows)){
+       for(const [page,item] of copy.items)if(item.projected)cache.set(page,item);
+       copyRows=copy.rows;
+      }
+     }
      const heads=new Map();
-     const cold=options.bulkRead&&!cache.size;
+     const same=copyRows&&signature(copyRows)===e.sum;
+     const cold=options.bulkRead&&!cache.size&&!same;
      const all=cold?await children(e,heads):await index(e);
      if(cold&&signature(all)!==e.sum)throw Error('제품 항목 색인이 변경됐어요. 다시 불러와 주세요');
      const rows=ids?all.filter(row=>ids.has(row[0])):all;
-     return view(route,rows,await readItems(e,rows,heads));
+     const items=await readItems(e,rows,heads);
+     if(!ids&&!same){
+      copyRows=all;
+      const entries=all.map(r=>[r[1],cache.get(r[1])]);
+      MI_CACHE.write(copyKey,{epoch:e.epoch,rows:all,items:entries},ticket);
+     }
+     return view(route,rows,items);
     }
     catch(err){
+     if(MI_CACHE.denied(err.status)){cache.clear();copyRows=null;MI_CACHE.invalidate(copyKey);throw err;}
      const now=await settled();
      if(i===4||route.n===now.n||now.v?.entity?.epoch!==e.epoch)throw err;
      route=now;
