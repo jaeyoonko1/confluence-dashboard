@@ -9,6 +9,7 @@ from playwright.sync_api import Error, sync_playwright
 from check_journal import check_editor, check_journal
 from check_products import check_products
 from check_inhouse import check_inhouse
+from check_boot import check_boot
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = Path("src/mi-platform-v4")
@@ -86,6 +87,7 @@ def check_preview():
         check_editor(browser, ROOT / OUTPUTS[0])
         check_products(browser, ROOT / OUTPUTS[0])
         check_inhouse(browser, ROOT / OUTPUTS[0])
+        check_boot(browser, ROOT / OUTPUTS[0])
         browser.close()
 
 
