@@ -98,7 +98,7 @@
   }
   if(phase==='new')refresh();
   const all=allRows(), me=c.structureSource.me();
-  rows=all.filter(r=>(!hideDone||r.st!=='완료')&&(!mine||r.who===me||r.source==='todo'&&r.who==='나'));
+  rows=all.filter(r=>(!hideDone||r.st!=='완료')&&(!mine||(r.source==='step'?MI_STEP_CARD.matches(r.who,r.raw.owners,MI_STORE.s.user,me):r.source==='req'&&r.raw.ownerKey?r.raw.ownerKey===MI_STORE.s.user:r.who===me||r.source==='todo'&&r.who==='나')));
   rowIndices=new Map(rows.map((r,i)=>[r,i]));
   if(!foldTouched)collapse=all.length>1000;
   paths=[];

@@ -1,6 +1,6 @@
 /* 앱 검색은 팔레트를 열 때만 색인과 이벤트를 만든다. */
 function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc, act, close, previous, resolveRequest, openRequest}) {
- const rows = index().filter(row => row.g !== '실행' && row.g !== '이동');
+ const rows = index(true).filter(row => row.g !== '실행' && row.g !== '이동');
  for (const t of todos) rows.push({t:t.id+' '+t.t, s:t.who, a:'item:'+t.id});
  for (const n of notes) rows.push({t:n.title, s:(journal[n.id] || []).map(l => l.t).join(' '), a:'go:notes/'+n.id.replace('/','-')});
  panel.innerHTML = '<section role="dialog" aria-label="통합 검색"><div class="pi"><input aria-label="통합 검색어" placeholder="앱과 Confluence 검색" autocomplete="off"><button class="kbd" data-find="close" aria-label="검색 닫기">Esc</button></div>'+
@@ -97,7 +97,7 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   cancel();
   query=input.value.trim(); start=0; next=0; priorOffsets=[]; selected=0; retry=false; remote=[];
   const lower=query.toLowerCase();
-  localMatches=query?rows.filter(r=>(r.t+' '+(r.s || '')).toLowerCase().includes(lower)):[];
+  localMatches=query?rows.filter(r=>(r.t+' '+(r.s || '')+' '+(r.keywords || '')).toLowerCase().includes(lower)):[];
   localLimit=50; local=localMatches.slice(0,localLimit);
   message='';
   if (query) {

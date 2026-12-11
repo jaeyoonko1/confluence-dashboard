@@ -27,7 +27,7 @@ const MI_LANDING=(()=>{
   const owner=name.split('/')[0].trim(), rows=[];
   for(const p of D.products){
    for(const x of pts(p.id)){
-    if(!owner||String(x.who||'').split('/')[0].trim()!==owner)continue;
+    if(!MI_STEP_CARD.matches(x.who,x.owners,MI_STORE.s.user,owner,true))continue;
     const days=x.lot?MI_IMPORT.dateOf(x.lot)?.dday:x.dd;
     const lot=days==null?'미정':days===0?'D-day':days>0?'D-'+days:'D+'+(-days);
     const label=[productLabel(p.id),x.code,x.name,x.m].filter(Boolean).join(' · ');

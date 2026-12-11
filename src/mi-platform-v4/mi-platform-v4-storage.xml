@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 00:19" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 09:30" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -2161,7 +2161,7 @@ function migrate(data){
  });
  data.v=2;return data;
 }
-function merge(cur,items,mode){
+function merge(cur,items,mode,bindings){
  var data=migrate(JSON.parse(JSON.stringify(cur||empty()))),stat={added:0,changed:0,same:0,removed:0,prods:0};
  function key(){data.seq++;return 'i'+data.seq.toString(36);}
  var byP=Object.create(null);data.prods.forEach(function(p){byP[JSON.stringify([p.source,p.id])]=p;});
@@ -2184,6 +2184,7 @@ function merge(cur,items,mode){
    r.forEach(function(v,i){if(x.supplied[i])s.r[i]=v;});
    if(lot){s.lot=lot;s.r[6]=null;}
   }
+  if(bindings||s.owners)MI_STEP_CARD.assign(s,bindings||new Map());
   if(x.ppid.length)s.ppid=x.ppid;
   if(x.eqp)s.eqp=x.eqp;
   if(x.link)s.link=x.link;
@@ -2212,7 +2213,7 @@ function apply(D,data){
  D.uid={p:{},s:{}};D.byUid={};
  data.prods.forEach(function(p){
   var pid=routeId(p);
-  var rows=p.steps.map(function(s){var r=s.r.slice();r.uid=s.key;r.ppid=s.ppid;r.lot=s.lot;if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
+  var rows=p.steps.map(function(s){var r=s.r.slice();r.uid=s.key;r.owners=s.owners;r.easy=s.easy;r.aliases=s.aliases;r.ppid=s.ppid;r.lot=s.lot;if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
   D.P[pid]=rows;
   var n=rows.length,ready=rows.filter(function(r){return r[4]>=4;}).length,rate=n?Math.round(ready*100/n):0;
   var risk=rows.filter(function(r){return r[8]==='red'||r[8]==='orange';}).length;
@@ -5016,7 +5017,7 @@ const MI_LANDING=(()=>{
   const owner=name.split('/')[0].trim(), rows=[];
   for(const p of D.products){
    for(const x of pts(p.id)){
-    if(!owner||String(x.who||'').split('/')[0].trim()!==owner)continue;
+    if(!MI_STEP_CARD.matches(x.who,x.owners,MI_STORE.s.user,owner,true))continue;
     const days=x.lot?MI_IMPORT.dateOf(x.lot)?.dday:x.dd;
     const lot=days==null?'미정':days===0?'D-day':days>0?'D-'+days:'D+'+(-days);
     const label=[productLabel(p.id),x.code,x.name,x.m].filter(Boolean).join(' · ');
@@ -5168,6 +5169,117 @@ const MI_LANDING=(()=>{
   }
  });
  MI_MODULES.register({id:'learn',label:'공부',icon:'learn',render,action});
+})();
+
+</script>
+<script>
+/* 담당 계정과 스텝 카드는 기존 제품 스냅샷에서 필요한 때만 읽는다. */
+const MI_STEP_CARD=(()=>{
+ const names=value=>String(value||'').split('/').map(s=>s.trim()).filter(s=>s&&s!=='—');
+ function matches(who,owners,user,display,primary=false){
+  if(!owners?.length&&who===display&&display&&display!=='—')return true;
+  const list=names(who);
+  return (primary?list.slice(0,1):list).some(name=>{
+   const entry=owners?.find(o=>o.name===name);
+   return entry?entry.account===user:name===display;
+  });
+ }
+ function accounts(steps){
+  const result=new Map();
+  for(const s of steps)for(const name of names(s.r[5])){
+   if(!result.has(name))result.set(name,new Set());
+   const account=s.owners?.find(o=>o.name===name)?.account;
+   if(account)result.get(name).add(account);
+  }
+  return result;
+ }
+ function fields(steps,labels,esc){
+  const known=accounts(steps);
+  return [...new Set(labels.flatMap(names))].map(name=>{
+   const choices=known.get(name),value=choices?.size===1?[...choices][0]:'';
+   return '<label class="row-f">'+esc(name)+'<input class="in" data-owner-name="'+esc(name)+'" value="'+esc(value)+'" placeholder="Confluence 사용자 이름"></label>';
+  }).join('');
+ }
+ async function readFields(container,store){
+  const bindings=new Map();
+  const checked=new Map();
+  for(const input of container.querySelectorAll('[data-owner-name]')){
+   let account=input.value.trim();
+   if(account&&account!==input.defaultValue&&store.s.mode==='online'){
+    if(!checked.has(account)){
+     const found=await store.http('GET','/rest/api/user?username='+encodeURIComponent(account));
+     if(!found.username||found.username.toLowerCase()!==account.toLowerCase())throw Error('계정을 확인해 주세요 · '+account);
+     checked.set(account,found.username);
+    }
+    account=checked.get(account);
+   }
+   if(account||input.defaultValue)bindings.set(input.dataset.ownerName,account);
+  }
+  return bindings;
+ }
+ function assign(step,bindings){
+  const owners=names(step.r[5]).map(name=>({name,account:bindings.has(name)?bindings.get(name):step.owners?.find(o=>o.name===name)?.account})).filter(o=>o.account);
+  if(owners.length)step.owners=owners;else delete step.owners;
+ }
+ function keywords(x){
+  const terms=[x.name,x.m,x.mod,x.easy,...[].concat(x.aliases||[]),...(x.ppid||[])].filter(Boolean);
+  const initial=ch=>'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor((ch.charCodeAt(0)-44032)/588)];
+  return terms.map(term=>{
+   const initials=term.replace(/[가-힣]/g,initial);
+   return [term,initials,initials.trim().split(/\s+/).map(word=>word[0]).join('')].join(' ');
+  }).join(' ');
+ }
+ function card(p,s,products,{A,esc},editable){
+  const field=(k,v)=>'<dt>'+k+'</dt><dd>'+esc(v||'—')+'</dd>';
+  const owner=names(s.r[5])[0];
+  const related=[];
+  if(s.r[2]&&s.r[2]!=='—') outer:for(const other of products)if(other.key!==p.key){
+   for(const step of other.steps)if(step.r[2]===s.r[2]&&(!s.eqp||step.eqp===s.eqp)){
+    related.push('<button class="btn sm"'+A('stepcard:'+step.key)+'>'+esc(other.id+' · '+step.r[0]+' '+step.r[1])+'</button>');
+    if(related.length===3)break outer;
+   }
+  }
+  return '<div class="sh-b"><div class="h2">'+esc(p.id+' · '+s.r[0])+'<span class="sp"></span><button class="btn sm"'+A('closesheet')+'>닫기</button></div><dl class="fl">'+field('스텝',s.r[1])+field('검사 방식',s.r[2])+field('담당',s.r[5])+field('PPID',(s.ppid||[]).join(', '))+field('설명',s.easy||'아직 설명이 없어요')+'</dl>'+
+   (editable?'<button class="btn sm"'+A('stepwrite:'+s.key)+'>설명 '+(s.easy?'편집':'쓰기')+'</button> ':'')+
+   (!s.easy&&owner?'<button class="btn sm"'+A('stepexplain:'+s.key)+'>'+esc(owner)+'에게 설명 부탁</button>':'')+
+   (related.length?'<div class="h2">같은 방식의 다른 제품</div>'+related.join(''):'')+'</div>';
+ }
+ function mount({products,lookup,modal,canEditProduct,meOf,dataPersist,closeModal,render,mh,A,esc,openModal,openSheet,toast,seVal,requestSteps,request}){
+  function ownerMap(){
+   if(!canEditProduct())return;
+   var steps=products().flatMap(p=>p.steps);
+   openModal(mh('담당 계정 맞추기')+'<div class="m-b">'+fields(steps,steps.map(s=>s.r[5]),esc)+'</div><div class="m-f"><button class="btn"'+A('closemodal')+'>취소</button><button class="btn pri"'+A('ownersave')+'>저장</button></div>');
+  }
+  async function ownerSave(button){
+   if(!button||button.disabled)return;
+   button.disabled=true;
+   try{
+    const values=await readFields(modal,MI_STORE);
+    if(!button.isConnected||!modal.classList.contains('on'))return;
+    for(const p of products())for(const s of p.steps)assign(s,values);
+    dataPersist();closeModal();render(true);
+   }catch(e){toast('담당 계정 저장 실패 · '+e.message);button.disabled=false;}
+  }
+  function stepCardAction(action,key){
+   const p=lookup(key),s=p?.steps.find(s=>s.key===key);
+   if(!s){toast('스텝을 찾지 못했어요');return;}
+   const editable=matches(s.r[5],s.owners,MI_STORE.s.user,meOf()[0]);
+   if(action==='stepcard')return openSheet(card(p,s,products(),{A,esc},editable));
+   if((action==='stepwrite'||action==='stepsave')&&!editable){toast('정·부 담당자가 설명을 편집할 수 있어요');return;}
+   if(action==='stepwrite')return openModal(mh('스텝 설명')+'<div class="m-b"><label>쉬운 설명<textarea class="ta" id="mi-easy">'+esc(s.easy||'')+'</textarea></label><label>별칭 (쉼표로 구분)<input class="in" id="mi-alias" value="'+esc([].concat(s.aliases||[]).join(', '))+'"></label></div><div class="m-f"><button class="btn"'+A('closemodal')+'>취소</button><button class="btn pri"'+A('stepsave:'+key)+'>저장</button></div>');
+   if(action==='stepsave'){
+    if(!canEditProduct())return;
+    s.easy=seVal('mi-easy');s.aliases=seVal('mi-alias').split(',').map(x=>x.trim()).filter(Boolean);
+    dataPersist();closeModal();return stepCardAction('stepcard',key);
+   }
+   const target=requestSteps().find(x=>x.sk===key),owner=names(s.r[5])[0];
+   if(!target||!owner)return;
+   request(target,s);
+
+  }
+  return {ownerMap,ownerSave,stepCardAction};
+ }
+ return {names,matches,fields,readFields,assign,keywords,card,mount};
 })();
 
 </script>
@@ -6426,7 +6538,7 @@ function miRequestStore(store,notice){
 <script>
 /* 앱 검색은 팔레트를 열 때만 색인과 이벤트를 만든다. */
 function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc, act, close, previous, resolveRequest, openRequest}) {
- const rows = index().filter(row => row.g !== '실행' && row.g !== '이동');
+ const rows = index(true).filter(row => row.g !== '실행' && row.g !== '이동');
  for (const t of todos) rows.push({t:t.id+' '+t.t, s:t.who, a:'item:'+t.id});
  for (const n of notes) rows.push({t:n.title, s:(journal[n.id] || []).map(l => l.t).join(' '), a:'go:notes/'+n.id.replace('/','-')});
  panel.innerHTML = '<section role="dialog" aria-label="통합 검색"><div class="pi"><input aria-label="통합 검색어" placeholder="앱과 Confluence 검색" autocomplete="off"><button class="kbd" data-find="close" aria-label="검색 닫기">Esc</button></div>'+
@@ -6523,7 +6635,7 @@ function miSearch({panel, store, index, extra, notes, journal, todos, byUid, esc
   cancel();
   query=input.value.trim(); start=0; next=0; priorOffsets=[]; selected=0; retry=false; remote=[];
   const lower=query.toLowerCase();
-  localMatches=query?rows.filter(r=>(r.t+' '+(r.s || '')).toLowerCase().includes(lower)):[];
+  localMatches=query?rows.filter(r=>(r.t+' '+(r.s || '')+' '+(r.keywords || '')).toLowerCase().includes(lower)):[];
   localLimit=50; local=localMatches.slice(0,localLimit);
   message='';
   if (query) {
@@ -6701,10 +6813,13 @@ function columns(item){
  if(item.id==='catalog')return {'유형':'제품 목록','제품 수':item.order.length};
  if(item.id.startsWith('p:'))return {'유형':'제품','제품':v.id,'제품 키':v.key,'출처':v.source,'종류':v.type,TD:v.td,PL:v.pl,'계획 준비율':v.plan};
  if(item.id.startsWith('d:'))return {'유형':'상세','제품 키':item.product,'상세 키':v.key,'상세':v.name,PLAN:v.plan,'한도견본':v.link};
- const {key,detail,r,lot,eqp,ppid,link,...extra}=v;
+ const {key,detail,r,lot,eqp,ppid,link,easy,aliases,owners,...extra}=v;
  const fields={'유형':'스텝','제품 키':item.product,'상세 키':detail,'스텝 키':key,STEP:r[0],'STEP DESC':r[1],'MI 포인트':r[2],
   '모듈':r[3],'단계':MI_DATA.STAGES[r[4]]??r[4],'담당':r[5],'남은 일수':r[6],'Lot 도착':lot,PRP:r[7],
   '상태':({red:'위험',orange:'주의',green:'정상','':'정상'})[r[8]]??r[8],'메모':r[9],'EQP TYPE':eqp,PPID:ppid,'한도견본':link};
+ if(easy)fields['쉬운 설명']=easy;
+ if(aliases?.length)fields['별칭']=aliases;
+ if(owners?.length)fields['담당 계정']=owners.map(o=>o.name+' · '+o.account);
  if(r.length>10)fields['추가 열']=r.slice(10);
  if(Object.keys(extra).length)fields['추가 필드']=extra;
  return fields;
@@ -6874,7 +6989,7 @@ return {merge,encode,decode,repo,legacyMirrors,adopter,retained,retainOriginal};
   }
   if(phase==='new')refresh();
   const all=allRows(), me=c.structureSource.me();
-  rows=all.filter(r=>(!hideDone||r.st!=='완료')&&(!mine||r.who===me||r.source==='todo'&&r.who==='나'));
+  rows=all.filter(r=>(!hideDone||r.st!=='완료')&&(!mine||(r.source==='step'?MI_STEP_CARD.matches(r.who,r.raw.owners,MI_STORE.s.user,me):r.source==='req'&&r.raw.ownerKey?r.raw.ownerKey===MI_STORE.s.user:r.who===me||r.source==='todo'&&r.who==='나')));
   rowIndices=new Map(rows.map((r,i)=>[r,i]));
   if(!foldTouched)collapse=all.length>1000;
   paths=[];
@@ -7813,7 +7928,7 @@ function stg(n,cls){var h='<span class="stg '+(cls||'')+'">';for(var i=0;i<6;i++
 
 /* ── 지도 계산 ── */
 function ptObj(pid,r){var key=pid+'/'+r[0];var stage=Math.min(5,r[4]+(S.stageAdj[key]||0));var st=r[8]||'';if(key==='HBM4-A/2160'&&S.resolved['C-0057'])st='';
-  if(st==='orange'&&key==='HBM4-A/3150'&&stage>=4)st='';return {pid:pid,uid:r.uid,ppid:r.ppid,lot:r.lot,code:r[0],name:r[1],m:r[2],mod:r[3],stage:stage,who:r[5],dd:r[6],ver:r[7],st:st,note:r[9]||'',key:key};}
+  if(st==='orange'&&key==='HBM4-A/3150'&&stage>=4)st='';return {pid:pid,uid:r.uid,owners:r.owners,easy:r.easy,aliases:r.aliases,ppid:r.ppid,lot:r.lot,code:r[0],name:r[1],m:r[2],mod:r[3],stage:stage,who:r[5],dd:r[6],ver:r[7],st:st,note:r[9]||'',key:key};}
 /* 한 일이 여러 스텝에 걸칠 수 있다(also): 각 스텝에서 같은 일이 보인다 (복제 없이) */
 function issSteps(i){return [[i.p,i.s]].concat(i.also||[]);}
 function issAt(pid,code){return D.issues.filter(function(i){return issSteps(i).some(function(x){return x[0]===pid&&x[1]===code;});});}
@@ -7894,7 +8009,7 @@ if(PLAIN){Q.length=0;STALL.length=0;D.requests.length=0;}
 function todoQ(t){return {k:'todo',id:t.id,t:t.t,m:[t.who,'일지 '+t.day],due:[t.due?(/^\d/.test(t.due)?t.due:t.due):'날짜 없음',t.urg?'c-red':t.due==='오늘'?'c-orange':'c-gray'],act:['완료','tdone:'+t.id],open:'todo:'+t.id};}
 /* 가져온 데이터가 있으면, 합성 데모 제품(HBM4-A 등)을 가리키는 항목은 숨김 */
 function demoGone(txt){var m=/(HBM4-A|HB-TEST|HBM3E-B|IP-25|3DI-C)/.exec(txt||'');return !!(D.real&&m&&!D.P[m[1]]);}
-function qLive(){return Q.filter(function(q){return !demoGone((q.m||[])[0])&&!demoGone(q.t)&&!S.done[q.id]&&!S.snooze[q.id];}).concat(S.todos.filter(function(t){return !t.done&&!S.snooze[t.id]&&!S.done[t.id]&&(t.who===meOf()[0]||(PLAIN&&t.who==='나'));}).map(todoQ));}
+function qLive(){var assigned=PLAIN?S.extraReq.filter(r=>r.stage<4&&!S.done[r.id]&&!S.snooze[r.id]&&(r.ownerKey?r.ownerKey===MI_STORE.s.user:r.who===meOf()[0])).map(r=>({k:'req',id:r.id,t:r.t,m:[r.p,r.s,r.who],due:[r.due||'미정','c-gray'],act:['열기','item:'+r.id],open:'item:'+r.id})):[];return Q.filter(function(q){return !demoGone((q.m||[])[0])&&!demoGone(q.t)&&!S.done[q.id]&&!S.snooze[q.id];}).concat(S.todos.filter(function(t){return !t.done&&!S.snooze[t.id]&&!S.done[t.id]&&(t.who===meOf()[0]||(PLAIN&&t.who==='나'));}).map(todoQ),assigned);}
 
 /* ── 리더 예외 ── */
 function exceptions(){var x=[
@@ -8274,7 +8389,7 @@ VIEWS.product=function(pid){
   '<div class="t3" style="font-size:11.5px;margin-top:8px;padding-top:8px;border-top:1px solid var(--sep)">셋업 6단계: 계획 → 샘플 대기 → 레시피 작성 → 검증 → PRP 연동 → 안정(Lot 3개 무이슈)</div></div></div>';
  // 흐름
  var F=[['all','전체'],['risk','위험·주의'],['mine','내 담당']];
- var list=all.filter(function(x){return S.prodF==='all'||(S.prodF==='risk'&&x.st)||(S.prodF==='mine'&&x.who===me);});
+ var list=all.filter(function(x){return S.prodF==='all'||(S.prodF==='risk'&&x.st)||(S.prodF==='mine'&&MI_STEP_CARD.matches(x.who,x.owners,MI_STORE.s.user,me));});
  h+='<div class="card flush"><div class="h2 fh">공정 흐름<span class="t3">· 스텝을 누르면 스텝 카드</span><div class="acts"><div class="seg">'+F.map(function(f){return '<button'+A('prodf:'+f[0])+' aria-pressed="'+(S.prodF===f[0])+'">'+f[1]+'</button>';}).join('')+'</div></div></div>';
  h+='<div class="sr t3" style="min-height:30px;cursor:default;font-size:11px;font-weight:600;background:none"><span>스텝</span><span>이름</span><span>방식</span><span>단계</span><span>담당</span><span>Lot</span><span>상태</span><span class="pv">PRP</span></div>';
  D.MODS.forEach(function(m){var rows=list.filter(function(x){return x.mod===m;});if(!rows.length)return;var hm=heat(pid)[m];
@@ -8983,8 +9098,14 @@ function askSend(){
  if(!a.step.trim()||!a.desc.trim()){askModal(2);toast('스텝과 설명을 적어 주세요');return;}
  var due=S.askDue||'내일',who=MI_STORE.s.name||'나',type=S.askType||'결과 확인';
  var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',pk:m?(D.uid.p[m[1]]||''):'',sk:m?(D.uid.s[m[1]+'/'+m[2]]||''):'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,requesterKey:MI_STORE.s.user||'',who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
- var chosen=requestSteps().find(function(x){return x.label===a.step.trim();});
+ var choices=requestSteps(),chosen=choices.find(x=>x.sk===a.sk&&x.label===a.step.trim())||choices.find(x=>x.label===a.step.trim());
  if(chosen){row.p=chosen.p;row.s=chosen.s;row.pk=chosen.pk;row.sk=chosen.sk;}
+ if(type==='스텝 설명 부탁'&&chosen){
+  const step=pdata(chosen.p).steps.find(s=>s.key===chosen.sk);
+  row.who=MI_STEP_CARD.names(step.r[5])[0]||'—';
+  row.ownerKey=step.owners?.find(o=>o.name===row.who)?.account||'';
+  if(row.who!=='—')row.eta='접수 대기';
+ }
  var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
  if(MI_STORE.s.mode!=='online'){row.id='R-L'+String(Date.now()).slice(-4);done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
  toast('요청 페이지를 만드는 중…');
@@ -9024,7 +9145,7 @@ function impRender(keep){
   openModal(mh('엑셀에서 가져오기','제품·스텝 표를 엑셀에서 복사해 붙여 넣으세요 · 정해진 양식 없음',tile('case'))+
    '<div class="m-b">'+(PLAIN?'<div class="row-f" style="margin-bottom:8px">제품 출처 <div class="seg" role="group" aria-label="제품 출처">'+['FAB','PKG'].map(function(source){return '<button'+A('impsource:'+source)+' aria-pressed="'+(IMP.source===source)+'">'+source+'</button>';}).join('')+'</div></div>':'')+'<textarea id="mi-imp-ta" class="in" autofocus spellcheck="false" placeholder="엑셀에서 범위를 선택해 Ctrl+C → 여기에 Ctrl+V&#10;&#10;머리글(제품·스텝·MI 포인트·모듈·단계·담당·Lot 도착일…)이 있으면 열을 알아서 맞춰요. 열 순서·이름이 달라도 되고, 다음 화면에서 고칠 수 있어요." style="height:210px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;white-space:pre"></textarea>'+
    '<div class="t3" style="font-size:11.5px;margin-top8px;margin-top:8px;line-height:1.6">이 브라우저 안에서만 읽고, 확인한 뒤 <b>가져오기</b>를 눌러야 저장돼요. 같은 제품·상세·스텝 코드를 다시 붙여넣으면 겹치지 않고 갱신돼요.</div></div>'+
-   '<div class="m-f">'+(cnt?'<span class="t3" style="font-size:11.5px">지금 가져온 데이터 · '+esc(cnt)+'</span><button class="btn ghost"'+A('impclear')+'>'+(PLAIN?'모두 지우기':'지우고 합성 데모로')+'</button>':(PLAIN?'':'<button class="btn ghost"'+A('impsample')+'>예시로 해 보기</button>'))+'<span class="sp"></span><button class="btn pri"'+A('impnext')+'>다음 · 열 확인</button></div>',function(m){m.style.width='min(720px,94%)';});
+   '<div class="m-f">'+(cnt?'<button class="btn"'+A('ownermap')+'>담당 계정 맞추기</button><span class="t3" style="font-size:11.5px">지금 가져온 데이터 · '+esc(cnt)+'</span><button class="btn ghost"'+A('impclear')+'>'+(PLAIN?'모두 지우기':'지우고 합성 데모로')+'</button>':(PLAIN?'':'<button class="btn ghost"'+A('impsample')+'>예시로 해 보기</button>'))+'<span class="sp"></span><button class="btn pri"'+A('impnext')+'>다음 · 열 확인</button></div>',function(m){m.style.width='min(720px,94%)';});
   return;
  }
  var rows=IMP.rows,w=rows[0].length,from=IMP.hdr?1:0,nrow=rows.length-from;
@@ -9063,12 +9184,20 @@ function impPreview(){
    b.items.slice(0,40).map(function(x){return '<tr><td>'+esc(x.p)+'</td><td>'+esc(x.detail)+'</td><td>'+esc(x.detailPlan)+'</td><td class="num">'+esc(x.code)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.eqp)+'</td><td>'+esc(x.ppid.join(', '))+'</td><td>'+esc([x.detailLink,x.link].filter(Boolean).join(' · '))+'</td><td>'+esc(x.m)+'</td><td>'+esc(x.mod)+'</td><td>'+stg(x.stage)+' <span class="t3">'+esc(D.STAGES[x.stage])+'</span></td><td>'+esc(x.who)+'</td><td class="num t2">'+esc(x.lotLabel||'—')+'</td><td>'+esc(x.ver)+'</td><td>'+(x.warn.length?'<span class="chip c-orange" title="'+esc(x.warn.join(' · '))+'">확인</span>':x.st?chip(x.st==='red'?'위험':'주의',x.st==='red'?'c-red':'c-orange'):'')+'</td></tr>';}).join('')+
    '</tbody></table></div>'+(b.items.length>40?'<div class="t3" style="font-size:11.5px;margin-top:4px">앞 40줄만 보여요 · 나머지 '+(b.items.length-40)+'줄도 같은 규칙으로 가져와요</div>':'');
  }
- box.innerHTML=h;
+ var fields=MI_STEP_CARD.fields(impCurData().prods.flatMap(p=>p.steps),b.items.map(x=>x.who),esc);
+ box.innerHTML=h+(fields?'<details><summary>담당 계정 맞추기</summary>'+fields+'</details>':'');
  var g=host.querySelector('#mi-imp-go');if(g)g.disabled=!b.items.length;
 }
-function impGo(){
+async function impGo(){
+ var button=host.querySelector('#mi-imp-go');if(!button||button.disabled)return;
+ button.disabled=true;
+ var bindings;
+ try{bindings=await MI_STEP_CARD.readFields(el.modal,MI_STORE);}
+ catch(e){toast('담당 계정 확인 실패 · '+e.message);button.disabled=false;return;}
+ if(!button.isConnected||!el.modal.classList.contains('on'))return;
  if(!IMP.res||!IMP.res.items.length)return;
- var m=MI_IMPORT.merge(impCurData(),IMP.res.items,IMP.mode);DATA=m.data;
+ var m=MI_IMPORT.merge(impCurData(),IMP.res.items,IMP.mode,bindings);
+ DATA=m.data;
  MI_IMPORT.apply(D,DATA);impAfterApply();
  MI_IMPORT.mapSet(IMP.rows,IMP.hdr,IMP.map,IMP.defProd,IMP.source);MI_STORE.queue('impmap');
  var st=m.stat,msg='가져왔어요 · 스텝 '+(st.added+st.changed+st.same)+'개 (새 '+st.added+' · 바뀜 '+st.changed+(st.removed?' · 지움 '+st.removed:'')+')';
@@ -9122,6 +9251,12 @@ function persistProduct(){
 }
 function dataPersist(){MI_IMPORT.apply(D,DATA);impAfterApply();persistProduct();}
 function pdata(pid){return dataEnsure().prods.find(function(p){return MI_IMPORT.routeId(p)===pid;});}
+var stepCards=MI_STEP_CARD.mount({products:()=>impCurData().prods,lookup:key=>D.byUid?.[key]&&pdata(D.byUid[key].p),
+ modal:el.modal,canEditProduct,meOf,dataPersist,closeModal,render,mh,A,esc,openModal,openSheet,toast,seVal,requestSteps,
+ request(target,s){
+  closeSheet();S.ask={step:target.label,sk:s.key,lot:'',why:'',desc:s.r[0]+' '+s.r[1]+' 스텝의 검사 목적과 방법을 설명해 주세요.'};
+  S.askType='스텝 설명 부탁';S.askDue=null;askModal(2,true);
+ }});
 function prodRemove(pid){dataEnsure().prods=DATA.prods.filter(function(p){return MI_IMPORT.routeId(p)!==pid;});dataPersist();}
 function fld(label,html){return '<dt>'+esc(label)+'</dt><dd>'+html+'</dd>';}
 function seVal(id){var e=host.querySelector('#'+id);return e?e.value.trim():'';}
@@ -9170,9 +9305,9 @@ function gridRow(p,s,at,total){
  return '<tr data-step="'+esc(s.key)+'">'+gridFields.map(function(f){return '<td>'+gridCell(s,f[0],f[1])+'</td>';}).join('')+
   '<td><button title="단계 올리기"'+A('rowstage:'+s.key)+(s.r[4]>=5?' disabled':'')+'>단계 ↑</button><button title="행 위로"'+A('rowup:'+s.key)+(at<=0?' disabled':'')+'>↑</button><button title="행 아래로"'+A('rowdown:'+s.key)+(at>=total-1?' disabled':'')+'>↓</button>'+
   '<select aria-label="다른 상세로 이동" data-move="'+esc(s.key)+'"><option value="">상세 이동</option>'+p.details.filter(function(d){return d.key!==s.detail;}).map(function(d){return '<option value="'+esc(d.key)+'">'+esc(d.name)+'</option>';}).join('')+'</select>'+
-  '<button title="스텝 이슈 보기"'+A('go:mod-issues/'+s.key)+'>이슈</button><button title="스텝 활동 이력"'+A('go:mod-history/'+s.key)+'>이력</button><button title="행 삭제"'+A('rowdel:'+s.key)+'>삭제</button></td></tr>';
+  '<button title="스텝 카드 열기"'+A('stepcard:'+s.key)+'>카드</button><button title="스텝 이슈 보기"'+A('go:mod-issues/'+s.key)+'>이슈</button><button title="스텝 활동 이력"'+A('go:mod-history/'+s.key)+'>이력</button><button title="행 삭제"'+A('rowdel:'+s.key)+'>삭제</button></td></tr>';
 }
-function visibleStep(s,me){return S.prodF==='all'||(S.prodF==='risk'?s.r[8]:s.r[5]===me);}
+function visibleStep(s,me){return S.prodF==='all'||(S.prodF==='risk'?s.r[8]:MI_STEP_CARD.matches(s.r[5],s.owners,MI_STORE.s.user,me));}
 var rowHeight=32,windowRows=14;
 var detailGroups=new WeakMap();
 function groupedRows(p){
@@ -9198,11 +9333,10 @@ function detailTable(p,d,me){
 }
 function initVirtualGrids(view){
  var p=pdata(S.arg),me=meOf()[0];
- view.querySelectorAll('[data-window]').forEach(function(box,index){
+ view.querySelectorAll('[data-window]').forEach(function(box){
   var all=groupedRows(p).get(box.dataset.window);
   box.model={p:p,total:all.length,rows:all.map((s,i)=>({s:s,at:i})).filter(x=>visibleStep(x.s,me)),start:-1};
-  if(index===0)drawWindow(box,0);
-  else box.querySelector('tbody').innerHTML=gridSpacer(box.model.rows.length);
+  box.querySelector('tbody').innerHTML=gridSpacer(box.model.rows.length);
  });
 }
 function gridSpacer(count){
@@ -9282,6 +9416,7 @@ function finishGrid(cancel){
    var f=gridFields.find(function(c){return c[0]===field;});
    if(o.r&&f&&f.length===3)o.r[f[2]]=field==='stage'?+v:v;
    else o[field]=field==='ppid'?MI_IMPORT.recipes(v):field==='link'?MI_IMPORT.linkUrl(v):v;
+   if(field==='who'&&o.owners)MI_STEP_CARD.assign(o,new Map());
    if(e.draft)(o.r?p.steps:p.details).push(o);
    if(field==='mod'&&v&&!DATA.mods.includes(v))DATA.mods.push(v);
    dataPersist();
@@ -9437,8 +9572,8 @@ function diagRun(step){
  });
 }
 
-function askModal(step){
- step=step||1;askRead();var types=[['결과 확인','검사 결과가 이상한지 봐 주세요','iss'],['측정 의뢰','이 웨이퍼를 재 주세요','set'],['셋업 요청','새 스텝에 검사를 걸어 주세요','layers'],['평가 의뢰','새 조건·설비를 비교해 주세요','evl']];
+function askModal(step,prefilled){
+ step=step||1;if(!prefilled)askRead();var types=[['결과 확인','검사 결과가 이상한지 봐 주세요','iss'],['측정 의뢰','이 웨이퍼를 재 주세요','set'],['셋업 요청','새 스텝에 검사를 걸어 주세요','layers'],['평가 의뢰','새 조건·설비를 비교해 주세요','evl']];
  var top=mh('문의하기','3단계면 끝나요',tile('req'))+'<div class="row-f" style="padding:0 18px 6px;gap:6px">'+['종류','내용','기한'].map(function(s,i){return chip((i+1)+' '+s,i+1===step?'c-blue':i+1<step?'c-green':'c-gray');}).join('')+'</div>';
  if(step===1)return openModal(top+'<div class="m-b"><div class="grid g-2" style="gap:10px">'+types.map(function(t){return '<button class="card click" style="text-align:left"'+A('askt:'+t[0])+'><div class="row-f"><span class="tile sm t-req">'+I(t[2])+'</span><b>'+t[0]+'</b></div><div class="t3" style="font-size:12px;margin-top:6px">'+t[1]+'</div></button>';}).join('')+'</div></div>');
  if(step===2)return openModal(top+'<div class="m-b"><dl class="fl"><dt>종류</dt><dd>'+chip(S.askType||'결과 확인','c-blue')+'</dd><dt>스텝</dt><dd><input class="in" id="mi-ask-step" list="request-steps" autofocus placeholder="예: HBM4-A 3210 범프 높이" value="'+esc(S.ask.step)+'"><datalist id="request-steps">'+requestSteps().map(function(x){return '<option value="'+esc(x.label)+'">';}).join('')+'</datalist></dd><dt>Lot</dt><dd><input class="in" id="mi-ask-lot" placeholder="예: LOT-T016 W01~W05" value="'+esc(S.ask.lot)+'"></dd><dt>'+(S.askType==='공정 변경'?'변경 내용·적용일':'설명')+'</dt><dd><textarea class="ta" id="mi-ask-desc" style="min-height:80px" placeholder="무엇이 궁금한지 한두 줄로">'+esc(S.ask.desc)+'</textarea></dd><dt>필요한 것</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+(PLAIN?'관련 자료가 있으면 설명에 적어 주세요':chip('측정 맵 ✓','c-green')+chip('기준값 ✓','c-green')+chip('비교 Lot (선택)','c-gray'))+'</div></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:1')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('askstep:3')+'>다음</button></div>');
@@ -9452,10 +9587,10 @@ function shortcutsModal(){openModal(mh('키보드 단축키')+'<div class="m-b">
 
 /* ══════════════ 팔레트 ══════════════ */
 var palSel=0,palItems=[];
-function palIndex(){var L=[];
+function palIndex(forSearch){var L=[];
  [['today','오늘','today'],['overview','개요','overview'],['notes','노트 · 오늘 일지','note'],['structure','구조','tree'],['cases','결함 사례','target'],['issues','이슈','iss'],['vendor','설비사','ven'],['evals','평가','evl'],['requests','요청','req'],['know','지식','know'],['learn','공부','learn'],['td','요청자 화면','user']].filter(function(v){return !PLAIN||PLAIN_ALLOWED.indexOf(v[0])>=0;}).forEach(function(v){L.push({g:'이동',t:v[1],s:'',ic:v[2],a:'go:'+v[0]});});
  D.products.forEach(function(p){L.push({g:'제품·스텝',t:productLabel(p.id),s:(p.type==='—'?'':p.type+' · ')+'셋업 '+rate(p.id).pct+'%',ic:'layers',a:'go:product/'+p.id});});
- D.products.forEach(function(pp){var pid=pp.id;pts(pid).forEach(function(x){L.push({g:'제품·스텝',t:productLabel(pid)+' '+x.code+' '+x.name,s:x.m+' · '+D.STAGES[x.stage]+' · '+x.who,ic:'layers',a:PLAIN?'gridrow:'+x.uid:'step:'+pid+'/'+x.code+'/his'});});});
+ D.products.forEach(function(pp){var pid=pp.id;pts(pid).forEach(function(x){L.push({g:'제품·스텝',t:productLabel(pid)+' '+x.code+' '+x.name,keywords:forSearch?MI_STEP_CARD.keywords(x):'',s:x.m+' · '+D.STAGES[x.stage]+' · '+x.who,ic:'layers',a:PLAIN?'gridrow:'+x.uid:'step:'+pid+'/'+x.code+'/his'});});});
  D.issues.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.p+' '+i.s+' · '+i.sev,ic:'iss',a:'item:'+i.id});});
  S.extraReq.concat(D.requests).forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:[i.p,i.s,i.from,i.who,i.desc].filter(Boolean).join(' · '),ic:'req',a:'item:'+i.id});});
  D.vendors.forEach(function(i){L.push({g:'일',t:i.id+' '+i.t,s:i.v+' · '+i.tool,ic:'ven',a:'item:'+i.id});});
@@ -9610,6 +9745,9 @@ function act(a,node){
  case 'impback':IMP.step=1;impRender();break;
  case 'imphdr':IMP.hdr=!IMP.hdr;impRegess();break;
  case 'impmode':IMP.mode=v;impRender(true);break;
+ case 'ownermap':stepCards.ownerMap();break;
+ case 'ownersave':stepCards.ownerSave(node);break;
+ case 'stepcard':case 'stepwrite':case 'stepsave':case 'stepexplain':stepCards.stepCardAction(k,v);break;
  case 'impgo':impGo();break;
  case 'impclear':impClear();break;
  case 'dg':diagRun(v);break;
@@ -9890,6 +10028,7 @@ if(inConf){root.setAttribute('tabindex','-1');
 var moduleConnected, moduleConnection=new Promise(function(resolve){moduleConnected=resolve;});
 var requestStore=MI_STORE.requests=miRequestStore(MI_STORE,toast);
 async function updateRequest(row,patch){
+ if(row.ownerKey&&Object.hasOwn(patch,'who')&&patch.who!==row.who)patch={...patch,ownerKey:''};
  if(row.page){
   const saved=await requestStore.update(row,patch);
   Object.assign(row,patch,{page:saved.page});
@@ -9918,6 +10057,7 @@ var modules=MI_MODULES.mount(VIEWS,{
    var fields={name:1,stage:4,who:5};
    if(revision!==productRevision||Object.keys(patch).some(f=>row.r[fields[f]]!==expected[f]))throw Error('스텝이 변경됐어요. 새로고침 후 다시 시도해 주세요');
    Object.keys(patch).forEach(f=>{row.r[fields[f]]=patch[f];});
+   if('who' in patch&&row.owners)MI_STEP_CARD.assign(row,new Map());
    const result=await MI_IMPORT.save(MI_STORE,data,version);
    if(result&&typeof result==='object')data=result;
    if(revision===productRevision){DATA=data;MI_IMPORT.apply(D,DATA);impAfterApply();MI_IMPORT.localSet(DATA);}

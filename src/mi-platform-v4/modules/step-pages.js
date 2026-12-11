@@ -99,10 +99,13 @@ function columns(item){
  if(item.id==='catalog')return {'유형':'제품 목록','제품 수':item.order.length};
  if(item.id.startsWith('p:'))return {'유형':'제품','제품':v.id,'제품 키':v.key,'출처':v.source,'종류':v.type,TD:v.td,PL:v.pl,'계획 준비율':v.plan};
  if(item.id.startsWith('d:'))return {'유형':'상세','제품 키':item.product,'상세 키':v.key,'상세':v.name,PLAN:v.plan,'한도견본':v.link};
- const {key,detail,r,lot,eqp,ppid,link,...extra}=v;
+ const {key,detail,r,lot,eqp,ppid,link,easy,aliases,owners,...extra}=v;
  const fields={'유형':'스텝','제품 키':item.product,'상세 키':detail,'스텝 키':key,STEP:r[0],'STEP DESC':r[1],'MI 포인트':r[2],
   '모듈':r[3],'단계':MI_DATA.STAGES[r[4]]??r[4],'담당':r[5],'남은 일수':r[6],'Lot 도착':lot,PRP:r[7],
   '상태':({red:'위험',orange:'주의',green:'정상','':'정상'})[r[8]]??r[8],'메모':r[9],'EQP TYPE':eqp,PPID:ppid,'한도견본':link};
+ if(easy)fields['쉬운 설명']=easy;
+ if(aliases?.length)fields['별칭']=aliases;
+ if(owners?.length)fields['담당 계정']=owners.map(o=>o.name+' · '+o.account);
  if(r.length>10)fields['추가 열']=r.slice(10);
  if(Object.keys(extra).length)fields['추가 필드']=extra;
  return fields;

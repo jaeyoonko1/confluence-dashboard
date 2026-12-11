@@ -211,7 +211,7 @@ function migrate(data){
  });
  data.v=2;return data;
 }
-function merge(cur,items,mode){
+function merge(cur,items,mode,bindings){
  var data=migrate(JSON.parse(JSON.stringify(cur||empty()))),stat={added:0,changed:0,same:0,removed:0,prods:0};
  function key(){data.seq++;return 'i'+data.seq.toString(36);}
  var byP=Object.create(null);data.prods.forEach(function(p){byP[JSON.stringify([p.source,p.id])]=p;});
@@ -234,6 +234,7 @@ function merge(cur,items,mode){
    r.forEach(function(v,i){if(x.supplied[i])s.r[i]=v;});
    if(lot){s.lot=lot;s.r[6]=null;}
   }
+  if(bindings||s.owners)MI_STEP_CARD.assign(s,bindings||new Map());
   if(x.ppid.length)s.ppid=x.ppid;
   if(x.eqp)s.eqp=x.eqp;
   if(x.link)s.link=x.link;
@@ -262,7 +263,7 @@ function apply(D,data){
  D.uid={p:{},s:{}};D.byUid={};
  data.prods.forEach(function(p){
   var pid=routeId(p);
-  var rows=p.steps.map(function(s){var r=s.r.slice();r.uid=s.key;r.ppid=s.ppid;r.lot=s.lot;if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
+  var rows=p.steps.map(function(s){var r=s.r.slice();r.uid=s.key;r.owners=s.owners;r.easy=s.easy;r.aliases=s.aliases;r.ppid=s.ppid;r.lot=s.lot;if(s.lot!==undefined){var d=dateOf(s.lot);r[6]=(d&&d.dday>=0)?d.dday:null;}return r;});
   D.P[pid]=rows;
   var n=rows.length,ready=rows.filter(function(r){return r[4]>=4;}).length,rate=n?Math.round(ready*100/n):0;
   var risk=rows.filter(function(r){return r[8]==='red'||r[8]==='orange';}).length;
