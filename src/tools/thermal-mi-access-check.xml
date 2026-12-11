@@ -27,8 +27,8 @@
 <h3>Thermal MI 조회 확인</h3>
 <div class="sub">이 페이지에서 REST 로 아래 항목을 읽을 수 있는지 확인합니다. 읽기 전용(GET)이며 아무것도 저장하지 않습니다. 행을 누르면 응답 일부가 펼쳐집니다.</div>
 <div class="bar">
-<label>스페이스 키<input id="tm-space" value="ThermalMI" size="12"></label>
-<label>페이지 ID<input id="tm-page" value="2318245318" size="14"></label>
+<label>스페이스 키<input id="tm-space" value="" size="12" placeholder="스페이스 키"></label>
+<label>페이지 ID<input id="tm-page" value="" size="14" placeholder="페이지 ID"></label>
 <button class="pri" id="tm-run">확인 시작</button>
 <button id="tm-copy" disabled>결과 복사</button>
 </div>
@@ -129,6 +129,7 @@ function copy(){
  var fb=function(){var t=document.createElement('textarea');t.value=s;document.body.appendChild(t);t.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(t);};
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(done,fb);}else fb();
 }
+try{var P=window.AJS&&AJS.params;if(P){if(P.spaceKey)document.getElementById('tm-space').value=P.spaceKey;if(P.pageId)document.getElementById('tm-page').value=P.pageId;}}catch(e){}
 document.getElementById('tm-run').onclick=run;
 document.getElementById('tm-copy').onclick=copy;
 })();

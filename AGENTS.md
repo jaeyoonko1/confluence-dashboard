@@ -27,6 +27,7 @@
 - 화면 문구는 한국어.
 - 로딩을 최소화한다. 시작 때는 첫 화면에 필요한 것만 읽고 그리며, 나머지 화면·데이터는 열 때 읽는다(속성은 캐시). 시작을 막는 REST 호출을 늘리지 않는다.
 - 두 데이터 모드: 미리보기는 합성 데이터, Confluence 빌드(`data-plain`)는 빈 채로 시작. 둘 다 깨지지 않게 한다.
+- 사내 REST 제약: `descendant/page` 는 500(→ `child/page` 반복·CQL `ancestor=`), CQL `label is not empty` 는 400. 운영 공간의 실제 키·페이지 ID는 공개 저장소에 적지 않는다. 점검은 `src/tools/thermal-mi-access-check.xml`.
 - PR 은 만들지 않는다. 테스트 통과 후 main 에 직접 커밋·푸시한다.
 
 ## 완료 보고
