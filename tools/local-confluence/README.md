@@ -23,6 +23,10 @@ REST 스크립트는 기본적으로 계정 파일의 관리자 암호를 사용
 
 관리 → 메일 서버 → 새 SMTP에서 호스트 `127.0.0.1`, 포트 `1025`, 발신 주소 `test@example.com`을 입력한다. 인증 이름은 비우고 TLS는 끈다. 이 설정으로 테스트 메일 수신을 확인했다. [Mailpit 받은편지함](http://127.0.0.1:8025)
 
+## 소스 편집기 (최초 1회)
+
+9.2 에 Source Editor 가 들어 있지만 기본값은 아무에게도 허용하지 않는다. 관리 ⚙ → Source Editor → 편집 → Restrict to groups 에 `confluence-administrators` → Save. 이후 `mitest-admin` 의 페이지 편집 화면 오른쪽 위 `</>` 버튼으로 연다. 설정은 DB 에 남는다.
+
 ## 게시·점검·종료
 
 ~~~powershell
