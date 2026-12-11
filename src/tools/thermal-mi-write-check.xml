@@ -1,0 +1,192 @@
+<ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- 쓰기 점검용 (이 페이지 아래에 임시 하위 페이지를 만들고 점검 후 전부 삭제 · 다른 앱과 무관한 단독 매크로) -->
+<div id="tw" aria-label="쓰기 점검">
+<style>
+#tw{--bg:#fff;--surface:#f6f6f8;--text:#1d1d1f;--text-2:#4a4a4f;--text-3:#86868b;--sep:rgba(0,0,0,.1);--ok:#1e8a3c;--okbg:rgba(52,199,89,.14);--bad:#d70015;--badbg:rgba(255,59,48,.12);--warn:#c25d00;--warnbg:rgba(255,149,0,.14);--blue:#0066d6;
+ font:13px/1.45 -apple-system,"Segoe UI","Malgun Gothic",system-ui,sans-serif;color:var(--text);background:var(--bg);padding:12px;border-radius:10px;max-width:960px}
+@media (prefers-color-scheme:dark){#tw{--bg:#1c1c1e;--surface:#2a2a2d;--text:#f2f2f4;--text-2:#c7c7cc;--text-3:#8e8e93;--sep:rgba(255,255,255,.14);--ok:#4cd470;--okbg:rgba(52,199,89,.2);--bad:#ff6b60;--badbg:rgba(255,59,48,.2);--warn:#ffb340;--warnbg:rgba(255,149,0,.2);--blue:#64a8ff}}
+#tw *{box-sizing:border-box}
+#tw h3{margin:0 0 2px;font-size:15px;font-weight:600}
+#tw .sub{color:var(--text-3);font-size:12px;margin-bottom:10px}
+#tw .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+#tw label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--text-3)}
+#tw input{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--sep);border-radius:6px;padding:4px 8px;height:28px}
+#tw button{font:inherit;height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--sep);background:var(--surface);color:var(--text);cursor:pointer}
+#tw button.pri{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+#tw button:disabled{opacity:.5;cursor:default}
+#tw .sum{margin:0 0 8px;font-weight:600}
+#tw .row{border-top:1px solid var(--sep);padding:5px 0}
+#tw .head{display:flex;gap:8px;align-items:center}
+#tw .badge{min-width:44px;text-align:center;font-size:11px;font-weight:700;border-radius:5px;padding:1px 6px}
+#tw .b-ok{background:var(--okbg);color:var(--ok)}#tw .b-bad{background:var(--badbg);color:var(--bad)}#tw .b-warn{background:var(--warnbg);color:var(--warn)}
+#tw .nm{font-weight:600}#tw .meta{color:var(--text-3);font-size:12px;margin-left:auto;white-space:nowrap}
+#tw .pv{color:var(--text-2);font-size:12px;margin:2px 0 0 52px;word-break:break-all}
+#tw .grp{margin:10px 0 2px;font-size:12px;font-weight:700;color:var(--text-3)}
+</style>
+<h3>쓰기 점검 (임시 페이지 생성 후 전부 삭제)</h3>
+<div class="sub">현재 페이지 아래에 임시 부모 페이지와 하위 페이지를 만들어 속성 쓰기·버전 충돌(409)·조용한 수정·Page Properties·첨부를 확인하고, 끝나면 만든 것을 모두 지웁니다. 중간에 멈추면 [정리]를 누르세요(라벨 mi-writecheck 가 붙은 임시 페이지만 지웁니다).</div>
+<div class="bar">
+<label>스페이스 키<input id="tw-space" value="" size="12" placeholder="스페이스 키"></label>
+<label>부모 페이지 ID<input id="tw-page" value="" size="14" placeholder="페이지 ID"></label>
+<button class="pri" id="tw-run">쓰기 점검 시작</button>
+<button id="tw-clean">정리(삭제)</button>
+<button id="tw-copy" disabled>결과 복사</button>
+</div>
+<div class="sum" id="tw-sum"></div>
+<div id="tw-list"></div>
+<script>
+(function(){
+var base=(window.AJS&&AJS.contextPath)?AJS.contextPath():'';
+var AMP=String.fromCharCode(38);
+var PFX='MI-쓰기점검';
+var LBL='mi-writecheck',ILBL='mi-wc-item';
+var results=[],cnt={ok:0,bad:0,warn:0},ids=[],busy=false;
+function $(i){return document.getElementById(i);}
+function q(s){return encodeURIComponent(s);}
+function cut(s,n){s=String(s==null?'':s).replace(/\s+/g,' ');return s.length>n?s.slice(0,n)+'…':s;}
+function esc(s){return String(s).replace(/[<>]/g,function(c){return c==='<'?'(':')';});}
+function call(method,path,body,cb){
+ var t0=Date.now(),x=new XMLHttpRequest(),isFD=(typeof FormData!=='undefined'&&body instanceof FormData);
+ x.open(method,base+path,true);
+ x.setRequestHeader('Accept','application/json');x.setRequestHeader('X-Atlassian-Token','no-check');
+ if(body!=null&&!isFD)x.setRequestHeader('Content-Type','application/json');
+ x.onreadystatechange=function(){if(x.readyState!==4)return;var tx=x.responseText||'',j=null;try{j=JSON.parse(tx);}catch(e){}cb(x.status,j,tx,Date.now()-t0);};
+ try{x.send(body==null?null:(isFD?body:JSON.stringify(body)));}catch(e){cb(0,null,String(e),0);}
+}
+function grp(t){var d=document.createElement('div');d.className='grp';d.textContent=t;$('tw-list').appendChild(d);}
+function rec(name,level,st,ms,msg,path){
+ cnt[level]++;
+ var r=document.createElement('div'),h=document.createElement('div'),b=document.createElement('span'),n=document.createElement('span'),m=document.createElement('span'),p=document.createElement('div');
+ r.className='row';h.className='head';b.className='badge b-'+level;b.textContent=st||'ERR';
+ n.className='nm';n.textContent=name;m.className='meta';m.textContent=(level==='ok'?'OK':(level==='warn'?'확인 필요':'실패'))+' · '+ms+'ms';
+ p.className='pv';p.textContent=msg||'';
+ h.appendChild(b);h.appendChild(n);h.appendChild(m);r.appendChild(h);r.appendChild(p);$('tw-list').appendChild(r);
+ results.push('['+(level==='ok'?'OK':(level==='warn'?'WARN':'FAIL'))+'] '+name+' · HTTP '+st+' · '+ms+'ms'+(path?'\n  '+path:'')+(msg?'\n  '+cut(msg,300):''));
+ $('tw-sum').textContent='진행 중… OK '+cnt.ok+' · 확인 필요 '+cnt.warn+' · 실패 '+cnt.bad;
+}
+// 한 단계: after 는 문자열(성공 메시지)을 돌려주거나 Error 를 던져 실패 처리. level 'warn' 이면 실패 대신 확인 필요로 기록
+function step(name,method,path,body,exp,after,cb,failLevel){
+ call(method,path,body,function(st,j,tx,ms){
+  var ok=exp.indexOf(st)>=0,msg='';
+  if(ok&&after){try{msg=after(j,tx,st)||'';}catch(e){ok=false;msg=e.message;}}
+  else if(!ok)msg=cut((j&&j.message)||tx,220);
+  rec(name,ok?'ok':(failLevel||'bad'),st,ms,msg,method+' '+path);
+  cb(ok,j,st);
+ });
+}
+function details(rows){
+ var h='<ac:structured-macro ac:name="details" ac:schema-version="1"><ac:rich-text-body><table><tbody>',i;
+ for(i=0;i<rows.length;i++)h+='<tr><th>'+rows[i][0]+'</th><td>'+rows[i][1]+'</td></tr>';
+ return h+'</tbody></table></ac:rich-text-body></ac:structured-macro>';
+}
+function report(sp){
+ return '<ac:structured-macro ac:name="detailssummary" ac:schema-version="2"><ac:parameter ac:name="cql">label = "'+ILBL+'" and space = "'+sp+'"</ac:parameter></ac:structured-macro>';
+}
+function pageBody(title,pg,sp,html){return {type:'page',title:title,space:{key:sp},ancestors:[{id:pg}],body:{storage:{value:html,representation:'storage'}}};}
+function addLabel(id,name,cb){step('라벨 붙이기 ('+name+')','POST','/rest/api/content/'+id+'/label',[{prefix:'global',name:name}],[200],function(j){return '라벨 '+(j.results?j.results.length:0)+'개';},cb);}
+
+function runAll(){
+ var sp=$('tw-space').value.replace(/\s/g,''),pg=$('tw-page').value.replace(/\s/g,'');
+ if(!sp||!pg){$('tw-sum').textContent='스페이스 키와 부모 페이지 ID 를 입력하세요.';return;}
+ if(busy)return;busy=true;lock(true);$('tw-list').innerHTML='';results=[];cnt={ok:0,bad:0,warn:0};ids=[];
+ var ts=(new Date()).toISOString().replace(/[^0-9]/g,'').slice(0,14);
+ var P={title:PFX+' '+ts},A={title:PFX+' A '+ts},B={title:PFX+' B '+ts};
+ var seq=[];
+ grp('1. 임시 페이지 만들기');
+ seq.push(function(n){step('임시 부모 페이지 생성','POST','/rest/api/content',pageBody(P.title,pg,sp,'<p>쓰기 점검용 임시 페이지입니다. 곧 삭제됩니다.</p>'),[200],function(j){P.id=j.id;P.v=j.version.number;ids.push(j.id);return '#'+j.id+' v'+P.v;},function(ok){n(ok);});});
+ seq.push(function(n){addLabel(P.id,LBL,function(){n(true);});});
+ seq.push(function(n){step('하위 페이지 A 생성 (Page Properties 표)','POST','/rest/api/content',pageBody(A.title,P.id,sp,details([['제품','TEST-A'],['값','10']])),[200],function(j){A.id=j.id;A.v=j.version.number;ids.push(j.id);return '#'+j.id;},function(ok){n(ok);});});
+ seq.push(function(n){addLabel(A.id,LBL,function(){addLabel(A.id,ILBL,function(){n(true);});});});
+ seq.push(function(n){step('하위 페이지 B 생성','POST','/rest/api/content',pageBody(B.title,P.id,sp,details([['제품','TEST-B'],['값','20']])),[200],function(j){B.id=j.id;B.v=j.version.number;ids.push(j.id);return '#'+j.id;},function(ok){n(true);});});
+ seq.push(function(n){if(!B.id){n(true);return;}addLabel(B.id,LBL,function(){addLabel(B.id,ILBL,function(){n(true);});});});
+ grp('2. 페이지 본문 수정과 버전 충돌');
+ seq.push(function(n){step('페이지 A 수정 (v'+(A.v+1)+')','PUT','/rest/api/content/'+A.id,{id:A.id,type:'page',title:A.title,version:{number:A.v+1},body:{storage:{value:details([['제품','TEST-A'],['값','11']]),representation:'storage'}}},[200],function(j){A.v=j.version.number;return 'v'+A.v;},function(){n(true);});});
+ seq.push(function(n){step('오래된 버전으로 수정 → 409 기대','PUT','/rest/api/content/'+A.id,{id:A.id,type:'page',title:A.title,version:{number:A.v},body:{storage:{value:'<p>충돌</p>',representation:'storage'}}},[409],function(j,tx,st){return '충돌 감지됨';},function(){n(true);});});
+ seq.push(function(n){step('조용한 수정(minorEdit) v'+(A.v+1),'PUT','/rest/api/content/'+A.id,{id:A.id,type:'page',title:A.title,version:{number:A.v+1,minorEdit:true},body:{storage:{value:details([['제품','TEST-A'],['값','12']]),representation:'storage'}}},[200],function(j){A.v=j.version.number;return 'v'+A.v+' (알림 메일 여부는 메일함에서 직접 확인)';},function(){n(true);});});
+ grp('3. 페이지 속성(content property) 쓰기·읽기·삭제');
+ seq.push(function(n){step('속성 생성','POST','/rest/api/content/'+A.id+'/property',{key:'mi.wc',value:{a:1,t:'한글'}},[200],function(j){A.pv=j.version.number;return 'v'+A.pv;},function(){n(true);});});
+ seq.push(function(n){step('속성 읽기','GET','/rest/api/content/'+A.id+'/property/mi.wc?expand=version',null,[200],function(j){if(j.value.a!==1||j.value.t!=='한글')throw new Error('값 불일치: '+cut(JSON.stringify(j.value),80));return '값 일치 · 한글 유지';},function(){n(true);});});
+ seq.push(function(n){step('속성 수정 (v'+(A.pv+1)+')','PUT','/rest/api/content/'+A.id+'/property/mi.wc',{key:'mi.wc',value:{a:2},version:{number:A.pv+1}},[200],function(j){A.pv=j.version.number;return 'v'+A.pv;},function(){n(true);});});
+ seq.push(function(n){step('속성 오래된 버전으로 수정 → 409 기대','PUT','/rest/api/content/'+A.id+'/property/mi.wc',{key:'mi.wc',value:{a:99},version:{number:A.pv}},[409],function(){return '충돌 감지됨(동시 수정 보호 가능)';},function(){n(true);});});
+ seq.push(function(n){step('속성 조용한 수정(minorEdit)','PUT','/rest/api/content/'+A.id+'/property/mi.wc',{key:'mi.wc',value:{a:3},version:{number:A.pv+1,minorEdit:true}},[200],function(j){A.pv=j.version.number;return 'v'+A.pv;},function(){n(true);});});
+ seq.push(function(n){
+  var s='',i;for(i=0;i<20000;i++)s+='가나다라마바사아자차'.charAt(i%10)+'0123456789'.charAt(i%10);
+  var big=s;for(i=0;i<4;i++)big+=s; // 약 200,000자
+  step('큰 속성 쓰기 (약 '+big.length+'자)','POST','/rest/api/content/'+A.id+'/property',{key:'mi.wc.big',value:{s:big}},[200],function(j){return 'OK';},function(ok){
+   if(!ok){n(true);return;}
+   step('큰 속성 읽기·길이 검증','GET','/rest/api/content/'+A.id+'/property/mi.wc.big',null,[200],function(j){if(!j.value||j.value.s.length!==big.length)throw new Error('길이 불일치');return '길이 일치 '+big.length;},function(){n(true);},'warn');
+  },'warn');
+ });
+ seq.push(function(n){step('속성 목록 읽기','GET','/rest/api/content/'+A.id+'/property?limit=50',null,[200],function(j){return (j.results||[]).length+'개';},function(){n(true);});});
+ seq.push(function(n){step('속성 삭제','DELETE','/rest/api/content/'+A.id+'/property/mi.wc',null,[204,200],null,function(){n(true);});});
+ seq.push(function(n){step('큰 속성 삭제','DELETE','/rest/api/content/'+A.id+'/property/mi.wc.big',null,[204,200,404],null,function(){n(true);});});
+ grp('4. Page Properties Report (부모 페이지)');
+ seq.push(function(n){step('부모 본문에 Page Properties Report 넣기','PUT','/rest/api/content/'+P.id,{id:P.id,type:'page',title:P.title,version:{number:P.v+1},body:{storage:{value:report(sp),representation:'storage'}}},[200],function(j){P.v=j.version.number;return 'v'+P.v;},function(){setTimeout(function(){n(true);},4000);});});
+ seq.push(function(n){step('Report 렌더 확인 (하위 A·B 가 표에 나오는지)','GET','/rest/api/content/'+P.id+'?expand=body.view',null,[200],function(j){var v=(j.body&&j.body.view&&j.body.view.value)||'';var a=v.indexOf('TEST-A')>=0,b=v.indexOf('TEST-B')>=0;if(!a||!b)throw new Error('표에 TEST-A '+(a?'있음':'없음')+' / TEST-B '+(b?'있음':'없음')+' (검색 색인 지연일 수 있음, 본문 '+v.length+'자)');return 'A·B 모두 표시됨';},function(){n(true);},'warn');});
+ grp('5. 첨부 파일');
+ seq.push(function(n){
+  var fd,ok=true;try{fd=new FormData();fd.append('file',new Blob(['mi write check'],{type:'text/plain'}),'wc.txt');fd.append('comment','쓰기 점검');fd.append('minorEdit','true');}catch(e){rec('첨부 업로드','bad',0,0,'FormData/Blob 사용 불가: '+e.message);n(true);return;}
+  step('첨부 업로드 (wc.txt)','POST','/rest/api/content/'+A.id+'/child/attachment',fd,[200],function(j){A.att=j.results&&j.results[0]&&j.results[0].id;return '#'+A.att;},function(){n(true);});
+ });
+ seq.push(function(n){if(!A.att){n(true);return;}step('첨부 목록 확인','GET','/rest/api/content/'+A.id+'/child/attachment',null,[200],function(j){return (j.results||[]).length+'개 · '+(j.results&&j.results[0]?j.results[0].title:'');},function(){n(true);});});
+ seq.push(function(n){if(!A.att){n(true);return;}step('첨부 삭제','DELETE','/rest/api/content/'+A.att,null,[204,200],null,function(){n(true);});});
+ var i=0;
+ function go(){
+  if(i>=seq.length){grp('6. 정리(삭제)');cleanup(function(){finish();});return;}
+  var f=seq[i++];
+  f(function(cont){if(cont===false){rec('중단','bad',0,0,'앞 단계가 실패해 나머지를 건너뛰고 정리합니다.');i=seq.length;}go();});
+ }
+ go();
+}
+function finish(){
+ busy=false;lock(false);$('tw-copy').disabled=false;
+ $('tw-sum').textContent='완료: OK '+cnt.ok+' · 확인 필요 '+cnt.warn+' · 실패 '+cnt.bad+(cnt.bad?' (409 가 아닌 401/403 이면 쓰기 권한 문제, 404 는 주소·기능 없음)':'');
+}
+function lock(b){$('tw-run').disabled=b;$('tw-clean').disabled=b;}
+// 정리: 이 실행에서 만든 것 + 라벨 mi-writecheck 가 붙은 임시 페이지(제목이 접두어로 시작하는 것만). 하위부터 삭제 후 휴지통도 비움
+function cleanup(done){
+ var sp=$('tw-space').value.replace(/\s/g,''),list={},k;
+ for(k=0;k<ids.length;k++)list[ids[k]]=PFX;
+ call('GET','/rest/api/content/search?cql='+q('label = "'+LBL+'" and space = "'+sp+'" and type = page')+AMP+'limit=100',null,function(st,j,tx,ms){
+  if(st>=200&&st<300&&j&&j.results){for(var m=0;m<j.results.length;m++){var r=j.results[m];if(String(r.title).indexOf(PFX)===0)list[r.id]=r.title;}}
+  else rec('임시 페이지 검색(CQL)','warn',st,ms,'이 실행에서 만든 것만 지웁니다: '+cut((j&&j.message)||tx,160));
+  var arr=[],id;for(id in list)arr.push(id);
+  arr.sort(function(a,b){return Number(b)-Number(a);});
+  if(!arr.length){rec('정리할 임시 페이지','ok',200,0,'없음');done();return;}
+  var idx=0;
+  (function one(){
+   if(idx>=arr.length){verify(arr,done);return;}
+   var cid=arr[idx++];
+   step('삭제 #'+cid,'DELETE','/rest/api/content/'+cid,null,[204,200,404],null,function(){
+    call('DELETE','/rest/api/content/'+cid+'?status=trashed',null,function(st2,j2,tx2,ms2){
+     if(st2===204||st2===200||st2===404)rec('휴지통 비우기 #'+cid,'ok',st2,ms2,'');
+     else rec('휴지통 비우기 #'+cid,'warn',st2,ms2,'휴지통에 남았을 수 있음(스페이스 휴지통에서 직접 비우세요): '+cut((j2&&j2.message)||tx2,120));
+     one();
+    });
+   });
+  })();
+ });
+}
+function verify(arr,done){
+ var i=0,left=0;
+ (function one(){
+  if(i>=arr.length){rec('정리 확인','ok',200,0,arr.length+'개 처리 · 남은 임시 페이지 '+left+'개');done();return;}
+  var cid=arr[i++];
+  call('GET','/rest/api/content/'+cid,null,function(st,j){if(st===200&&j&&j.status!=='trashed')left++;one();});
+ })();
+}
+function doClean(){
+ if(busy)return;busy=true;lock(true);$('tw-list').innerHTML='';results=[];cnt={ok:0,bad:0,warn:0};ids=[];
+ grp('정리(삭제)');cleanup(function(){finish();});
+}
+function copy(){
+ var s='쓰기 점검 '+new Date().toLocaleString()+'\n'+$('tw-sum').textContent+'\n\n'+results.join('\n\n');
+ var done=function(){var b=$('tw-copy');b.textContent='복사됨';setTimeout(function(){b.textContent='결과 복사';},1500);};
+ var fb=function(){var t=document.createElement('textarea');t.value=s;document.body.appendChild(t);t.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(t);};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(done,fb);}else fb();
+}
+try{var PR=window.AJS&&AJS.params;if(PR){if(PR.spaceKey)$('tw-space').value=PR.spaceKey;if(PR.pageId)$('tw-page').value=PR.pageId;}}catch(e){}
+$('tw-run').onclick=runAll;$('tw-clean').onclick=doClean;$('tw-copy').onclick=copy;
+})();
+</script>
+</div>
+]]></ac:plain-text-body></ac:structured-macro>
