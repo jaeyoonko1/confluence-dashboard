@@ -21,7 +21,7 @@ const MI_ENTITY = (() => {
  const conflict=e=>e.status===400||e.status===409;
  const random=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');
  const xml=s=>String(s).replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,'')
-  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+  .replace(/&/g,'\x26amp;').replace(/</g,'\x26lt;').replace(/>/g,'\x26gt;').replace(/"/g,'\x26quot;').replace(/'/g,'\x26apos;');
  const compact=s=>Array.from(String(s).replace(/[\u0000-\u001f\\/:*?"<>|#&+%~{}\[\]^@]/g,' ').trim()).slice(0,70).join('');
  function checksum(s){
   let h=2166136261;

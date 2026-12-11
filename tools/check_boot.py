@@ -21,3 +21,19 @@ def check_boot(browser, storage):
     expect(box.locator('[data-boot="cache"]')).to_be_visible()
     assert errors, "시작 오류가 기록되지 않았습니다"
     page.close()
+    # 저장 과정에서 한 블록이 깨진 경우: 어느 블록 몇째 줄인지 상자에 나온다
+    import tempfile
+    from pathlib import Path
+    text = Path(storage).read_text("utf-8")
+    marker = "const xml=s=>String(s).replace("
+    assert marker in text
+    with tempfile.TemporaryDirectory() as directory:
+        broken = Path(directory) / "broken.xml"
+        broken.write_text(text.replace(marker, marker + "(", 1), "utf-8")
+        page, _, _, _ = open_macro(browser, broken, {})
+        box = page.locator("#mi .mi-bootfail")
+        expect(box).to_be_visible()
+        expect(box).to_contain_text("MI_ENTITY")
+        expect(box).to_contain_text("째 줄")
+        expect(box).to_contain_text(marker + "(")
+        page.close()

@@ -3,9 +3,23 @@
  var root=document.getElementById('mi');if(!root||root.getAttribute('data-boot'))return;root.setAttribute('data-boot','1');
  var B=window.MI_BOOT||{errs:[],note:function(){},stop:function(){}};
  function wait(){var w=root.querySelector('.mi-boot');if(w)w.parentNode.removeChild(w);}
- function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+ function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'\x26amp;','<':'\x26lt;','>':'\x26gt;','"':'\x26quot;'}[c];});}
+ // 문법 오류는 위치가 안 나오므로, 어느 블록의 몇째 줄이 깨졌는지 줄을 반씩 잘라 찾아 둔다
+ function locate(){
+  var out=[];
+  Array.prototype.forEach.call(root.querySelectorAll('script'),function(s,i){
+   var t=s.textContent;
+   try{new Function(t);}catch(e){
+    var L=t.split('\n'),lo=1,hi=L.length;
+    while(lo<hi){var m=(lo+hi)>>1,bad=false;try{new Function(L.slice(0,m).join('\n'));}catch(x){bad=x.message===e.message;}if(bad)hi=m;else lo=m+1;}
+    out.push('스크립트 '+i+' ('+(L[1]||'').slice(0,40)+') '+lo+'째 줄 · '+e.message+'\n'+(L[lo-1]||'').slice(0,400));
+   }
+  });
+  return out;
+ }
  function show(){
   wait();
+  try{locate().forEach(function(x){B.errs.push(x);});}catch(x){}
   if(root.querySelector('.mi-bootfail'))return;
   var errs=B.errs.length?B.errs:['오류 메시지 없이 화면이 그려지지 않았어요'];
   var report='MI 플랫폼 '+(root.getAttribute('data-version')||'')+' 시작 실패\n'+navigator.userAgent+'\n\n'+errs.join('\n\n');

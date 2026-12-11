@@ -49,7 +49,7 @@ def check_build():
             positions = [body.index(marker) for marker in markers]
             if positions != sorted(positions):
                 raise RuntimeError(f"모듈 빌드 순서 오류: {path}")
-        for forbidden in ("]]>", "</ScRiPt"):
+        for forbidden in ("]]>", "</ScRiPt", "x='&apos;'", "x='&#39;'"):
             (modules / "z_probe.js").write_text(forbidden, encoding="utf-8")
             result = subprocess.run([sys.executable, BUILD], cwd=temp, capture_output=True)
             if not result.returncode or b"z_probe.js" not in result.stderr:

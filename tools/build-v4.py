@@ -27,6 +27,10 @@ for name, text in [("style.css", css), *sources]:
         sys.exit(f"{name} 에 ']]>' 가 있어 CDATA 로 감쌀 수 없습니다")
     if "</script" in text.lower():
         sys.exit(f"{name} 에 '</script' 가 있어 인라인으로 넣을 수 없습니다")
+    # 사내 Confluence 는 매크로 본문의 문자 참조(&apos; 등)를 글자로 바꿔 저장해 JS 문자열을 깨뜨린다. '\x26amp;' 처럼 쓴다.
+    entity = re.search(r"&(#[0-9]+|#x[0-9a-fA-F]+|amp|lt|gt|quot|apos|nbsp);", text)
+    if entity:
+        sys.exit(f"{name} 에 문자 참조 '{entity.group(0)}' 가 있습니다. '\\x26{entity.group(0)[1:]}' 처럼 쓰세요")
 
 NOTE = "<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->"
 

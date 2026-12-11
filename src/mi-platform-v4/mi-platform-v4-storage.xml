@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 13:40" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-11 13:56" aria-label="MI 플랫폼">
 <div class="mi-boot" style="padding:16px;font:13px/1.5 system-ui,sans-serif;color:#4a4a4f">MI 플랫폼을 여는 중… 이 문구만 계속 보이면 이 페이지에서 스크립트가 실행되지 않은 것입니다. HTML 매크로가 켜져 있는지, 저장 형식(XML)으로 붙여 넣었는지 확인해 주세요.</div>
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
@@ -1106,7 +1106,7 @@ var MI_DATA = (function(){
 <script>
 /* 편집 DOM, 클립보드, 속성, 월별 XHTML에서 같은 인라인 허용 목록을 사용한다. */
 var MI_RICH=(function(){
- function escape(value){return String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+ function escape(value){return String(value).replace(/&/g,'\x26amp;').replace(/</g,'\x26lt;').replace(/>/g,'\x26gt;').replace(/"/g,'\x26quot;');}
  function url(value){try{var u=new URL(value);return /^https?:$/.test(u.protocol)?u.href:'';}catch(e){return '';}}
  function color(value){return /^(#[a-f0-9]{3,8}|rgb[a]?\([0-9.,% ]+\)|[a-z]{1,20})$/i.test(value||'')?value:'';}
  function children(node){return Array.from(node.childNodes,serialize).join('');}
@@ -1852,7 +1852,7 @@ function journalLine(l,number){
  var depth=Math.min(4,Math.max(0,l.d|0));
  var mark={todo:'☐',done:'☑',star:'★',urg:'!'}[l.m]||(l.b?['•','○','▪'][depth%3]:'');
  if(l.number)mark=number+'.';
- var prefix='&#160;&#160;'.repeat(depth)+(mark?mark+' ':'');
+ var prefix='\x26#160;\x26#160;'.repeat(depth)+(mark?mark+' ':'');
  var content=l.rich?MI_RICH.clean(xmlText(l.rich)):xhtml(l.t);
  if(l.img){
   content=l.img.n?'<ac:image'+(l.img.width?' ac:width="'+Math.min(1600,Math.max(48,Number(l.img.width)||320))+'"':'')+'><ri:attachment ri:filename="'+xhtml(l.img.n)+'"><ri:page ri:space-key="'+xhtml(ST.s.space)+'" ri:content-title="'+xhtml(ST.s.title)+'"/></ri:attachment></ac:image>':'[기기에만 있는 이미지]';if(l.img.caption)content+=' '+xhtml(l.img.caption);
@@ -1966,7 +1966,7 @@ ST.attach=function(blob,name){var f=new FormData();f.append('file',blob,name);f.
 ST.attUrl=function(name){var pid=ST.s.pid||detectPid();if(!pid)return '';return (ST.s.pid?ST.s.base:detectBase())+'/download/attachments/'+pid+'/'+encodeURIComponent(name);};
 
 /* ── 댓글 (의견 남기기) ── */
-function escH(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function escH(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'\x26amp;','<':'\x26lt;','>':'\x26gt;','"':'\x26quot;'}[c];});}
 ST.esc=escH;
 ST.comment=function(html){
  return http('POST','/rest/api/content',{type:'comment',container:{id:ST.s.pid,type:'page'},body:{storage:{value:html,representation:'storage'}}});
@@ -2667,7 +2667,7 @@ const MI_ENTITY = (() => {
  const conflict=e=>e.status===400||e.status===409;
  const random=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');
  const xml=s=>String(s).replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,'')
-  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+  .replace(/&/g,'\x26amp;').replace(/</g,'\x26lt;').replace(/>/g,'\x26gt;').replace(/"/g,'\x26quot;').replace(/'/g,'\x26apos;');
  const compact=s=>Array.from(String(s).replace(/[\u0000-\u001f\\/:*?"<>|#&+%~{}\[\]^@]/g,' ').trim()).slice(0,70).join('');
  function checksum(s){
   let h=2166136261;
@@ -9500,7 +9500,7 @@ var IC={
 function josa(w,a,b){w=String(w);var ch=w.charAt(w.length-1),c=w.charCodeAt(w.length-1),bat=0,rl=0;
  if(c>=0xAC00&&c<=0xD7A3){bat=(c-0xAC00)%28;rl=bat===8;}else if(/[0-9]/.test(ch)){bat='013678'.indexOf(ch)>=0;rl='178'.indexOf(ch)>=0;}else if(/[lmnrLMNR]/.test(ch)){bat=1;rl=/[lrLR]/.test(ch);}
  if(a==='으로'&&rl)bat=0;return w+(bat?a:b);}
-function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'\x26amp;','<':'\x26lt;','>':'\x26gt;','"':'\x26quot;',"'":'\x26#39;'}[c];});}
 function I(n){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+(IC[n]||'')+'</svg>';}
 function A(a){return ' data-a="'+esc(a)+'"';}
 function av(n,lg){var p=D.people[n]||{c:'#8e8e93'};return '<span class="av'+(lg?' lg':'')+'" style="background:'+p.c+'" title="'+esc(n)+'">'+esc(String(n).charAt(0))+'</span>';}
@@ -10138,7 +10138,7 @@ function jMark(l){var m=l.m;
  if(l.b)return '<span class="bu b'+(l.d%3)+'"></span>';
  return '';}
 function jInline(t,mode){
- return esc(t).replace(/(^|[^A-Za-z0-9-])(https?:\/\/[^\s\/]+\/browse\/([A-Z][A-Z0-9]+-\d+)(?![0-9A-Za-z])|(?:DC|[KIRVECST])-\d{4}(?![0-9A-Za-z])|[A-Z][A-Z0-9]+-\d{1,6}(?![0-9A-Za-z-]))/g,function(m,a,id,jk){var isI=/^(?:DC|[KIRVECST])-\d{4}$/.test(id);if(!jk&&!isI&&D.jiraProj.indexOf(id.split('-')[0])<0)return m;if(jk||!isI){var key=jk||id,url=jk?id.replace(/&amp;/g,'&'):D.jiraBase+key;return a+(mode?'<a class="wl jira"'+A('wl:jira='+encodeURIComponent(url))+'>':'<a class="wl jira" data-j="link" data-v="jira='+encodeURIComponent(url)+'">')+key+'</a>';}return a+(mode?'<a class="wl id"'+A('wl:'+id)+'>':'<a class="wl id" data-j="link" data-v="'+id+'">')+id+'</a>';})
+ return esc(t).replace(/(^|[^A-Za-z0-9-])(https?:\/\/[^\s\/]+\/browse\/([A-Z][A-Z0-9]+-\d+)(?![0-9A-Za-z])|(?:DC|[KIRVECST])-\d{4}(?![0-9A-Za-z])|[A-Z][A-Z0-9]+-\d{1,6}(?![0-9A-Za-z-]))/g,function(m,a,id,jk){var isI=/^(?:DC|[KIRVECST])-\d{4}$/.test(id);if(!jk&&!isI&&D.jiraProj.indexOf(id.split('-')[0])<0)return m;if(jk||!isI){var key=jk||id,url=jk?id.replace(/\x26amp;/g,'&'):D.jiraBase+key;return a+(mode?'<a class="wl jira"'+A('wl:jira='+encodeURIComponent(url))+'>':'<a class="wl jira" data-j="link" data-v="jira='+encodeURIComponent(url)+'">')+key+'</a>';}return a+(mode?'<a class="wl id"'+A('wl:'+id)+'>':'<a class="wl id" data-j="link" data-v="'+id+'">')+id+'</a>';})
   .replace(/(^|\s)(@[가-힣A-Za-z]+)/g,'$1<span class="wp">$2</span>')
   .replace(/(^|\s)(~(?:오늘|내일|\d{1,2}\/\d{1,2}))/g,'$1<span class="wd">$2</span>');}
 function jFmt(t,mode){var out='',re=/\[\[([^\]]+)\]\]/g,last=0,m;t=String(t||'');
@@ -10766,7 +10766,7 @@ function impRender(keep){
  var cnt=D.real?'제품 '+D.products.length+' · 스텝 '+MI_IMPORT.count(impCurData()):'';
  if(IMP.step===1){
   openModal(mh('엑셀에서 가져오기','제품·스텝 표를 엑셀에서 복사해 붙여 넣으세요 · 정해진 양식 없음',tile('case'))+
-   '<div class="m-b">'+(PLAIN?'<div class="row-f" style="margin-bottom:8px">제품 출처 <div class="seg" role="group" aria-label="제품 출처">'+['FAB','PKG'].map(function(source){return '<button'+A('impsource:'+source)+' aria-pressed="'+(IMP.source===source)+'">'+source+'</button>';}).join('')+'</div></div>':'')+'<textarea id="mi-imp-ta" class="in" autofocus spellcheck="false" placeholder="엑셀에서 범위를 선택해 Ctrl+C → 여기에 Ctrl+V&#10;&#10;머리글(제품·스텝·MI 포인트·모듈·단계·담당·Lot 도착일…)이 있으면 열을 알아서 맞춰요. 열 순서·이름이 달라도 되고, 다음 화면에서 고칠 수 있어요." style="height:210px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;white-space:pre"></textarea>'+
+   '<div class="m-b">'+(PLAIN?'<div class="row-f" style="margin-bottom:8px">제품 출처 <div class="seg" role="group" aria-label="제품 출처">'+['FAB','PKG'].map(function(source){return '<button'+A('impsource:'+source)+' aria-pressed="'+(IMP.source===source)+'">'+source+'</button>';}).join('')+'</div></div>':'')+'<textarea id="mi-imp-ta" class="in" autofocus spellcheck="false" placeholder="엑셀에서 범위를 선택해 Ctrl+C → 여기에 Ctrl+V\x26#10;\x26#10;머리글(제품·스텝·MI 포인트·모듈·단계·담당·Lot 도착일…)이 있으면 열을 알아서 맞춰요. 열 순서·이름이 달라도 되고, 다음 화면에서 고칠 수 있어요." style="height:210px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;white-space:pre"></textarea>'+
    '<div class="t3" style="font-size:11.5px;margin-top8px;margin-top:8px;line-height:1.6">이 브라우저 안에서만 읽고, 확인한 뒤 <b>가져오기</b>를 눌러야 저장돼요. 같은 제품·상세·스텝 코드를 다시 붙여넣으면 겹치지 않고 갱신돼요.</div></div>'+
    '<div class="m-f">'+(cnt?'<button class="btn"'+A('ownermap')+'>담당 계정 맞추기</button><span class="t3" style="font-size:11.5px">지금 가져온 데이터 · '+esc(cnt)+'</span><button class="btn ghost"'+A('impclear')+'>'+(PLAIN?'모두 지우기':'지우고 합성 데모로')+'</button>':(PLAIN?'':'<button class="btn ghost"'+A('impsample')+'>예시로 해 보기</button>'))+'<span class="sp"></span><button class="btn pri"'+A('impnext')+'>다음 · 열 확인</button></div>',function(m){m.style.width='min(720px,94%)';});
   return;
@@ -11847,9 +11847,23 @@ if(demo){setTimeout(function(){
  var root=document.getElementById('mi');if(!root||root.getAttribute('data-boot'))return;root.setAttribute('data-boot','1');
  var B=window.MI_BOOT||{errs:[],note:function(){},stop:function(){}};
  function wait(){var w=root.querySelector('.mi-boot');if(w)w.parentNode.removeChild(w);}
- function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+ function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'\x26amp;','<':'\x26lt;','>':'\x26gt;','"':'\x26quot;'}[c];});}
+ // 문법 오류는 위치가 안 나오므로, 어느 블록의 몇째 줄이 깨졌는지 줄을 반씩 잘라 찾아 둔다
+ function locate(){
+  var out=[];
+  Array.prototype.forEach.call(root.querySelectorAll('script'),function(s,i){
+   var t=s.textContent;
+   try{new Function(t);}catch(e){
+    var L=t.split('\n'),lo=1,hi=L.length;
+    while(lo<hi){var m=(lo+hi)>>1,bad=false;try{new Function(L.slice(0,m).join('\n'));}catch(x){bad=x.message===e.message;}if(bad)hi=m;else lo=m+1;}
+    out.push('스크립트 '+i+' ('+(L[1]||'').slice(0,40)+') '+lo+'째 줄 · '+e.message+'\n'+(L[lo-1]||'').slice(0,400));
+   }
+  });
+  return out;
+ }
  function show(){
   wait();
+  try{locate().forEach(function(x){B.errs.push(x);});}catch(x){}
   if(root.querySelector('.mi-bootfail'))return;
   var errs=B.errs.length?B.errs:['오류 메시지 없이 화면이 그려지지 않았어요'];
   var report='MI 플랫폼 '+(root.getAttribute('data-version')||'')+' 시작 실패\n'+navigator.userAgent+'\n\n'+errs.join('\n\n');

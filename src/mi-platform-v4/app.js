@@ -123,7 +123,7 @@ var IC={
 function josa(w,a,b){w=String(w);var ch=w.charAt(w.length-1),c=w.charCodeAt(w.length-1),bat=0,rl=0;
  if(c>=0xAC00&&c<=0xD7A3){bat=(c-0xAC00)%28;rl=bat===8;}else if(/[0-9]/.test(ch)){bat='013678'.indexOf(ch)>=0;rl='178'.indexOf(ch)>=0;}else if(/[lmnrLMNR]/.test(ch)){bat=1;rl=/[lrLR]/.test(ch);}
  if(a==='으로'&&rl)bat=0;return w+(bat?a:b);}
-function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'\x26amp;','<':'\x26lt;','>':'\x26gt;','"':'\x26quot;',"'":'\x26#39;'}[c];});}
 function I(n){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+(IC[n]||'')+'</svg>';}
 function A(a){return ' data-a="'+esc(a)+'"';}
 function av(n,lg){var p=D.people[n]||{c:'#8e8e93'};return '<span class="av'+(lg?' lg':'')+'" style="background:'+p.c+'" title="'+esc(n)+'">'+esc(String(n).charAt(0))+'</span>';}
@@ -761,7 +761,7 @@ function jMark(l){var m=l.m;
  if(l.b)return '<span class="bu b'+(l.d%3)+'"></span>';
  return '';}
 function jInline(t,mode){
- return esc(t).replace(/(^|[^A-Za-z0-9-])(https?:\/\/[^\s\/]+\/browse\/([A-Z][A-Z0-9]+-\d+)(?![0-9A-Za-z])|(?:DC|[KIRVECST])-\d{4}(?![0-9A-Za-z])|[A-Z][A-Z0-9]+-\d{1,6}(?![0-9A-Za-z-]))/g,function(m,a,id,jk){var isI=/^(?:DC|[KIRVECST])-\d{4}$/.test(id);if(!jk&&!isI&&D.jiraProj.indexOf(id.split('-')[0])<0)return m;if(jk||!isI){var key=jk||id,url=jk?id.replace(/&amp;/g,'&'):D.jiraBase+key;return a+(mode?'<a class="wl jira"'+A('wl:jira='+encodeURIComponent(url))+'>':'<a class="wl jira" data-j="link" data-v="jira='+encodeURIComponent(url)+'">')+key+'</a>';}return a+(mode?'<a class="wl id"'+A('wl:'+id)+'>':'<a class="wl id" data-j="link" data-v="'+id+'">')+id+'</a>';})
+ return esc(t).replace(/(^|[^A-Za-z0-9-])(https?:\/\/[^\s\/]+\/browse\/([A-Z][A-Z0-9]+-\d+)(?![0-9A-Za-z])|(?:DC|[KIRVECST])-\d{4}(?![0-9A-Za-z])|[A-Z][A-Z0-9]+-\d{1,6}(?![0-9A-Za-z-]))/g,function(m,a,id,jk){var isI=/^(?:DC|[KIRVECST])-\d{4}$/.test(id);if(!jk&&!isI&&D.jiraProj.indexOf(id.split('-')[0])<0)return m;if(jk||!isI){var key=jk||id,url=jk?id.replace(/\x26amp;/g,'&'):D.jiraBase+key;return a+(mode?'<a class="wl jira"'+A('wl:jira='+encodeURIComponent(url))+'>':'<a class="wl jira" data-j="link" data-v="jira='+encodeURIComponent(url)+'">')+key+'</a>';}return a+(mode?'<a class="wl id"'+A('wl:'+id)+'>':'<a class="wl id" data-j="link" data-v="'+id+'">')+id+'</a>';})
   .replace(/(^|\s)(@[가-힣A-Za-z]+)/g,'$1<span class="wp">$2</span>')
   .replace(/(^|\s)(~(?:오늘|내일|\d{1,2}\/\d{1,2}))/g,'$1<span class="wd">$2</span>');}
 function jFmt(t,mode){var out='',re=/\[\[([^\]]+)\]\]/g,last=0,m;t=String(t||'');
@@ -1389,7 +1389,7 @@ function impRender(keep){
  var cnt=D.real?'제품 '+D.products.length+' · 스텝 '+MI_IMPORT.count(impCurData()):'';
  if(IMP.step===1){
   openModal(mh('엑셀에서 가져오기','제품·스텝 표를 엑셀에서 복사해 붙여 넣으세요 · 정해진 양식 없음',tile('case'))+
-   '<div class="m-b">'+(PLAIN?'<div class="row-f" style="margin-bottom:8px">제품 출처 <div class="seg" role="group" aria-label="제품 출처">'+['FAB','PKG'].map(function(source){return '<button'+A('impsource:'+source)+' aria-pressed="'+(IMP.source===source)+'">'+source+'</button>';}).join('')+'</div></div>':'')+'<textarea id="mi-imp-ta" class="in" autofocus spellcheck="false" placeholder="엑셀에서 범위를 선택해 Ctrl+C → 여기에 Ctrl+V&#10;&#10;머리글(제품·스텝·MI 포인트·모듈·단계·담당·Lot 도착일…)이 있으면 열을 알아서 맞춰요. 열 순서·이름이 달라도 되고, 다음 화면에서 고칠 수 있어요." style="height:210px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;white-space:pre"></textarea>'+
+   '<div class="m-b">'+(PLAIN?'<div class="row-f" style="margin-bottom:8px">제품 출처 <div class="seg" role="group" aria-label="제품 출처">'+['FAB','PKG'].map(function(source){return '<button'+A('impsource:'+source)+' aria-pressed="'+(IMP.source===source)+'">'+source+'</button>';}).join('')+'</div></div>':'')+'<textarea id="mi-imp-ta" class="in" autofocus spellcheck="false" placeholder="엑셀에서 범위를 선택해 Ctrl+C → 여기에 Ctrl+V\x26#10;\x26#10;머리글(제품·스텝·MI 포인트·모듈·단계·담당·Lot 도착일…)이 있으면 열을 알아서 맞춰요. 열 순서·이름이 달라도 되고, 다음 화면에서 고칠 수 있어요." style="height:210px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;white-space:pre"></textarea>'+
    '<div class="t3" style="font-size:11.5px;margin-top8px;margin-top:8px;line-height:1.6">이 브라우저 안에서만 읽고, 확인한 뒤 <b>가져오기</b>를 눌러야 저장돼요. 같은 제품·상세·스텝 코드를 다시 붙여넣으면 겹치지 않고 갱신돼요.</div></div>'+
    '<div class="m-f">'+(cnt?'<button class="btn"'+A('ownermap')+'>담당 계정 맞추기</button><span class="t3" style="font-size:11.5px">지금 가져온 데이터 · '+esc(cnt)+'</span><button class="btn ghost"'+A('impclear')+'>'+(PLAIN?'모두 지우기':'지우고 합성 데모로')+'</button>':(PLAIN?'':'<button class="btn ghost"'+A('impsample')+'>예시로 해 보기</button>'))+'<span class="sp"></span><button class="btn pri"'+A('impnext')+'>다음 · 열 확인</button></div>',function(m){m.style.width='min(720px,94%)';});
   return;

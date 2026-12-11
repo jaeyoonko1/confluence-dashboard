@@ -312,7 +312,7 @@ function journalLine(l,number){
  var depth=Math.min(4,Math.max(0,l.d|0));
  var mark={todo:'☐',done:'☑',star:'★',urg:'!'}[l.m]||(l.b?['•','○','▪'][depth%3]:'');
  if(l.number)mark=number+'.';
- var prefix='&#160;&#160;'.repeat(depth)+(mark?mark+' ':'');
+ var prefix='\x26#160;\x26#160;'.repeat(depth)+(mark?mark+' ':'');
  var content=l.rich?MI_RICH.clean(xmlText(l.rich)):xhtml(l.t);
  if(l.img){
   content=l.img.n?'<ac:image'+(l.img.width?' ac:width="'+Math.min(1600,Math.max(48,Number(l.img.width)||320))+'"':'')+'><ri:attachment ri:filename="'+xhtml(l.img.n)+'"><ri:page ri:space-key="'+xhtml(ST.s.space)+'" ri:content-title="'+xhtml(ST.s.title)+'"/></ri:attachment></ac:image>':'[기기에만 있는 이미지]';if(l.img.caption)content+=' '+xhtml(l.img.caption);
@@ -426,7 +426,7 @@ ST.attach=function(blob,name){var f=new FormData();f.append('file',blob,name);f.
 ST.attUrl=function(name){var pid=ST.s.pid||detectPid();if(!pid)return '';return (ST.s.pid?ST.s.base:detectBase())+'/download/attachments/'+pid+'/'+encodeURIComponent(name);};
 
 /* ── 댓글 (의견 남기기) ── */
-function escH(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function escH(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'\x26amp;','<':'\x26lt;','>':'\x26gt;','"':'\x26quot;'}[c];});}
 ST.esc=escH;
 ST.comment=function(html){
  return http('POST','/rest/api/content',{type:'comment',container:{id:ST.s.pid,type:'page'},body:{storage:{value:html,representation:'storage'}}});
