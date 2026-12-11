@@ -137,29 +137,32 @@ ST.journalVersion=()=>journalVersion;
 async function readJournal(detached,cached){
  var head=cached===undefined?await propGet(keyOf('jr')):await ST.firstProperty(keyOf('jr'),cached&&{n:cached.n,v:cached.manifest||cached.value}),value=head.v;
  if(value&&cached&&head.n===cached.n)value=cached.value;
- else if(value&&value.parts){
-  if(!Number.isSafeInteger(value.parts)||value.parts<1||!/^[a-z0-9-]+$/.test(value.generation))throw new Error('일지 조각 목록 오류');
+ else value=await ST.unpackProperty(keyOf('jr'),value);
+ if(!detached){journalVersion=head.n;previousManifest=head.v&&head.v.parts?head.v:null;}
+ return value;
+}
+ST.unpackProperty=async function(key,value){
+ if(value&&value.parts){
+  if(!Number.isSafeInteger(value.parts)||value.parts<1||!/^[a-z0-9-]+$/.test(value.generation))throw new Error('저장 조각 목록 오류');
   var pieces=[];
   for(var i=0;i<value.parts;i++){
-   var part=await propGet(keyOf('jr')+'.'+value.generation+'.'+i);
-   if(typeof part.v!=='string')throw new Error('일지 조각을 읽지 못했어요 · '+(i+1));
+   var part=await propGet(key+'.'+value.generation+'.'+i);
+   if(typeof part.v!=='string')throw new Error('저장 조각을 읽지 못했어요 · '+(i+1));
    pieces.push(part.v);
   }
   value=JSON.parse(pieces.join(''));
  }
- if(!detached){journalVersion=head.n;previousManifest=head.v&&head.v.parts?head.v:null;}
  return value;
-
-}
-async function writeJournal(value){
- if(journalVersion===undefined)throw new Error('일지를 먼저 다시 불러오세요');
- var key=keyOf('jr'),raw=JSON.stringify(value),head=value,older=previousManifest;
- if(new Blob([raw]).size>28500){
+};
+ST.commitPacked=async function(key,value,version,older,limit){
+ var raw=JSON.stringify(value),head=value;
+ if(new Blob([raw]).size>limit){
   var generation=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(36)).join('-');
   var offset=0,count=0;
   try{while(offset<raw.length){
    var piece=raw.slice(offset,offset+12000);
    while(new Blob([JSON.stringify(piece)]).size>28500)piece=piece.slice(0,Math.ceil(piece.length/2));
+   if(/[\uD800-\uDBFF]$/.test(piece))piece=piece.slice(0,-1);
    await ST.propCommit(key+'.'+generation+'.'+count,piece,0);
    offset+=piece.length;count++;
   }
@@ -167,10 +170,16 @@ async function writeJournal(value){
   head={generation:generation,parts:count};
  }
  var written;
- try{written=await ST.propCommit(key,head,journalVersion);}
+ try{written=await ST.propCommit(key,head,version);}
  catch(e){if(head!==value&&(e.status===409||e.status===400))for(var j=0;j<head.parts;j++)await ST.propDelete(key+'.'+head.generation+'.'+j).catch(err=>console.warn('미사용 일지 조각 정리 실패',err.status));throw e;}
- journalVersion=written.version.number;previousManifest=head.parts?head:null;
+
  if(older)for(var i=0;i<older.parts;i++)ST.propDelete(key+'.'+older.generation+'.'+i).catch(e=>console.warn('이전 일지 조각 정리 실패',e.status));
+ return {n:written.version.number,manifest:head.parts?head:null};
+};
+async function writeJournal(value){
+ if(journalVersion===undefined)throw new Error('일지를 먼저 다시 불러오세요');
+ const result=await ST.commitPacked(keyOf('jr'),value,journalVersion,previousManifest,28500);
+ journalVersion=result.n;previousManifest=result.manifest;
 }
 ST.pull=function(){
  if(ST.s.mode!=='online')return Promise.resolve(false);

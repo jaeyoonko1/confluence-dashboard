@@ -133,7 +133,7 @@ function miScreenSettings(app){
   modal.querySelector('[data-ui="errors"]').hidden=!raw.trim()||!r.errors.length;
   return r;
  }
- const prompts=miScreenPrompts(schema,apply);
+ const prompts=miScreenPrompts(schema,apply,app);
  const screens=miTeamScreens(plain);
  async function fillTeam(node){
   const ready=MI_STORE.s.mode==='checking'?app.connection:Promise.resolve();
@@ -176,7 +176,7 @@ function miScreenSettings(app){
  function open(){
   cancel();app.closePal();const session=dialog;template=prompts.fallback;previewRow=null;
   openModal(app.mh('내 화면 만들기','화면 설정')+'<div class="m-b"><label><input type="checkbox" id="ui-guidance"> 안내 줄이기</label><label>원하는 화면<textarea id="ui-request" class="ta" rows="2" autofocus></textarea></label>'+
-   '<label>추가 지시 (200자)<input id="ui-note" class="ta" maxlength="200"></label><div class="row-f">'+button('prompt','프롬프트 복사')+'<small id="ui-version">기본 틀</small></div>'+
+   '<label>추가 지시 (200자)<input id="ui-note" class="ta" maxlength="200"></label><div class="row-f">'+button('prompt','프롬프트 복사')+'<small id="ui-version">틀 읽는 중</small></div><div id="ui-template"></div>'+
    '<label>JSON 붙여넣기<textarea id="ui-json" class="ta" rows="4" spellcheck="false"></textarea></label>'+
    '<div id="ui-result" role="status" style="white-space:pre-line"></div>'+button('errors','오류 문구 전체 복사')+'<label>팀 화면 설명<input id="ui-description" class="ta" maxlength="200"></label><div id="ui-team"></div></div>'+
    '<div class="m-f">'+(pref('ui.hist',[]).length?button('undo','이전 화면으로'):'')+button('publish','팀에 올리기')+button('preview','미리 보기')+button('apply','나만 적용',true)+'</div>');
@@ -188,8 +188,11 @@ function miScreenSettings(app){
   inspect();
   modal.querySelector('[data-ui="prompt"]').disabled=true;
   const ready=MI_STORE.s.mode==='checking'?app.connection:Promise.resolve();
-  ready.then(()=>prompts.load()).then(t=>{if(session!==dialog||!q('version'))return;template=t;modal.querySelector('[data-ui="prompt"]').disabled=false;q('version').textContent=t.label;
-   if(t.edit){const link=document.createElement('a');link.href=t.edit;link.target='_blank';link.rel='noopener';link.textContent='틀 편집';q('version').append(' · ',link);}});
+  ready.then(()=>prompts.load()).then(state=>{
+   if(session!==dialog||!q('template'))return;
+   prompts.editor(q('template'),state,(active,label)=>{template=active;q('version').textContent=label;});
+   modal.querySelector('[data-ui="prompt"]').disabled=false;
+  }).catch(err=>{if(session===dialog&&q('version'))q('version').textContent='틀 읽기 실패 · '+err.message;});
   ready.then(()=>{if(session===dialog&&q('team')){inspect();fillTeam(q('team'));}});
 
  }
