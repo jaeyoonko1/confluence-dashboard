@@ -117,6 +117,8 @@ function backend(ctx){
   return rows.filter(r=>!hidden.has(r.key));
  }
  async function property(row,value,remove=false){
+  // 제품 페이지(v3)의 제품·스텝은 앱 저장 경로로 쓴다(조각 위치·이전 판·본문 반영을 함께 처리).
+  if(ctx.hosted&&row.key==='mi.data.idx'&&!remove&&(await st.propGet('mi.data.idx')).v?.v===3){await MI_IMPORT.save(st,value,row.version);return;}
   const key=row.key,tag=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),staged=[];
   async function piece(k,v){await write(k,v,0);staged.push(k);}
   let publishing=false;
@@ -197,7 +199,14 @@ function backend(ctx){
   return rows;
  }
  async function list(){
-  const map=await raw(),props=unpack(map),content=await contents(),entities=[];
+  const map=await raw();
+  // 제품 페이지(v3): 스텝 조각은 제품 페이지 속성에 있다. 같은 이름으로 모아 목록과 함께 펼친다.
+  const idx=map.get('mi.data.idx')?.v;
+  if(ctx.hosted&&idx?.v===3)for(const p of idx.prods||[])if(p.page)for(const k of p.chunks||[]){
+   const r=await st.propGetOn(p.page,'mi.data.p.'+k);
+   if(r.n)map.set('mi.data.p.'+k,{n:r.n,v:r.v,remote:p.page});
+  }
+  const props=unpack(map),content=await contents(),entities=[];
   const active=new Map();
   if(ctx.hosted)for(const [key,p] of map){
    const type=routePattern.exec(key)?.[1];

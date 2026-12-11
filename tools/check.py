@@ -99,7 +99,7 @@ if __name__ == "__main__":
         check_preview()
         for script in sorted((ROOT / "tools").glob("check_mod_*.py")):
             output = run([sys.executable, script.relative_to(ROOT)], ROOT)
-            if script.name in {"check_mod_cache.py", "check_mod_perf.py", "check_mod_products_entity.py"}:
+            if script.name in {"check_mod_cache.py", "check_mod_perf.py", "check_mod_products_entity.py", "check_mod_storage42.py"}:
                 print(output.decode("ascii").strip().replace("\r\n", "\n"))
     except (OSError, RuntimeError, Error, UnicodeError) as error:
         sys.exit(str(error))

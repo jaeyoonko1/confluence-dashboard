@@ -265,10 +265,16 @@ const MI_ENTITY = (() => {
   }
   async function readItems(e,rows,heads=new Map()){
    if(!content&&!cache.size&&!heads.size&&rows.length>4)await children(e,heads);
+   const lost=[];
    const pairs=await Promise.all(rows.map(async row=>{
     const [id,page,rev]=row,saved=cache.get(page);
     if(saved?.rev===rev)return [id,saved.value];
-    const h=heads.get(page)||(await get(page,headKey(e))).v;
+    // Confluence에서 항목 페이지를 지우거나 권한을 막으면 그 항목만 건너뛴다(유형 전체가 안 열리던 문제).
+    let h=heads.get(page);
+    if(!h){
+     try{h=(await get(page,headKey(e))).v;}catch(err){if(err.status!==403&&err.status!==404)throw err;}
+     if(!h&&!row[6]){lost.push(id);return [id,undefined];}
+    }
     if(!h||h.rev!==rev||h.id!==id||h.deleted!==row[6])throw Error('항목 버전이 달라요 · '+id);
     const value=h.deleted?undefined:await unpack(page,h.current);
     if(value!==undefined&&JSON.parse(value).id!==id)throw Error('항목 키 오류 · '+id);
@@ -276,6 +282,7 @@ const MI_ENTITY = (() => {
     if(h.drawn!==rev)schedule(e,page);
     return [id,value];
    }));
+   if(lost.length)notice(label+' 항목 '+lost.length+'건을 읽지 못해 건너뛰었어요(페이지 삭제·권한 제한) · '+lost.slice(0,3).join(', '));
    return new Map(pairs.filter(pair=>pair[1]!==undefined));
   }
   // CAS로 선점한 일괄 변경만 공개한다. 작성 탭이 닫히면 다음 독자가 같은 작업을 마친다.

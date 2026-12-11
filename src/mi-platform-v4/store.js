@@ -79,6 +79,20 @@ ST.propCommit=function(key,value,version){
 };
 ST.propDelete=function(key){return http('DELETE','/rest/api/content/'+ST.s.pid+'/property/'+key);};
 ST.propGet=propGet;ST.propPut=propPut;
+/* 다른 페이지(제품 페이지 등)의 속성. page 가 비면 앱 페이지. */
+ST.propGetOn=function(page,key){
+ if(!page||String(page)===String(ST.s.pid))return propGet(key);
+ return http('GET','/rest/api/content/'+page+'/property/'+key).then(function(j){return{v:j.value,n:j.version.number};}).catch(function(e){if(e.status===404)return{v:null,n:0};throw e;});
+};
+ST.propCommitOn=function(page,key,value,version){
+ if(!page||String(page)===String(ST.s.pid))return ST.propCommit(key,value,version);
+ var path='/rest/api/content/'+page+'/property';
+ return version?http('PUT',path+'/'+key,{key:key,value:value,version:{number:version+1}}):http('POST',path,{key:key,value:value});
+};
+ST.propDeleteOn=function(page,key){
+ if(!page||String(page)===String(ST.s.pid))return ST.propDelete(key);
+ return http('DELETE','/rest/api/content/'+page+'/property/'+key);
+};
 var initialProperties=new Map();
 ST.firstProperty=async function(key,copy){
  const meta=initialProperties.get(key);initialProperties.delete(key);

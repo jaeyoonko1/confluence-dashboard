@@ -1790,14 +1790,27 @@ function connModal(){
 function entityTools(){
  openModal(mh('모듈 저장 전환')+'<div class="m-b"><label>유형 <select class="in" data-entity-type>'+
   Object.entries({...MI_ENTITY.types,requests:'요청',products:'제품·스텝'}).map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join('')+
-  '</select></label><p>기존 값을 항목 페이지에 복사하고 검증한 뒤 전환합니다. 중단되면 다시 눌러 이어갈 수 있습니다.</p>'+
+  '</select></label><p>기존 값을 항목 페이지(제품·스텝은 제품마다 페이지 1개)에 복사하고 검증한 뒤 전환합니다. 중단되면 다시 눌러 이어갈 수 있습니다.</p>'+
   '<button class="btn pri" data-entity-op="run">전환 · 이어서</button> <button class="btn" data-entity-op="rollback">전환 전 원본 사용</button>'+
   '<p><label>항목 키 <input class="in" data-entity-key></label> <button class="btn" data-entity-op="restore">항목 직전 값 복원</button></p>'+
+  '<p><button class="btn" data-entity-op="purge">보관 페이지 정리</button> <span class="t3">제품 페이지 전환 2주 뒤, 옛 스텝 항목·활동 이력 페이지를 휴지통으로 보냅니다.</span></p>'+
   '<output role="status" aria-live="polite"></output></div>',dialog=>{
    const select=dialog.querySelector("select"),status=dialog.querySelector("output");
    dialog.querySelectorAll('[data-entity-op]').forEach(button=>button.onclick=async()=>{
     const op=button.dataset.entityOp,key=dialog.querySelector('[data-entity-key]').value;
-    if(op==='rollback'&&!confirm('전환 당시의 기존 속성을 다시 사용합니다. 전환 후 변경은 항목 페이지에 보관됩니다. 계속할까요?'))return;
+    if(op==='purge'){
+     status.textContent='보관 페이지 확인 중…';
+     try{
+      const info=await MI_PRODUCT_PAGES.archived(MI_STORE);
+      if(!info.count){status.textContent='정리할 보관 페이지가 없어요.';return;}
+      if(info.waitDays>0){status.textContent='보관 페이지 '+info.count+'개 · '+info.waitDays+'일 뒤(전환 2주 후) 정리할 수 있어요.';return;}
+      if(!confirm('보관 페이지 '+info.count+'개('+info.groups.map(g=>g.label+' '+g.pages.length).join(', ')+')를 휴지통으로 보낼까요? 공간 휴지통에서 되살릴 수 있어요.'))return;
+      const n=await MI_PRODUCT_PAGES.purge(MI_STORE,(d,t)=>{status.textContent='휴지통으로 '+d+' / '+t;});
+      status.textContent='보관 페이지 '+n+'개를 휴지통으로 보냈어요.';
+     }catch(e){status.textContent=e.message;}
+     return;
+    }
+    if(op==='rollback'&&!confirm(select.value==='products'?'제품·스텝의 지금 값을 앱 페이지 속성에 다시 써서 그 방식으로 고정합니다. 제품 페이지는 남습니다. 계속할까요?':'전환 당시의 기존 속성을 다시 사용합니다. 전환 후 변경은 항목 페이지에 보관됩니다. 계속할까요?'))return;
     if(op==='restore'&&(!key||!confirm('이 항목을 직전 값으로 복원할까요?')))return;
     const controls=dialog.querySelectorAll('input,select,[data-entity-op]');
     controls.forEach(el=>el.disabled=true);

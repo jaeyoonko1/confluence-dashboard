@@ -2,6 +2,8 @@
    엑셀에서 범위를 복사(Ctrl+C)해 붙여넣으면 탭 구분 텍스트(TSV)로 들어옵니다. 정해진 양식은 없고,
    머리글·값을 보고 열을 추정한 뒤 사람이 고칩니다. 이 파일은 화면 없이 계산만 합니다 (화면은 app.js).
    저장: 앱 페이지 속성 mi.data.idx(목록) + mi.data.p.<제품키>(스텝, UTF-8 크기에 따라 조각으로 분할) — 모두가 같이 보는 값.
+   v3(12/11 재검토): 제품 1개 = 제품 페이지 1개. 스텝 조각은 그 제품 페이지의 속성, 본문은 읽기용 표(product-pages.js).
+   색인의 제품 행에 page 가 있으면 그 페이지에서 조각을 읽는다. 없으면 앱 페이지(v2).
    연결이 없으면 브라우저 localStorage(mi4.data). 열 짝 맞춤은 사람별로 mi4.impmap 에 기억. */
 var MI_IMPORT=(function(){
 'use strict';
@@ -288,7 +290,7 @@ async function copySteps(ST,p,fresh=false){
  var rows=[];
  for(var k of chunkKeys(p)){
   var cached=!fresh&&chunkCache.get(cacheKey(ST,k));
-  var value=cached?JSON.parse(cached):(await ST.propGet('mi.data.p.'+k)).v;
+  var value=cached?JSON.parse(cached):(await ST.propGetOn(p.page,'mi.data.p.'+k)).v;
   if(!value||!Array.isArray(value.s))throw Error('스텝 조각을 읽지 못했어요 · '+k);
   if(!cached)chunkCache.set(cacheKey(ST,k),JSON.stringify(value));
   rows.push(...value.s);
@@ -297,10 +299,10 @@ async function copySteps(ST,p,fresh=false){
 }
 async function fromHead(ST,head,fresh=false){
  if(!head.v)return empty();
- var {retained,...source}=head.v;
+ var {retained,list,gone,...source}=head.v;
  var data={...source,seq:source.seq||0,mods:source.mods||DEF_MODS.slice(),prods:[]};
  for(var p of head.v.prods){
-  var {parts,chunks,...fields}=p;
+  var {parts,chunks,page,...fields}=p;
   data.prods.push({...fields,steps:await copySteps(ST,p,fresh)});
  }
  return migrate(data);
@@ -381,6 +383,8 @@ async function saveEntity(ST,data,head,expectedVersion){
  try{MI_HISTORY.products(remote,next);}catch(e){MI_HISTORY.fail(e);}
  return result;
 }
+// 제품 저장 전환: 옛 형식(앱 페이지 조각 v2 · 스텝마다 항목 페이지)을 제품 페이지(v3)로 옮긴다.
+// 새로 만드는 페이지는 제품 목록 1개 + 제품 수만큼이다. 항목 페이지 형식이면 그 제품 페이지를 그대로 다시 쓴다(생성 0).
 function migration(ST){
  const repo=MI_STEP_PAGES.repo(ST);
  return {
@@ -388,54 +392,78 @@ function migration(ST){
    if(migrationTask)return migrationTask;
    migrationTask=(async()=>{
     const head=await ST.propGet('mi.data.idx');
-    if(head.v?.entity)return automatic?0:repo.resumeReport();
-    if(!head.v?.prods?.length||(automatic&&await MI_STEP_PAGES.retained(ST,head.v)))return 0;
-    const data=await fromHead(ST,head,true),items=MI_STEP_PAGES.encode(data);
-    const check=MI_STEP_PAGES.decode(items);
-    const canonical=(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v;
-    if(JSON.stringify(check,canonical)!==JSON.stringify(data,canonical))throw Error('제품 값·순서 검증 실패');
-    const links=await MI_STEP_PAGES.legacyMirrors(ST,data);
-    const count=await repo.migrate({n:head.n,head:head.v,items,adopt:MI_STEP_PAGES.adopter(links)},progress);
-    const done=await ST.propGet('mi.data.idx');
-    if(done.v?.entity?.epoch===String(head.n+1)&&done.v.entity.seq===0&&localVersion===head.n&&!draftAncestor){
-     try{localSet(data,done.n);}catch(e){console.warn('전환 후 제품 캐시 저장 실패',e.name);}
+    if(head.v?.v===3||!head.v)return 0;
+    if(head.v.entity){
+     if(head.v.entity.tx||head.v.entity.needsReport)await repo.settled();
+     const fresh=await ST.propGet('mi.data.idx');
+     if(!fresh.v?.entity)return 0;
+     const view=await entityView(ST,fresh),data=MI_STEP_PAGES.decode(view.items);
+     const pages=new Map();
+     for(const [id,page] of view.pages)if(id.startsWith('p:'))pages.set(decodeURIComponent(id.slice(2)),String(page));
+     progress(0,data.prods.length);
+     await save(ST,data,fresh.n,true,{adopt:{list:String(fresh.v.entity.list),pages,archive:fresh.v},progress});
+     return data.prods.length;
     }
-    return count;
+    if(!head.v.prods?.length||(automatic&&await MI_STEP_PAGES.retained(ST,head.v)))return 0;
+    // 제품 행마다 페이지 ID가 붙으므로 목록이 한도에 가까우면 옮기지 않는다(페이지도 만들지 않음).
+    if(bytes(head.v)+head.v.prods.length*40+80>32768)throw Object.assign(Error('제품 목록이 32KB 한도에 가까워 제품 페이지로 옮기지 못했어요'),{status:413});
+    const data=await fromHead(ST,head,true);
+    progress(0,data.prods.length);
+    await save(ST,data,head.n,true,{migrate:true,progress});
+    return data.prods.length;
    })().finally(()=>{migrationTask=null;});
    return migrationTask;
   },
+  // 전환 전 원본 사용 = 지금 값을 앱 페이지 조각(v2)으로 다시 써서 고정한다. 전환 후 편집을 잃지 않는다.
   async rollback(){
-   const head=await repo.settled();
+   const head=await ST.propGet('mi.data.idx');
    if(head.v?.entity)return repo.rollback();
+   if(head.v?.v===3){
+    const data=await fromHead(ST,head,true);
+    await save(ST,data,head.n,true,{legacy:true});
+    return;
+   }
    if(head.v?.prods&&!head.v.retained)await ST.propCommit('mi.data.idx',await MI_STEP_PAGES.retainOriginal(ST,head.v),head.n);
   },
-  restore:key=>repo.restore(key)
+  async restore(key){
+   const head=await ST.propGet('mi.data.idx');
+   if(head.v?.entity)return repo.restore(key);
+   const data=await fromHead(ST,head,true);
+   const next=await MI_PRODUCT_PAGES.restore(ST,head.v,data,key);
+   return save(ST,next,head.n,true);
+  }
  };
 }
 function scheduleMigration(ST,delay=500){
- if(ST.s.mode!=='online'||!ST.s.productWritable||!editHead?.v?.prods?.length||editHead.v.retained||ST.s.reloading)return;
+ const v=editHead?.v;
+ if(ST.s.mode!=='online'||!ST.s.productWritable||!v||v.v===3||v.retained||ST.s.reloading)return;
+ if(!v.entity&&!v.prods?.length)return;
  clearTimeout(migrationTimer);
  migrationTimer=setTimeout(()=>{
   const run=async()=>{
    if(ST.s.reloading||ST.s.writeDenied?.prop||ST.s.writeDenied?.page)return;
    const status=m=>{ST.s.productMigration=m;ST.notify();};
    try{
-    const n=await migration(ST).run((done,total)=>{if(done===0||done===total||done%25===0)status('제품 전환 '+done+'/'+total);},true);
-    if(n)status('제품 전환 완료');
-   }catch(e){status('제품 전환 대기 · '+e.message);if(e.status!==403)scheduleMigration(ST,Math.min(delay*4,60000));}
+    const n=await migration(ST).run((done,total)=>status('제품 페이지 전환 '+done+'/'+total),true);
+    if(n)status('제품 페이지 전환 완료');
+   }catch(e){status('제품 전환 대기 · '+e.message);if(e.status!==403&&e.status!==413)scheduleMigration(ST,Math.min(delay*4,60000));}
   };
   if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:2500});else setTimeout(run,0);
  },delay);
 }
-async function save(ST,data,expectedVersion,retried){
+async function save(ST,data,expectedVersion,retried,opts){
+ opts=opts||{};
  if(ST.s.mode!=='online'){localEdit(data);return 'local';}
  var idx={...data,v:2,prods:[]},jobs=[],sizes=[];
+ delete idx.list;delete idx.gone;
  var previous=await ST.propGet('mi.data.idx');
  if(expectedVersion!==undefined&&previous.n!==expectedVersion)throw Error('제품 목록이 변경됐어요. 새로고침 후 다시 시도해 주세요');
- if(previous.v?.entity)return saveEntity(ST,data,previous,expectedVersion);
- if(editHead?.v?.entity)throw Error('제품 원본 사용으로 경로가 바뀌었어요. 새로고침해 주세요');
- const keepOriginal=await MI_STEP_PAGES.retained(ST,previous.v);
- // 전체 비우기 후 새 제품이 보존된 사본의 고정 키를 재사용하지 않게 한다.
+ if(previous.v?.entity&&!opts.adopt)return saveEntity(ST,data,previous,expectedVersion);
+ if(editHead?.v?.entity&&!opts.adopt)throw Error('제품 원본 사용으로 경로가 바뀌었어요. 새로고침해 주세요');
+ const keepOriginal=!opts.adopt&&!opts.migrate&&await MI_STEP_PAGES.retained(ST,previous.v);
+ // 제품 페이지(v3)를 쓰는 경우: 이미 v3이거나 전환 중. '전환 전 원본 사용'이면 앱 페이지(v2)에 둔다.
+ const paged=!opts.legacy&&!keepOriginal&&(previous.v?.v===3||!!opts.migrate||!!opts.adopt);
+ const prevRows=previous.v?.prods||[];
  if(!data.prods.length)idx.seq=Math.max(idx.seq,previous.v?.seq||0);
  var submitted=data;
  if(expectedVersion===undefined&&(draftAncestor||(editHead&&editHead.n!==previous.n))){
@@ -443,6 +471,16 @@ async function save(ST,data,expectedVersion,retried){
   idx.seq=data.seq;idx.mods=data.mods;
  }
  var stamp=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+ var list=null,gone=[];
+ if(paged){
+  list=previous.v?.list||opts.adopt?.list||await MI_PRODUCT_PAGES.ensureList(ST,opts.adopt?.list);
+  idx.v=3;idx.list=list;
+  const keys=new Set(data.prods.map(p=>p.key));
+  gone=[...prevRows.filter(o=>o.page&&!keys.has(o.key)).map(o=>({key:o.key,id:o.id,page:o.page})),
+   ...(previous.v?.gone||[]).filter(g=>!keys.has(g.key)&&!prevRows.some(o=>o.key===g.key))].slice(0,30);
+  if(gone.length)idx.gone=gone;
+ }
+ var done=0;
  for(var p of data.prods){
   var parts=[[]],size=bytes({s:[]});
   for(var step of p.steps){
@@ -451,24 +489,44 @@ async function save(ST,data,expectedVersion,retried){
    if(size+n>CH&&parts[parts.length-1].length){parts.push([]);size=bytes({s:[]});}
    parts[parts.length-1].push(step);size+=n;
   }
-  var prior=previous.v&&previous.v.prods.find(function(old){return old.key===p.key;});
+  var prior=prevRows.find(function(old){return old.key===p.key;});
+  var page=null;
+  if(paged){
+   page=prior?.page||opts.adopt?.pages?.get(p.key)||(previous.v?.gone||[]).find(g=>g.key===p.key)?.page||
+    await MI_PRODUCT_PAGES.ensurePage(ST,list,p);
+   page=String(page);
+  }
+  var samePage=(prior?.page||null)===(page||null);
   var keys=[];
   for(var i=0;i<parts.length;i++){
-   var oldKey=prior&&(prior.chunks?prior.chunks[i]:i<(prior.parts||1)?p.key+(i?'.'+i:''):null);
+   var oldKey=samePage&&prior&&(prior.chunks?prior.chunks[i]:i<(prior.parts||1)?p.key+(i?'.'+i:''):null);
    var value={s:parts[i]};
    if(oldKey&&chunkCache.get(cacheKey(ST,oldKey))===JSON.stringify(value)){keys.push(oldKey);continue;}
    var chunk=p.key+'.'+stamp+'.'+i;
-   keys.push(chunk);jobs.push([chunk,value]);
+   keys.push(chunk);jobs.push([chunk,value,page]);
   }
-  var {steps,...fields}=p;idx.prods.push({...fields,chunks:keys});
+  var {steps,page:_page,...fields}=p;idx.prods.push({...fields,chunks:keys,...(page?{page}:{})});
   sizes.push(parts.map(rows=>rows.length));
+  if(opts.progress)opts.progress(++done,data.prods.length);
  }
  if(bytes(idx)>32768)throw new Error('제품·상세 목록이 속성 한도 32KB를 넘어요');
- if(keepOriginal)idx=await MI_STEP_PAGES.retainOriginal(ST,idx);
- var priorRows=MI_HISTORY.priorProducts(previous.v,k=>chunkCache.get(cacheKey(ST,k)),k=>ST.propGet('mi.data.p.'+k),chunkKeys);
+ if(keepOriginal||opts.legacy)idx=await MI_STEP_PAGES.retainOriginal(ST,idx);
+ var priorRows=opts.adopt?Promise.resolve(null):MI_HISTORY.priorProducts(previous.v,k=>chunkCache.get(cacheKey(ST,k)),(k,row)=>ST.propGetOn(row?.page,'mi.data.p.'+k),chunkKeys);
  var staged=[],publishing=false;
  try{
-  for(var job of jobs){await ST.propPut('mi.data.p.'+job[0],job[1]);staged.push(job[0]);}
+  for(var job of jobs){
+   // 새 조각 이름은 매번 고유하므로 바로 만든다(조회 왕복 없음). 이미 있으면 덮어쓴다.
+   await ST.propCommitOn(job[2],'mi.data.p.'+job[0],job[1],0).catch(e=>{if(e.status===409||e.status===400)return ST.propGetOn(job[2],'mi.data.p.'+job[0]).then(c=>ST.propCommitOn(job[2],'mi.data.p.'+job[0],job[1],c.n));throw e;});
+   staged.push(job);
+  }
+  if(opts.migrate||opts.adopt){
+   // 전환은 옮긴 조각을 다시 읽어 값이 같은지 확인한 뒤에만 공개한다.
+   for(var job of jobs){
+    var back=(await ST.propGetOn(job[2],'mi.data.p.'+job[0])).v;
+    if(JSON.stringify(back)!==JSON.stringify(job[1]))throw Error('제품 전환 값 검증 실패 · '+job[0]);
+   }
+   if(opts.adopt)await ST.propPut('mi.data.archive',{entity:opts.adopt.archive,at:Date.now()});
+  }
   publishing=true;var published=await ST.propCommit('mi.data.idx',idx,previous.n);
   committed.set(data,{version:published&&published.version?published.version.number:0,parts:sizes});
   editHead={v:structuredClone(idx),n:published?.version?.number||previous.n+1};
@@ -477,19 +535,27 @@ async function save(ST,data,expectedVersion,retried){
  }catch(e){
   // 응답이 끊겨 목록 교체 여부가 불명확하면 참조 중일 수 있는 조각은 보존한다.
   if(!publishing||[400,401,403,409,413].includes(e.status)){
-   var cleaned=await Promise.allSettled(staged.map(function(k){return ST.propDelete('mi.data.p.'+k);}));
+   var cleaned=await Promise.allSettled(staged.map(function(j){return ST.propDeleteOn(j[2],'mi.data.p.'+j[0]);}));
    if(cleaned.some(function(r){return r.status==='rejected';}))throw new Error(e.message+' · 임시 조각 정리 실패');
    if(publishing&&!retried&&expectedVersion===undefined&&editHead&&[400,409].includes(e.status)
-     &&(await ST.propGet('mi.data.idx')).n!==previous.n)return save(ST,submitted,undefined,true);
+     &&(await ST.propGet('mi.data.idx')).n!==previous.n)return save(ST,submitted,undefined,true,opts);
   }
   throw e;
  }
  priorRows.then(old=>{if(old)MI_HISTORY.products(old,data);}).catch(MI_HISTORY.fail);
  jobs.forEach(function(job){chunkCache.set(cacheKey(ST,job[0]),JSON.stringify(job[1]));});
- // 목록 교체 후 참조가 끝난 조각만 정리한다.
+ if(paged){
+  // 제품 페이지: 이전 판 3개를 복원용으로 남기고, 본문 표를 다시 그린다. 옛 앱 페이지 조각(v2)은 지운다.
+  const after=MI_PRODUCT_PAGES.after(ST,previous.v,idx,data,{adopt:opts.adopt,migrate:opts.migrate});
+  if(opts.migrate||opts.adopt)await after;
+  else after.catch(e=>{ST.s.productMigration='제품 페이지 반영 대기 · '+e.message;ST.notify();});
+  return data===submitted?'online':data;
+ }
+ // 목록 교체 후 참조가 끝난 조각만 정리한다. 제품 페이지에 있는 조각(되돌리기 전 v3)은 복원용으로 남긴다.
  var retained=new Set(idx.prods.flatMap(function(p){return p.chunks;}));
- for(var old of (previous.v||{}).prods||[]){
-  for(var k of chunkKeys(old))if(!keepOriginal&&!retained.has(k)){
+ for(var old of prevRows){
+  if(old.page)continue;
+  for(var k of chunkKeys(old))if(!keepOriginal&&!opts.legacy&&!retained.has(k)){
    chunkCache.delete(cacheKey(ST,k));
    try{await ST.propDelete('mi.data.p.'+k);}catch(e){if(e.status!==404)throw new Error('제품 저장 완료 · 이전 조각 정리 실패 · '+e.message);}
   }
@@ -523,7 +589,7 @@ async function load(ST,useCache,restoreDraft){
   if(useCache&&localData&&head.n===localVersion&&Array.isArray(localParts)&&idx.prods.length===localData.prods.length&&idx.prods.every((p,i)=>p.key===localData.prods[i].key&&Array.isArray(localParts[i])&&localParts[i].length===chunkKeys(p).length)){
    // 다음 편집에서도 변경되지 않은 조각을 그대로 참조할 수 있게 원본 경계를 복원한다.
    idx.prods.forEach(function(p,i){
-    if(!p.chunks||idx.v!==2)return;
+    if(!p.chunks||(idx.v!==2&&idx.v!==3))return;
     var start=0,rows=localData.prods[i].steps;
     chunkKeys(p).forEach(function(k,j){
      var count=localParts[i][j];
@@ -532,9 +598,10 @@ async function load(ST,useCache,restoreDraft){
    });
    cleanBase=structuredClone(localData);return localData;
   }
-  var {retained,...source}=idx;
+  var {retained,list,gone,...source}=idx;
   var data={...source,seq:idx.seq||0,mods:idx.mods||DEF_MODS.slice(),prods:[]};
-  var keys=idx.prods.flatMap(chunkKeys),pieces=new Map();
+  var keys=idx.prods.flatMap(chunkKeys),pieces=new Map(),owner=new Map();
+  idx.prods.forEach(p=>chunkKeys(p).forEach(k=>owner.set(k,p.page)));
   // 게시 시 매번 새 이름을 받는 세대 조각만 색인 변경을 넘어 재사용한다.
   if(useCache&&localChunks&&localParts&&localData){
    const needed=new Set(keys);
@@ -553,12 +620,12 @@ async function load(ST,useCache,restoreDraft){
   }
   for(var i=0;i<keys.length;i+=6){
    await Promise.all(keys.slice(i,i+6).map(async function(k){
-    var value=(await ST.propGet('mi.data.p.'+k)).v;
+    var value=(await ST.propGetOn(owner.get(k),'mi.data.p.'+k)).v;
     if(!value||!Array.isArray(value.s))throw new Error('스텝 조각을 읽지 못했어요 · '+k);
     chunkCache.set(cacheKey(ST,k),JSON.stringify(value));pieces.set(k,value.s);
    }));
   }
-  data.prods=idx.prods.map(function(p){var {chunks,parts,...fields}=p;return {...fields,steps:chunkKeys(p).flatMap(k=>pieces.get(k))};});
+  data.prods=idx.prods.map(function(p){var {chunks,parts,page,...fields}=p;return {...fields,steps:chunkKeys(p).flatMap(k=>pieces.get(k))};});
   migrate(data);
   if(useCache&&!restoreDraft){
    var parts=idx.prods.map(p=>chunkKeys(p).map(k=>pieces.get(k).length));

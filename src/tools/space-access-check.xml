@@ -1,5 +1,5 @@
-<ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- Thermal MI 조회 확인용 (읽기 전용 · GET 만 사용 · 다른 앱과 무관한 단독 매크로) -->
-<div id="tm" aria-label="Thermal MI 조회 확인">
+<ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 공간 조회 확인용 (읽기 전용 · GET 만 사용 · 다른 앱과 무관한 단독 매크로) -->
+<div id="tm" aria-label="MI 공간 조회 확인">
 <style>
 #tm{--bg:#fff;--surface:#f6f6f8;--text:#1d1d1f;--text-2:#4a4a4f;--text-3:#86868b;--sep:rgba(0,0,0,.1);--ok:#1e8a3c;--okbg:rgba(52,199,89,.14);--bad:#d70015;--badbg:rgba(255,59,48,.12);--warn:#c25d00;--warnbg:rgba(255,149,0,.14);--blue:#0066d6;
  font:13px/1.45 -apple-system,"Segoe UI","Malgun Gothic",system-ui,sans-serif;color:var(--text);background:var(--bg);padding:12px;border-radius:10px;max-width:960px}
@@ -24,7 +24,7 @@
 #tm .row.open pre{display:block}
 #tm .url{color:var(--text-3);font:11px Consolas,monospace;margin:2px 0 0 52px;word-break:break-all}
 </style>
-<h3>Thermal MI 조회 확인</h3>
+<h3>MI 공간 조회 확인</h3>
 <div class="sub">이 페이지에서 REST 로 아래 항목을 읽을 수 있는지 확인합니다. 읽기 전용(GET)이며 아무것도 저장하지 않습니다. 행을 누르면 응답 일부가 펼쳐집니다.</div>
 <div class="bar">
 <label>스페이스 키<input id="tm-space" value="" size="12" placeholder="스페이스 키"></label>
@@ -54,6 +54,9 @@ function checks(sp,pg){
  {n:'페이지 본문(view)',u:c+'?expand=body.view',f:function(j){var b=j.body&&j.body.view?j.body.view.value:'';return '렌더 본문 '+b.length+'자';}},
  {n:'페이지 이력',u:c+'/history',f:function(j){return '작성 '+(j.createdBy?j.createdBy.displayName:'?')+' '+(j.createdDate||'')+' · 최근판 '+(j.lastUpdated?j.lastUpdated.when:'?');}},
  {n:'하위 페이지(직속)',u:c+'/child/page?limit=50',f:function(j){return list(j,'직속');}},
+ {n:'하위 페이지 + 속성 1개 펼치기 (제품 페이지 읽기 방식)',u:c+'/child/page?expand=metadata.properties.mi.prod&limit=5',f:function(j){return list(j,'직속');}},
+ {n:'공간 지켜보기(나) · 켜져 있으면 이 공간에 페이지가 생길 때 메일을 받음',u:base+'/rest/api/user/watch/space/'+q(sp),f:function(j){return j.watching?'지켜보는 중':'지켜보지 않음';}},
+ {n:'이 페이지 지켜보기(나)',u:base+'/rest/api/user/watch/content/'+pg,f:function(j){return j.watching?'지켜보는 중':'지켜보지 않음';}},
  {n:'하위 페이지(전체, child 반복 조회 · 최대 4단계/200건)',u:c+'/child/page (재귀)',walk:true,f:function(j){return list(j,'전체')+' · 최대 깊이 '+j.depth;}},
  {n:'CQL: 이 페이지 하위 전체',u:base+'/rest/api/content/search?cql='+q('ancestor='+pg+' and type=page')+AMP+'limit=100',f:function(j){return list(j,'CQL');}},
  {n:'CQL: 스페이스 최근 수정 페이지',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and type=page order by lastmodified desc')+AMP+'limit=10',f:function(j){return list(j,'최근');}},
@@ -63,7 +66,7 @@ function checks(sp,pg){
  {n:'페이지 속성(content property)',u:c+'/property?limit=50',f:function(j){return list(j,'속성');}},
  {n:'댓글',u:c+'/child/comment?limit=20',f:function(j){return list(j,'댓글');}},
  {n:'조회·편집 제한',u:c+'/restriction/byOperation',f:function(j){var k=[];for(var o in j){if(o.charAt(0)==='_')continue;var r=j[o]&&j[o].restrictions;k.push(o+':'+(r?((r.user&&r.user.size)||0)+'명/'+((r.group&&r.group.size)||0)+'그룹':'-'));}return k.join(' · ')||'제한 정보 없음';}},
- {n:'CQL: 본문 텍스트 검색',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and type=page and text ~ "Thermal"')+AMP+'limit=10',f:function(j){return list(j,'검색');}}
+ {n:'CQL: 본문 텍스트 검색',u:base+'/rest/api/content/search?cql='+q('space="'+sp+'" and type=page and text ~ "MI"')+AMP+'limit=10',f:function(j){return list(j,'검색');}}
  ];
 }
 function get(url,cb){
@@ -124,7 +127,7 @@ function run(){
  next();
 }
 function copy(){
- var s='Thermal MI 조회 확인 '+new Date().toLocaleString()+'\n'+document.getElementById('tm-sum').textContent+'\n\n'+results.join('\n\n');
+ var s='MI 공간 조회 확인 '+new Date().toLocaleString()+'\n'+document.getElementById('tm-sum').textContent+'\n\n'+results.join('\n\n');
  var done=function(){var b=document.getElementById('tm-copy');b.textContent='복사됨';setTimeout(function(){b.textContent='결과 복사';},1500);};
  var fb=function(){var t=document.createElement('textarea');t.value=s;document.body.appendChild(t);t.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(t);};
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(done,fb);}else fb();

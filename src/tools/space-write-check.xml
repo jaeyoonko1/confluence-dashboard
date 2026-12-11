@@ -129,6 +129,23 @@ function runAll(){
  });
  seq.push(function(n){if(!A.att){n(true);return;}step('첨부 목록 확인','GET','/rest/api/content/'+A.id+'/child/attachment',null,[200],function(j){return (j.results||[]).length+'개 · '+(j.results&&j.results[0]?j.results[0].title:'');},function(){n(true);});});
  seq.push(function(n){if(!A.att){n(true);return;}step('첨부 삭제','DELETE','/rest/api/content/'+A.att,null,[204,200],null,function(){n(true);});});
+ // 코드 첨부 로더(결정 H) 가능 여부: .js 첨부를 script 로 불러 실행되는지, 응답 머리글이 무엇인지 기록한다.
+ seq.push(function(n){
+  var fd;try{fd=new FormData();fd.append('file',new Blob(['window.__miWcJs=(window.__miWcJs||0)+1;'],{type:'application/javascript'}),'wc.js');fd.append('minorEdit','true');}catch(e){n(true);return;}
+  step('JS 첨부 업로드 (wc.js)','POST','/rest/api/content/'+A.id+'/child/attachment',fd,[200],function(j){var r=j.results&&j.results[0];A.js=r&&r.id;A.jsUrl=r&&r._links&&r._links.download;return '#'+A.js;},function(ok){
+   if(!ok||!A.jsUrl){n(true);return;}
+   var url=base+A.jsUrl,t0=Date.now();
+   fetch(url,{credentials:'same-origin'}).then(function(res){
+    var h='Content-Type '+(res.headers.get('Content-Type')||'-')+' · nosniff '+(res.headers.get('X-Content-Type-Options')||'-')+' · Disposition '+(res.headers.get('Content-Disposition')||'-');
+    var s=document.createElement('script');window.__miWcJs=0;
+    s.onload=function(){rec('JS 첨부를 script 로 실행',window.__miWcJs?'ok':'warn',res.status,Date.now()-t0,(window.__miWcJs?'실행됨 → 코드 첨부 로더 가능 · ':'불러왔지만 실행 안 됨 · ')+h,'GET '+A.jsUrl);s.remove();n(true);};
+    s.onerror=function(){rec('JS 첨부를 script 로 실행','warn',res.status,Date.now()-t0,'차단됨 → 코드는 지금처럼 매크로 안에 둠 · '+h,'GET '+A.jsUrl);s.remove();n(true);};
+    s.src=url;document.head.appendChild(s);
+   }).catch(function(e){rec('JS 첨부 내려받기','warn',0,0,e.message);n(true);});
+  },'warn');
+ });
+ seq.push(function(n){if(!A.js){n(true);return;}step('JS 첨부 삭제','DELETE','/rest/api/content/'+A.js,null,[204,200],null,function(){n(true);});});
+
  var i=0;
  function go(){
   if(i>=seq.length){grp('6. 정리(삭제)');cleanup(function(){finish();});return;}

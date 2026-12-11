@@ -21,7 +21,7 @@ def read_storage(api, page_id):
 
 def main():
     api = Rest()
-    for path in [APP, *sorted((REPO / "src/tools").glob("thermal-mi-*-check.xml"))]:
+    for path in [APP, *sorted((REPO / "src/tools").glob("space-*-check.xml"))]:
         source = path.read_text(encoding="utf-8")
         page_id = put_page(api, path.stem, source)
         print(f"{path.name}  {URL}/pages/viewpage.action?pageId={page_id}")

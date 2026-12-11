@@ -50,7 +50,7 @@ var MI_HISTORY=(function(){
  }
  function products(before,after){safe(()=>compare(before?.prods,after?.prods,'key',(a,b)=>{
   const p=b||a;
-  const meta=x=>{if(!x)return null;const {key,steps,chunks,parts,...data}=x;return data;};
+  const meta=x=>{if(!x)return null;const {key,steps,chunks,parts,page,...data}=x;return data;};
   collect('제품',p.id,p.key,meta(a),meta(b));
   compare(a?.steps,b?.steps,'key',(x,y)=>{
    const s=y||x;
@@ -104,7 +104,7 @@ var MI_HISTORY=(function(){
   try{
    const prods=await Promise.all((head?.prods||[]).map(async p=>{
     const parts=await Promise.all(keys(p).map(async k=>{
-     const raw=cached(k);return raw?JSON.parse(raw):(await fetchPart(k)).v;
+     const raw=cached(k);return raw?JSON.parse(raw):(await fetchPart(k,p)).v;
     }));
     return {...p,steps:parts.flatMap(v=>v.s)};
    }));
@@ -190,7 +190,7 @@ var MI_HISTORY=(function(){
    const items=await all(route.v),seg=items.length?await put(items):null;
    const archive='mi.entity.legacy.history.'+route.v.entity.epoch;
    try{await write(archive,route.v,0);}catch(e){if(!conflict(e))throw e;}
-   try{await write(key,{v:3,segs:seg?[seg]:[],archive},route.n);}
+   try{await write(key,{v:3,segs:seg?[seg]:[],archive,movedAt:Date.now()},route.n);}
    catch(e){if(seg)await drop(keysOf(seg));if(!conflict(e))throw e;}
   }
   async function append(batch){
@@ -203,7 +203,7 @@ var MI_HISTORY=(function(){
     seg||=await put(batch);
     const expired=segs.filter(s=>s.last!==undefined&&s.last<limit);
     const next=[...segs.filter(s=>!expired.includes(s)),seg];
-    try{await write(key,{v:3,segs:next,...(route.v?.archive?{archive:route.v.archive}:{})},route.n);}
+    try{await write(key,{v:3,segs:next,...(route.v?.archive?{archive:route.v.archive,movedAt:route.v.movedAt}:{})},route.n);}
     catch(e){if(conflict(e))continue;throw e;}
     await drop(expired.flatMap(keysOf));
     if(next.length>compactAt)await compact().catch(e=>console.warn('활동 이력 묶음 정리 대기',e.message));
@@ -264,5 +264,6 @@ var MI_HISTORY=(function(){
   ranked.forEach(([id,at],i)=>{if(i>=500||at<cutoff())items.delete(id);});
  }
  return {init,products,request,moduleItem,fail,priorProducts,prune,keep,store:()=>storage,open:ctx=>historyStore(ctx,MI_STORE),upgrade:()=>storage?.auto(),localRequests:(previous,next)=>safe(()=>compare(JSON.parse(previous),next,'id',request)),
-  stage:(key,a,b)=>safe(()=>collect('스텝',key,key,{stage:a},{stage:b},[key]))};
+  stage:(key,a,b)=>safe(()=>collect('스텝',key,key,{stage:a},{stage:b},[key])),
+  pageRedrawn:(scope,item,version)=>safe(()=>collect('제품',scope,item,{본문:'Confluence 직접 수정 · 판 '+version},{본문:'앱 값으로 다시 그림'}))};
 })();
