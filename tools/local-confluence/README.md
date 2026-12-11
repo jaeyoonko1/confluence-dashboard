@@ -11,19 +11,17 @@ python start.py
 
 ## 최초 설치
 
-1. [Confluence 설치 마법사](http://127.0.0.1:8090)를 열고 운영용 설치(Production installation)를 선택한다. Data Center 배포 방식은 단일 노드(Single node)로 설정한다.
-2. 라이선스를 직접 붙여 넣는다. Atlassian은 2026-03-30부터 신규 고객 평가판 발급을 중단했다. 회사 관리자에게 **Confluence Data Center 개발자(비운영) 라이선스**를 요청하거나, 개발자 문서의 3시간 만료 공개 timebomb 라이선스를 사용한다. 후자의 9.2 수락 여부는 미확인이다. 키는 저장소에 넣지 않는다. [Atlassian timebomb 라이선스](https://developer.atlassian.com/platform/marketplace/timebomb-licenses-for-testing-server-apps/)
-3. 외부 데이터베이스에서 PostgreSQL을 선택한다. 호스트 `127.0.0.1`, 포트 `5433`, DB와 사용자 모두 `mitest`다. 암호는 런타임의 `private/database.json`에서 `mitest` 값만 마법사에 입력한다. JDBC 입력 방식이면 `jdbc:postgresql://127.0.0.1:5433/mitest`다. DB는 UTF8, C 로캘, READ COMMITTED로 구성한다.
-4. 빈 사이트를 선택하고 로컬 사용자 관리와 관리자 계정을 설정한다. 기본 URL은 `http://127.0.0.1:8090`으로 맞춘다.
-5. `python seed.py`로 `MITEST` 공간을 만든다. REST 스크립트는 실행마다 관리자 계정과 암호를 숨김 입력받는다. 자동화 시 `CONFLUENCE_ADMIN`, `CONFLUENCE_ADMIN_PASSWORD`를 프로세스 환경으로 전달할 수 있다.
+1. [설치 마법사](http://127.0.0.1:8090)에서 **Production**을 선택하고 라이선스 키를 입력한다. 9.2.27은 공개 3시간 timebomb 라이선스를 받아들인다. 만료되면 읽기 전용이 된다. `stop.py` → `start.py`로 시간이 갱신된다는 외부 보고는 이 환경에서 확인하지 않았다. [Atlassian timebomb 라이선스](https://developer.atlassian.com/platform/marketplace/timebomb-licenses-for-testing-server-apps/)
+2. **Non-clustered** → **PostgreSQL**을 선택한다. 호스트는 `127.0.0.1`, 포트는 `5433`, DB와 사용자는 모두 `mitest`다. 암호는 런타임의 `private/database.json`에서 `mitest` 값을 사용한다. JDBC 입력 방식이면 `jdbc:postgresql://127.0.0.1:5433/mitest`다.
+3. **Empty Site** → **내부 사용자 관리**를 선택한다. 관리자 계정은 `mitest-admin`, 이메일은 `admin@example.invalid`, 암호는 `start.py`가 준비한 런타임의 `private/accounts.json`에서 `admin` 값을 사용한다. 기본 URL은 `http://127.0.0.1:8090`이다.
+4. 설치가 끝나면 `python seed.py`를 실행한다. HTML 매크로 모듈 두 개를 켜고 `MITEST` 공간과 `mitest-viewer` 계정이 없으면 생성한 뒤 공간 읽기 권한을 부여한다. 새 보기 계정의 암호는 같은 파일의 `viewer` 값이다. 사용자 생성 REST는 `example.invalid` 주소를 HTTP 400으로 거부하므로 `viewer@example.com`을 쓴다. 반복 실행해도 기존 암호를 재설정하지 않는다.
+5. 보기 계정으로 별도 세션에서 열람과 편집 제한을 확인한다. 기존 그룹이나 직접 권한으로 편집이 허용된 경우 공간 권한에서 조정한다.
 
-## 설치 후 관리 화면 설정
+REST 스크립트는 기본적으로 계정 파일의 관리자 암호를 사용한다. 다른 관리자로 실행하려면 `CONFLUENCE_ADMIN`과 `CONFLUENCE_ADMIN_PASSWORD`를 프로세스 환경에 설정한다.
 
-아래 항목은 9.2용 공개 REST 쓰기 계약을 확인하지 못해 관리 화면에서 설정한다. 메뉴 이름은 표시 언어에 따라 달라질 수 있다.
+## 메일 설정
 
-- **보기 전용 사용자** — 관리 ⚙ → 사용자 관리 → 그룹에서 시험 그룹을 만들고, 사용자 → 사용자 추가에서 합성 계정을 만든다. 시험 그룹에 넣고 기본 편집 그룹 등 다른 권한을 주는 그룹에서 제외한다. 관리 → 전역 권한에서 시험 그룹에 사용 가능(Can Use)만 부여한다. MITEST → 공간 도구 → 권한 → 권한 편집에서 시험 그룹에 보기만 부여한다. 익명 권한과 사용자 직접 권한도 확인한다. 별도 브라우저 세션에서 이 계정으로 페이지 열람과 편집 제한을 확인한다.
-- **HTML 매크로** — 관리 ⚙ → 앱 관리(Manage apps) → 시스템 앱 → Confluence HTML Macros → 모듈 펼치기 → HTML (html) 활성화. HTML 매크로 페이지 편집 권한은 신뢰하는 로컬 관리자에게만 부여한다.
-- **메일** — 관리 ⚙ → 메일 서버(Mail Servers) → SMTP 서버 추가. 호스트 `127.0.0.1`, 포트 `1025`, 인증 없음, TLS 없음으로 설정하고 합성 발신 주소 `test@example.invalid`를 사용한다. 테스트 메일 전송 후 [Mailpit 받은편지함](http://127.0.0.1:8025)에서 확인한다.
+관리 → 메일 서버 → 새 SMTP에서 호스트 `127.0.0.1`, 포트 `1025`, 발신 주소 `test@example.com`을 입력한다. 인증 이름은 비우고 TLS는 끈다. 이 설정으로 테스트 메일 수신을 확인했다. [Mailpit 받은편지함](http://127.0.0.1:8025)
 
 ## 게시·점검·종료
 
@@ -34,6 +32,17 @@ python stop.py
 ~~~
 
 `publish.py`는 MITEST에서 파일명을 제목(확장자 제외)으로 사용하고 같은 제목이 있으면 새 버전으로 갱신한다. 각 페이지를 다시 읽어 XML의 매크로 본문과 문자 참조 순서를 비교한다. `quirks.py`는 같은 공간의 **문자 참조 재현 점검** 페이지를 생성·갱신한 뒤 네 항목을 표로 출력한다. 다중 expand는 합성 속성 16개로 시험한다. HTTP 상태와 응답 형식을 함께 확인한다.
+
+### 9.2.27 실측 결과
+
+| 점검 항목 | 관측 결과 |
+| --- | --- |
+| CQL `label is not empty` | HTTP 400 재현 |
+| `descendant/page` | HTTP 500, `application/json` 본문으로 부분 재현. HTTP 500과 `text/html`이면 재현 |
+| 다중 expand | HTTP 200으로 500 미재현 |
+| 문자 참조 변환 | REST 저장 및 storage ↔ editor 변환 API에서 모두 미재현. 브라우저 편집기 저장은 미확인 |
+
+HTML 매크로가 꺼져 있으면 저장본이 `<ac:macro ac:name="html" />`로 바뀌고 본문이 사라진다. 이때는 문자 참조 판정을 보류한다. `python seed.py` 실행 후 게시와 점검을 다시 실행한다.
 
 이후에는 `start.py`와 `stop.py`를 사용한다. 시작 실패 시 런타임의 `logs/`와 Confluence 홈의 `logs/`를 확인한다. 종료는 기록된 PID와 생성 시각을 검사하고 Tomcat과 DB에는 정상 종료를 요청한다. Mailpit의 기본 메일함은 종료하면 비워진다. DB를 유지하려면 `pgdata`, `private`, `confluence-home`을 함께 보관한다.
 

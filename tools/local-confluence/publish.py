@@ -1,5 +1,5 @@
 from config import REPO, SPACE, URL
-from rest import APP, Rest, compare
+from rest import APP, MissingMacroBody, Rest, compare
 
 
 def put_page(api, title, storage):
@@ -24,8 +24,11 @@ def main():
     for path in [APP, *sorted((REPO / "src/tools").glob("thermal-mi-*-check.xml"))]:
         source = path.read_text(encoding="utf-8")
         page_id = put_page(api, path.stem, source)
-        body, refs, delta = compare(source, read_storage(api, page_id))
         print(f"{path.name}  {URL}/pages/viewpage.action?pageId={page_id}")
+        try:
+            body, refs, delta = compare(source, read_storage(api, page_id))
+        except MissingMacroBody as exc:
+            raise SystemExit(str(exc)) from None
         print(f"  본문 {'변경' if body else '동일'}, 문자 참조 {'변경' if refs else '동일'} ({delta})")
 
 

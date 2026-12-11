@@ -1,6 +1,6 @@
 from config import SPACE
 from publish import put_page, read_storage
-from rest import Rest, compare
+from rest import MissingMacroBody, Rest, compare
 
 PROBE = ('<ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA['
          "<p>&apos; &quot; &amp; &lt; &#39; &#x27;</p>"
@@ -10,9 +10,13 @@ PROBE = ('<ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA['
 def main():
     api = Rest()
     page_id = put_page(api, "문자 참조 재현 점검", PROBE)
-    _, changed, delta = compare(PROBE, read_storage(api, page_id))
     print("점검 항목\t재현 여부\t관측값")
-    print("문자 참조 변환", "재현" if changed else "미재현", delta, sep="\t")
+    try:
+        _, changed, delta = compare(PROBE, read_storage(api, page_id))
+    except MissingMacroBody as exc:
+        print("문자 참조 변환", "판정 보류", exc, sep="\t")
+    else:
+        print("문자 참조 변환", "재현" if changed else "미재현", delta, sep="\t")
     content = "content/" + page_id
     expand = ["space", "version", "operations", "metadata.labels"]
     expand.extend(f"metadata.properties.mitest{i}.version" for i in range(1, 17))
@@ -27,6 +31,8 @@ def main():
         verdict = "판정 보류"
         if matches:
             verdict = "재현"
+        elif mime == "text/html" and result.status == 500 and result.mime == "application/json":
+            verdict = "부분 재현(JSON 본문)"
         elif result.status == expected or (result.status == 200 and result.mime == "application/json"):
             verdict = "미재현"
         print(name, verdict, f"HTTP {result.status} {result.mime}", sep="\t")

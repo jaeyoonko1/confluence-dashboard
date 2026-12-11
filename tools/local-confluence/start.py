@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from config import (CONF, HEAP_MAX, HEAP_MIN, HOST, HTTP, JDK, MAIL_UI, PACKAGES,
                     PG, POSTGRES, ROOT, SHUTDOWN, SMTP, SYNCHRONY, URL)
 from runtime import launch, locked, owned, wait_ready
+from rest import ensure_accounts
 
 DATA = ROOT / "pgdata"
 BIN = ROOT / POSTGRES / "bin"
@@ -130,6 +131,7 @@ def main():
             if not (ROOT / name / marker).is_file():
                 raise SystemExit("먼저 fetch.py --yes를 실행하세요.")
         keys = credentials()
+        ensure_accounts()
         postgres(keys)
         with owned("mailpit") as handle:
             if handle is None:
