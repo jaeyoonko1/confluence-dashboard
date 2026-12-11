@@ -85,7 +85,17 @@ function backend(ctx){
    }
    if((/^mi\.module\.[\w-]+$/.test(key)||key===vault)&&object(value)){
     if(value.empty)value=[];
-    else {
+    else if(value.v===3&&Array.isArray(value.segs)){
+     // 활동 이력 묶음: 묶음마다 조각을 이어 붙인다.
+     const out=[];
+     for(const seg of value.segs){
+      need(/^\w+$/.test(seg.tag)&&Number.isSafeInteger(seg.count)&&seg.count>0&&seg.count<=map.size,'잘못된 모듈 색인 · '+key);
+      const dec=new TextDecoder('utf-8',{fatal:true}),pieces=[];
+      for(let i=0;i<seg.count;i++)pieces.push(dec.decode(Uint8Array.from(atob(take(key+'.'+seg.tag+'.'+i)),c=>c.charCodeAt(0)),{stream:true}));
+      out.push(...JSON.parse(pieces.join('')+dec.decode()));
+     }
+     value=out;
+    }else {
      need(/^\w+$/.test(value.tag)&&Number.isSafeInteger(value.count)&&value.count>0&&value.count<=map.size,'잘못된 모듈 색인 · '+key);
      const dec=new TextDecoder('utf-8',{fatal:true}),pieces=[];
      for(let i=0;i<value.count;i++)pieces.push(dec.decode(Uint8Array.from(atob(take(key+'.'+value.tag+'.'+i)),c=>c.charCodeAt(0)),{stream:true}));
@@ -115,7 +125,7 @@ function backend(ctx){
    if(!remove){
     if(/^mi\.module\.[\w-]+$/.test(key)||key===vault){
      const data=new TextEncoder().encode(JSON.stringify(value));
-     for(let i=0;i<data.length;i+=24573)await piece(key+'.'+tag+'.'+staged.length,btoa(String.fromCharCode(...data.subarray(i,i+24573))));
+     for(let i=0;i<data.length;i+=22000)await piece(key+'.'+tag+'.'+staged.length,btoa(String.fromCharCode(...data.subarray(i,i+22000))));
      head={count:staged.length,tag,...(row.retained?{retained:true}:{})};
     }else if(/^mi\.jr\.[\w-]+$/.test(key)&&bytes(value)>limit){
      const data=JSON.stringify(value);

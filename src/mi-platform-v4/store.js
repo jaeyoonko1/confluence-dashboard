@@ -36,6 +36,13 @@ function http(method,url,body,opt){
  if(method!=='GET')h['X-Atlassian-Token']='no-check';
  if(body&&!opt.form)h['Content-Type']='application/json';
  return fetch(ST.s.base+url,{method:method,credentials:'same-origin',cache:'no-store',headers:h,body:body?(opt.form?body:JSON.stringify(body)):undefined,keepalive:!!opt.keepalive}).then(function(r){
+  // 서버 속도 제한(429)은 Retry-After 또는 0.3·0.6·1.2·2.4초 뒤 최대 4번 다시 보낸다.
+  var tries=opt.tries||0;
+  if(r.status===429&&tries<4){
+   var after=Number(r.headers.get('Retry-After'));
+   var delay=after>0&&after<=30?after*1000:300*Math.pow(2,tries);
+   return new Promise(function(done){setTimeout(done,delay);}).then(function(){return http(method,url,body,Object.assign({},opt,{tries:tries+1}));});
+  }
   var write=method==='POST'||method==='PUT';
   var kind=write&&(/^\/rest\/api\/content\/[^/]+\/property(?:\/|$)/.test(url)?'prop':
    url==='/rest/api/content'&&body?.type==='page'?'page':'');
@@ -95,11 +102,20 @@ ST.connect=function(){
  for(const id of Object.keys(MI_ENTITY.types))expand.push('metadata.properties.mi.module.'+id);
  // 일부 사내 서버는 속성 메타데이터 펼치기(expand)에 500 등을 돌려준다. 그때는 기본 정보만 다시 읽고, 속성은 나중에 하나씩 읽는다.
  var basic='space,version,operations';
- var page=s.pid?http('GET','/rest/api/content/'+s.pid+'?expand='+expand.join(',')).catch(function(e){
+ // 펼치기가 실패한 서버는 7일 동안 기억하고 처음부터 짧은 요청을 보낸다(실패 왕복 1회 절약).
+ var skipKey='mi-expand-fallback',skipped=null;
+ try{skipped=JSON.parse(localStorage.getItem(skipKey)||'null');}catch(e){}
+ if(!(skipped&&skipped.page===s.base+'/'+s.pid&&Date.now()-skipped.at<7*86400000))skipped=null;
+ function fallback(message){
+  return http('GET','/rest/api/content/'+s.pid+'?expand='+basic).then(function(c){s.expandFallback=message;return c;});
+ }
+ var page=!s.pid?null:skipped?fallback(skipped.message):http('GET','/rest/api/content/'+s.pid+'?expand='+expand.join(',')).catch(function(e){
   if(!e.status||MI_CACHE.denied(e.status)||e.status===401)throw e;
   console.warn('[MI] 페이지 속성 펼치기 실패, 기본 정보로 다시 읽어요',e.message);
-  return http('GET','/rest/api/content/'+s.pid+'?expand='+basic).then(function(c){s.expandFallback=e.message;return c;});
- }):Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
+  try{localStorage.setItem(skipKey,JSON.stringify({page:s.base+'/'+s.pid,at:Date.now(),message:e.message}));}catch(_){}
+  return fallback(e.message);
+ });
+ if(!page)page=Promise.reject(new Error('이 화면이 어느 페이지에 붙어 있는지 몰라요 (페이지 번호 없음 · 앱 창이 아니라 Confluence 페이지에서 여세요)'));
  var user=http('GET','/rest/api/user/current').then(function(u){
   s.user=u.username||u.userKey||u.accountId||'';s.name=u.displayName||s.user;
  });

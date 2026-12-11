@@ -2,7 +2,8 @@
 const MI_CACHE=(()=>{
  'use strict';
  const root=document.querySelector('#mi[data-host="confluence"]');
- const format='2/'+(root?.dataset.version||'dev');
+ // 사본 형식 버전. 배포 버전과 무관하게 유지해 배포 후에도 캐시를 쓴다. 저장하는 사본의 모양을 바꿀 때만 올린다.
+ const format='data-3';
  const name='mi-platform-copies',table='copies';
  const hostUser=()=>window.AJS?.params?.remoteUser||document.querySelector('meta[name="ajs-remote-user"]')?.content||'';
  let connection,blocked=false,generation=0,sequence=0;

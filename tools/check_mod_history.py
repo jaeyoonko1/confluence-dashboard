@@ -63,7 +63,7 @@ def local(browser):
     page.goto(PREVIEW.as_uri() + "?plain=1")
     page.evaluate("""async () => {
       const app={plain:true,hosted:false,toast(){}};
-      window.records=miModuleStore('history',app,MI_STORE);
+      window.records=MI_HISTORY.open(app);
       await records.load();
       window.source=miModuleStore('issues',app,MI_STORE);
       await source.load();
@@ -79,15 +79,18 @@ def local(browser):
       if(rows.filter(r=>r.op==='추가').length!==2||!rows.some(r=>r.op==='삭제')||
          JSON.stringify(rows).includes('개인 전용 문장'))throw Error('undo/privacy');
       const chunks=Object.keys(localStorage).filter(k=>k.includes('mi.module.history.'));
+      // 저장 1번은 조각 추가 + 목록 1회다(전체를 다시 쓰지 않음).
+      const head=JSON.parse(localStorage[Object.keys(localStorage).find(k=>k.endsWith('mi.module.history'))]).v;
+      if(head.v!==3||head.segs.length!==3)throw Error('append segments '+JSON.stringify(head));
       if(chunks.length<2||chunks.some(k=>new Blob([JSON.stringify(JSON.parse(localStorage[k]).v)]).size>32768))
         throw Error('chunk size');
       const now=Date.now(), sample=rows[0];
-      const other=miModuleStore('history',{plain:true,hosted:false,toast(){}},MI_STORE);
+      const other=MI_HISTORY.open({plain:true,hosted:false,toast(){}});
       await other.load();
-      await Promise.all([records.save([{...sample,id:'동시-A'}]),other.save([{...sample,id:'동시-B'}])]);
+      await Promise.all([records.append([{...sample,id:'동시-A',at:now}]),other.append([{...sample,id:'동시-B',at:now}])]);
       const merged=await records.load();
       if(!['동시-A','동시-B'].every(id=>merged.some(r=>r.id===id)))throw Error('concurrent writers');
-      await records.save([{...sample,id:'old',at:0},...Array.from({length:501},(_,i)=>({
+      await records.append([{...sample,id:'old',at:0},...Array.from({length:501},(_,i)=>({
         ...sample,changes:[],id:'합성'+i,at:now+i}))]);
       const retained=await records.load();
       if(retained.length!==500||retained.some(r=>r.id==='old'||r.id==='합성0'))throw Error('retention');

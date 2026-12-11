@@ -124,8 +124,8 @@ function miModuleStore(id, app, store){
    if(!dirty){baseline=latest=items;return values(items);}
    if(id==='history')MI_HISTORY.prune(items);
    const bytes=new TextEncoder().encode(JSON.stringify(values(items)));
-   // 24,573 bytes -> 32,764 base64 characters plus JSON quotes.
-   const size=24573,head={tag:Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join(''),count:Math.ceil(bytes.length/size)};
+   // 22,000 bytes -> 29,336 base64 characters: 32 KiB 한도에 여유를 둔다.
+   const size=22000,head={tag:Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join(''),count:Math.ceil(bytes.length/size)};
    const staged=[];
    if(current.head?.retained||current.head?.autoDisabled)head.autoDisabled=true;
    try{
@@ -209,6 +209,8 @@ async function miAutoMigrate(store,requests){
    const storage=miModuleStore(id,{hosted:true,toast:console.warn},store);
    await run(MI_ENTITY.types[id],storage.migration);
   }
+  // 옛 항목 페이지로 저장된 활동 이력을 묶음 저장으로 옮긴다(페이지를 새로 만들지 않음).
+  if(typeof MI_HISTORY!=='undefined')await run('활동 이력',{auto:()=>MI_HISTORY.upgrade()});
  }catch(e){failure='자동 전환 확인 대기 · '+e.message;}
  finally{status(failure);}
 }

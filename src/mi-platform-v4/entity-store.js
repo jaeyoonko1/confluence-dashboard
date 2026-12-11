@@ -2,7 +2,8 @@
 const MI_ENTITY = (() => {
  'use strict';
  const types={issues:'이슈',evals:'평가',cases:'결함 사례',vendor:'설비사',knowledge:'지식',learn:'공부',
-  structure:'구조',trends:'추이',requester:'요청자',drafts:'초안',history:'활동 이력'};
+  structure:'구조',trends:'추이',requester:'요청자',drafts:'초안'};
+ // 활동 이력은 항목 페이지를 쓰지 않는다(history.js 묶음 저장). 옛 항목 페이지 이력은 MI_ENTITY.open('history') 로 읽어 옮긴다.
  const contentTypes={term:'용어',exit:'셋업 끝 조건',tpl:'템플릿',faq:'FAQ'};
  function contentInfo(item){
   return {status:item.status||'초안',updated:item.updated||'',requested:item.body?0:Number(item.requested)||0,
@@ -94,10 +95,10 @@ const MI_ENTITY = (() => {
    return n?call('PUT',path+'/'+key,{key,value:v,version:{number:n+1}}):call('POST',path,{key,value:v});
   }
   async function pack(page,raw){
-   const bytes=new TextEncoder().encode(raw),token=random(),count=Math.ceil(bytes.length/24573);
+   const bytes=new TextEncoder().encode(raw),token=random(),count=Math.ceil(bytes.length/22000);
    let written=0;
    try{
-    for(;written<count;written++)await put(page,'mi.part.'+token+'.'+written,btoa(String.fromCharCode(...bytes.subarray(written*24573,(written+1)*24573))),0);
+    for(;written<count;written++)await put(page,'mi.part.'+token+'.'+written,btoa(String.fromCharCode(...bytes.subarray(written*22000,(written+1)*22000))),0);
    }catch(err){await release(page,{token,count:written});throw err;}
    return {token,count};
   }
