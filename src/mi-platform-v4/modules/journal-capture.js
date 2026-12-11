@@ -183,7 +183,7 @@ function installJournalCapture(host, state, api) {
   if (action === 'carry' || action === 'undo') selectLines(action === 'undo');
  });
  return {
-  toolbar: key => key !== day ? '' : '<div class="row-f"><button class="btn ghost sm" data-jcapture="carry">전일 미완료 이월</button><button class="btn ghost sm" data-jcapture="undo">이월 되돌리기</button><button class="btn ghost sm" data-jcapture="memo" title="Alt+Shift+P">빠른 메모</button></div>',
+  toolbar: key => '<div class="row-f">'+(key !== day ? '' : '<button class="btn ghost sm" data-jcapture="carry">전일 미완료 이월</button><button class="btn ghost sm" data-jcapture="undo">이월 되돌리기</button><button class="btn ghost sm" data-jcapture="memo" title="Alt+Shift+P">빠른 메모</button>')+MI_WRITING.tpl('day')+MI_WRITING.tpl('lot')+'</div>',
   key(e) {
    if (!e.ctrlKey && !e.metaKey && e.altKey && e.shiftKey && e.code === 'KeyP') {
     e.preventDefault();

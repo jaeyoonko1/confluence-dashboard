@@ -13,6 +13,7 @@
  }
  function control(c,key,label,options){
   const attrs=' data-eval-field="'+key+'" aria-label="'+label+'" class="grid-input" style="width:100%;min-width:4em"';
+  if(key==='conclusion')return '<textarea rows="2"'+attrs+'>'+c.esc(draft[key])+'</textarea>'+MI_WRITING.tpl('evaluation');
   if(options)return '<select'+attrs+'>'+options.map(v=>'<option'+(v===draft[key]?' selected':'')+'>'+c.esc(v)+'</option>').join('')+'</select>';
   return '<input'+attrs+' value="'+c.esc(draft[key])+'">';
  }
@@ -61,7 +62,7 @@
    el.oninput=el.onchange=()=>{draft[el.dataset.evalField]=el.value;};
    el.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
-    if(e.key==='Escape'||(e.key==='Enter'&&el.tagName==='INPUT')){
+    if(e.key==='Escape'||(e.key==='Enter'&&(el.tagName==='INPUT'||el.dataset.evalField==='conclusion'&&!e.shiftKey))){
      e.preventDefault();e.stopPropagation();action(c,e.key==='Escape'?'cancel':'save');
     }
    };

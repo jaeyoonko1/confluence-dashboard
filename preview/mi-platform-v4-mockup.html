@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MI 플랫폼 v4 목업 (합성 데이터)</title><style>html,body{margin:0;height:100%;background:#1c1c1e}</style></head><body>
 <!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-version="2026-12-11 10:34" aria-label="MI 플랫폼">
+<div id="mi" data-version="2026-12-11 10:35" aria-label="MI 플랫폼">
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
 #mi{
@@ -3509,7 +3509,7 @@ var MI_MODULES=(function(){
  function field(c,k,r) {
   const attr=' name="'+k+'" aria-label="'+labels[k]+'"'+(required.includes(k)?' required':'');
   if (k==='status') return '<select'+attr+'>'+['초안','검토','확정'].map(s=>'<option'+(s===r[k]?' selected':'')+'>'+s+'</option>').join('')+'</select>';
-  if (longFields.includes(k)) return '<textarea rows="2"'+attr+'>'+c.esc(r[k])+'</textarea>';
+  if (longFields.includes(k)) return '<textarea rows="2"'+attr+'>'+c.esc(r[k])+'</textarea>'+(k==='symptom'?MI_WRITING.tpl('case'):'');
   return '<input'+attr+(k==='date'?' type="date"':'')+' value="'+c.esc(r[k])+'">';
  }
  async function persist(c,before,after,remember=true) {
@@ -3644,9 +3644,37 @@ var MI_MODULES=(function(){
 </script>
 <script>
 /* 메뉴를 열 때 현재 화면에 있는 명령만 수집한다. */
+function miMoreButton(){
+ return '<button type="button" class="btn ghost sm mi-more" aria-label="상황별 메뉴" aria-haspopup="menu" title="상황별 메뉴 (Shift+F10)">⋯</button>';
+}
 function installContextMenu(host,noteItems,toast,composing){
  'use strict';
- let menu=null,session,previous;
+ let menu=null,session,previous,hoverRow;
+ const floating=document.createElement('button');
+ floating.type='button';floating.className='btn ghost sm mi-more';floating.textContent='⋯';
+ floating.setAttribute('aria-label','상황별 메뉴');floating.setAttribute('aria-haspopup','menu');
+ floating.title='상황별 메뉴 (Shift+F10)';
+ floating.style.cssText='position:fixed;z-index:5;background:var(--surface)';
+ function clearMore(){floating.remove();hoverRow=null;}
+ function showMore(e){
+  if(menu||e.target===floating)return;
+  const row=e.target.closest('tr,.rw,.wpr,.srw,article');
+  if(row===hoverRow)return;
+  clearMore();
+  if(!row||row.closest('.jr,thead')||row.querySelector('.mi-more')||
+     !(row.matches('[data-a],[data-group]')||row.querySelector(controls)))return;
+  hoverRow=row;
+  const rect=row.getBoundingClientRect();
+  floating.style.right=Math.max(4,document.documentElement.clientWidth-rect.right+4)+'px';
+  floating.style.top=Math.max(0,rect.top)+'px';
+  (row.closest('dialog[open]')||host).append(floating);
+ }
+ host.addEventListener('pointerover',showMore);
+ host.addEventListener('focusin',showMore);
+ host.addEventListener('pointerleave',()=>{if(!menu&&document.activeElement!==floating)clearMore();});
+ host.addEventListener('scroll',clearMore,true);
+ window.addEventListener('hashchange',clearMore);
+ window.addEventListener('resize',clearMore);
  const controls='button[data-a],button[data-grid],.srw button[data-field],.srw button[data-detail]';
  function native(target){
   return target.closest('input,textarea,select')||
@@ -3659,13 +3687,13 @@ function installContextMenu(host,noteItems,toast,composing){
  }
  function items(target){
   const result=[],seen=new Set();
-  const add=(label,run)=>result.push({label,run});
+  const add=(label,run,shortcut)=>result.push({label,run,shortcut});
   function control(node,label){
-   if(!node||seen.has(node)||node.disabled||node.closest('[hidden],[inert]')||
+   if(!node||node.matches('.mi-more')||seen.has(node)||node.disabled||node.closest('[hidden],[inert]')||
       node.dataset.a?.startsWith('toast:')||!node.getClientRects().length)return;
    seen.add(node);
    label=label||node.getAttribute('aria-label')||node.title||node.textContent.trim();
-   if(label)add(label,()=>{if(node.isConnected)node.click();});
+   if(label)add(label,()=>{if(node.isConnected)node.click();},{palette:'Ctrl+K',newmenu:'N',shortcuts:'?',capture:'Ctrl+Shift+K'}[node.dataset.a]);
   }
   function copy(label,value){
    if(value)add(label,async()=>{try{await navigator.clipboard.writeText(value);}catch(error){toast('복사 실패 · '+error.message);}});
@@ -3725,8 +3753,9 @@ function installContextMenu(host,noteItems,toast,composing){
   }
   return result;
  }
- function open(e,keyboard){
-  const target=e.target;
+ function open(e,keyboard,trigger){
+  const target=trigger===floating?hoverRow:trigger?.closest('.jl,.rw,tr,.srw')||e.target;
+  if(!target?.isConnected){clearMore();return;}
   if(e.isComposing||e.keyCode===229||composing()||native(target)||(!keyboard&&e.shiftKey)){close(false);return;}
   e.preventDefault();
   if(menu?.contains(target))return;
@@ -3737,11 +3766,16 @@ function installContextMenu(host,noteItems,toast,composing){
   for(const action of actions){
    const button=document.createElement('button');button.type='button';button.tabIndex=-1;
    button.setAttribute('role','menuitem');button.textContent=action.label;
+   if(action.shortcut){
+    const hint=document.createElement('kbd');hint.className='kbd';hint.textContent=action.shortcut;
+    hint.setAttribute('aria-hidden','true');button.append(' ',hint);
+    button.setAttribute('aria-label',action.label);
+   }
    button.onclick=event=>{event.stopPropagation();close(true);if(target.isConnected)action.run();};
    menu.append(button);
   }
   (target.closest('dialog[open]')||host).append(menu);
-  const rect=target.getBoundingClientRect();
+  const rect=(trigger||target).getBoundingClientRect();
   const size=menu.getBoundingClientRect();
   menu.style.left=Math.max(0,Math.min(keyboard?rect.left:e.clientX,document.documentElement.clientWidth-Math.ceil(size.width)))+'px';
   menu.style.top=Math.max(0,Math.min(keyboard?rect.bottom:e.clientY,innerHeight-Math.ceil(size.height)))+'px';
@@ -3757,10 +3791,14 @@ function installContextMenu(host,noteItems,toast,composing){
  host.addEventListener('mousedown',e=>{
   if(e.button===2&&!e.shiftKey&&!native(e.target)&&e.target.isContentEditable&&!composing())e.preventDefault();
  },true);
- host.addEventListener('contextmenu',e=>open(e,false));
+ host.addEventListener('click',e=>{
+  const trigger=e.target.closest('.mi-more');
+  if(trigger){e.stopImmediatePropagation();open(e,true,trigger);}
+ },true);
+ host.addEventListener('contextmenu',e=>open(e,false,e.target.closest('.mi-more')));
  host.addEventListener('keydown',e=>{
   if(e.isComposing||e.keyCode===229||composing())return;
-  if(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey)){open(e,true);return;}
+  if(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey)){open(e,true,e.target.closest('.mi-more'));return;}
   if(!menu?.contains(e.target))return;
   const buttons=Array.from(menu.children),i=buttons.indexOf(document.activeElement);
   if(e.key==='Escape')close(true);
@@ -4349,7 +4387,7 @@ MI_MODULES.register({id:'data-admin',label:'저장 데이터',icon:'layers',rend
   const text='제목: ['+title+'] '+(subject||'[건명]')+'\n\n안녕하세요.\n'+(subject||'[건명]')+' 건으로 연락드립니다.\n\n'+
    (nudge?'진행 상황과 회신 가능 일정을 알려 주시면 감사하겠습니다.':'확인한 내용은 다음과 같습니다.\n'+(body||'[확인 결과]'))+
    '\n\n다음 행동: '+(next||'[내용 및 일정]')+'\n감사합니다.';
-  modal(c,title+' 메일 양식',field(c,'복사할 메일','mail',text,true),'<button class="btn pri" data-copy>복사</button>',box=>{
+  modal(c,title+' 메일 양식',field(c,'복사할 메일','mail',text,true)+(nudge?'':MI_WRITING.tpl('reply')),'<button class="btn pri" data-copy>복사</button>',box=>{
    const area=box.querySelector('textarea');
    area.rows=12;
    box.querySelector('[data-copy]').onclick=async()=>{
@@ -4394,6 +4432,7 @@ MI_MODULES.register({id:'data-admin',label:'저장 데이터',icon:'layers',rend
  }
  function control(c,key,label,options){
   const attrs=' data-eval-field="'+key+'" aria-label="'+label+'" class="grid-input" style="width:100%;min-width:4em"';
+  if(key==='conclusion')return '<textarea rows="2"'+attrs+'>'+c.esc(draft[key])+'</textarea>'+MI_WRITING.tpl('evaluation');
   if(options)return '<select'+attrs+'>'+options.map(v=>'<option'+(v===draft[key]?' selected':'')+'>'+c.esc(v)+'</option>').join('')+'</select>';
   return '<input'+attrs+' value="'+c.esc(draft[key])+'">';
  }
@@ -4442,7 +4481,7 @@ MI_MODULES.register({id:'data-admin',label:'저장 데이터',icon:'layers',rend
    el.oninput=el.onchange=()=>{draft[el.dataset.evalField]=el.value;};
    el.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
-    if(e.key==='Escape'||(e.key==='Enter'&&el.tagName==='INPUT')){
+    if(e.key==='Escape'||(e.key==='Enter'&&(el.tagName==='INPUT'||el.dataset.evalField==='conclusion'&&!e.shiftKey))){
      e.preventDefault();e.stopPropagation();action(c,e.key==='Escape'?'cancel':'save');
     }
    };
@@ -4994,7 +5033,7 @@ function installJournalCapture(host, state, api) {
   if (action === 'carry' || action === 'undo') selectLines(action === 'undo');
  });
  return {
-  toolbar: key => key !== day ? '' : '<div class="row-f"><button class="btn ghost sm" data-jcapture="carry">전일 미완료 이월</button><button class="btn ghost sm" data-jcapture="undo">이월 되돌리기</button><button class="btn ghost sm" data-jcapture="memo" title="Alt+Shift+P">빠른 메모</button></div>',
+  toolbar: key => '<div class="row-f">'+(key !== day ? '' : '<button class="btn ghost sm" data-jcapture="carry">전일 미완료 이월</button><button class="btn ghost sm" data-jcapture="undo">이월 되돌리기</button><button class="btn ghost sm" data-jcapture="memo" title="Alt+Shift+P">빠른 메모</button>')+MI_WRITING.tpl('day')+MI_WRITING.tpl('lot')+'</div>',
   key(e) {
    if (!e.ctrlKey && !e.metaKey && e.altKey && e.shiftKey && e.code === 'KeyP') {
     e.preventDefault();
@@ -5829,6 +5868,105 @@ LSL|제품이나 공정의 요구사항으로 정한 규격 하한이다.|선폭
   return MI_CONTENT.draft(MI_CONTENT.key(title),title,{body,example});
  });
 }
+
+</script>
+<script>
+/* 원본은 버튼을 누른 시점에 조회한다. 미리보기는 기존 모듈 저장 형식을 공유한다. */
+const MI_WRITING=(()=>{
+ const titles={evaluation:'평가 결론',case:'사례',reply:'회신',day:'일지 하루 틀',lot:'첫 Lot 당일'};
+ const outlines={evaluation:['평가 목적','비교한 조건','측정 결과','판정 근거','후속 확인'],
+  case:['관찰한 현상','재현 조건','원인과 근거','조치 후 변화'],
+  reply:['문의 요약','확인한 사실','답변','후속 일정'],
+  day:['오늘 할 일','관찰·측정 기록','결정 사항','다음 작업'],
+  lot:['대상 Lot와 스텝','검사 전 확인','당일 관찰 결과','이상 시 연락 대상','인계 사항']};
+ const keyOf=title=>title.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+ const labels={term:'용어',faq:'FAQ',tpl:'템플릿'};
+ function tpl(key){
+  return '<button type="button" class="btn ghost sm" data-writing-template="'+key+'" aria-label="'+titles[key]+' 틀 넣기">틀 넣기'+(key==='day'||key==='lot'?' · '+titles[key]:'')+'</button>';
+ }
+ function question(row,esc,A){
+  if(row.type!=='질문')return '';
+  return '<dt>답변</dt><dd>'+(row.answer?'<div style="white-space:pre-wrap">'+esc(row.answer)+'</div><div class="row-f"><select aria-label="남길 유형"><option value="faq">FAQ</option><option value="term">용어</option></select><button class="btn sm"'+A('keepanswer:'+row.id)+'>용어/FAQ로 남기기</button></div>':
+   '<textarea class="ta" aria-label="질문 답변"></textarea>'+tpl('reply')+' <button class="btn sm"'+A('answer:'+row.id)+'>답변 저장</button>')+'</dd>';
+ }
+ function install(app){
+  const {host,hosted,plain,toast}=app, repos=new Map(),cache=new Map();
+  async function getOrCreate(type,item){
+   if(typeof MI_CONTENT!=='undefined'){
+    const content=MI_CONTENT.open(type),before=await content.get(item.id);
+    if(before)return before;
+    await content.save([{before:null,after:MI_CONTENT.draft(item.id,item.title,item)}]);
+    return item;
+   }
+   let repo=repos.get(type);
+   if(!repo){
+    repo=hosted?MI_ENTITY.open(type,labels[type],MI_STORE,toast):miModuleStore(type,{plain,hosted,toast},MI_STORE);
+    repos.set(type,repo);
+   }
+   if(!hosted){
+    const found=(await repo.load()).find(r=>r.id===item.id);
+    if(found)return found;
+    return (await repo.save([item])).find(r=>r.id===item.id);
+   }
+   await app.connection;
+   if(MI_STORE.s.mode!=='online')throw Error('페이지 연결을 확인해 주세요');
+   let route=await repo.settled();
+   if(!route.n){
+    await repo.migrate({n:0,head:null,items:new Map()});
+    route=await repo.settled();
+   }
+   if(!route.v?.entity)throw Error('항목 페이지 저장 경로를 확인해 주세요');
+   const view=await repo.snapshot(route,new Set([item.id]));
+   if(view.items.has(item.id))return JSON.parse(view.items.get(item.id));
+   await repo.save(view.epoch,view.items,new Map([[item.id,JSON.stringify(item)]]),view.versions);
+   return item;
+  }
+  host.addEventListener('click',async event=>{
+   const btn=event.target.closest('[data-writing-template]');
+   if(!btn||btn.disabled)return;
+   const key=btn.dataset.writingTemplate;
+   const area=btn.parentElement.querySelector('textarea'),jr=btn.parentElement.nextElementSibling;
+   btn.disabled=true;
+   try{
+    if(!cache.has(key)){
+     const item={id:keyOf(titles[key]),title:titles[key],body:outlines[key].map(s=>s+' · ').join('\n'),status:'초안'};
+     cache.set(key,getOrCreate('tpl',item).then(row=>row.body).catch(err=>{cache.delete(key);throw err;}));
+    }
+    const body=await cache.get(key);
+    if(typeof MI_CONTENT!=='undefined')cache.delete(key);
+    if(!btn.isConnected)return;
+    if(typeof body!=='string'||!body.trim())throw Error('템플릿 본문을 확인해 주세요');
+    if(jr?.matches('.jr'))app.appendJournal(jr,body);
+    else if(area&&!area.disabled){
+     const at=area.selectionEnd;
+     const text=(at&&area.value[at-1]!=='\n'?'\n':'')+body+(at<area.value.length?'\n':'');
+     area.setRangeText(text,at,at,'end');area.dispatchEvent(new Event('input',{bubbles:true}));area.focus();
+    }
+   }catch(error){toast('틀을 넣지 못했어요 · '+error.message);}
+   finally{btn.disabled=false;}
+  });
+  async function respond(op,row,node){
+   if(!node||node.disabled||row?.type!=='질문')return;
+   node.disabled=true;
+   try{
+    if(op==='answer'){
+     const answer=node.parentElement.querySelector('textarea').value.trim();
+     if(!answer)throw Error('답변을 입력해 주세요');
+     await app.update(row,{answer,stage:Math.max(3,row.stage),eta:'답변 등록'});
+     if(node.isConnected)app.reopen(row.id);
+    }else if(row.answer){
+     const type=node.parentElement.querySelector('select').value;
+     const title=row.t||row.desc,id=type==='term'?keyOf(title):'answer-'+row.id;
+     const saved=await getOrCreate(type,{id,title,body:row.answer,status:'초안',source:row.id});
+     toast(saved.source===row.id?labels[type]+' 초안으로 남겼어요':'같은 이름의 '+labels[type]+' 항목이 이미 있어요');
+    }
+   }catch(error){toast('저장하지 못했어요 · '+error.message);}
+   finally{node.disabled=false;}
+  }
+  return {respond};
+ }
+ return {tpl,question,install};
+})();
 
 </script>
 <script>
@@ -6681,7 +6819,7 @@ function installNoteTools(host,S,api){
   const ops=row.querySelector('.jt')?[['굵게','bold'],['제목','heading'],['글머리 전환','bullet'],['표시 바꾸기','mark'],['들여쓰기','indent'],['내어쓰기','outdent']]:[];
   ops.push(['열 추가','column']);
   if(jr.querySelector('.note-columns'))ops.push(['열을 왼쪽으로','columnLeft'],['열을 오른쪽으로','columnRight'],['줄을 왼쪽 열로','lineLeft'],['줄을 오른쪽 열로','lineRight'],['인접 열 병합','mergeColumn']);
-  for(const [label,op] of ops)add(label,()=>api.op(jr,i,op,0));
+  for(const [label,op] of ops)add(label,()=>api.op(jr,i,op,0),{bold:'Ctrl+B',heading:'Ctrl+3',bullet:'Ctrl+.',mark:'Ctrl+1',indent:'Tab',outdent:'Shift+Tab'}[op]);
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')clear();});
  return {contextItems,forget:days=>days.forEach(day=>histories.delete(day)),record,open,selected,format,command,endComposition,uploaded:(k,n)=>attachments.set(k,n),reset:()=>{clear();histories.clear();}};
@@ -9699,7 +9837,7 @@ VIEWS.requests=function(){
  var all=S.extraReq.concat(D.requests);
  var h=hd(!PLAIN&&S.lens==='req'?'내 요청':'요청','열림 '+all.filter(function(r){return r.stage<4;}).length+(PLAIN?' · 단계: 접수 → 담당 배정 → 진행 → 회신 → 완료':' · 오늘 기한 1 · 단계: 새 요청 → 담당 배정 → 진행 → 회신 → 완료'),'<button class="btn pri"'+A('ask')+'>'+I('plus')+'문의하기</button>');
  if(PLAIN&&!all.length)return h+'<div class="card t3">접수된 요청이 없어요.<span class="landing-guide"> 문의하기에서 첫 요청을 작성할 수 있어요.</span></div>';
- h+='<div class="card flush">'+all.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req')+'<div class="mn"><div class="tt"><span class="ell">'+esc(r.t)+'</span></div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(productLabel(r.p))+' '+esc(r.s)+'<span class="sep"></span>'+esc(r.type)+'<span class="sep"></span>'+esc(r.from)+' → '+esc(r.who)+'</div></div><div style="width:200px;flex:none"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=r.stage?(r.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="t3 ell" style="font-size:11.5px;margin-top:4px">'+esc(r.eta)+'</div></div><span style="width:84px;flex:none;display:flex;justify-content:flex-end">'+chip(r.due||'—',String(r.due||'').startsWith('오늘')?'c-red':'c-gray')+'</span><span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';
+ h+='<div class="card flush">'+all.map(function(r){return '<div class="rw"'+A('item:'+r.id)+'>'+tile('req')+'<div class="mn"><div class="tt"><span class="ell">'+esc(r.t)+'</span></div><div class="mt"><span class="mono">'+r.id+'</span><span class="sep"></span>'+esc(productLabel(r.p))+' '+esc(r.s)+'<span class="sep"></span>'+esc(r.type)+'<span class="sep"></span>'+esc(r.from)+' → '+esc(r.who)+'</div></div><div style="width:200px;flex:none"><div class="seg5">'+[0,1,2,3,4].map(function(i){return '<i class="'+(i<=r.stage?(r.stage===4?'end':'on'):'')+'"></i>';}).join('')+'</div><div class="t3 ell" style="font-size:11.5px;margin-top:4px">'+esc(r.eta)+'</div></div><span style="width:84px;flex:none;display:flex;justify-content:flex-end">'+chip(r.due||'—',String(r.due||'').startsWith('오늘')?'c-red':'c-gray')+'</span>'+miMoreButton()+'<span class="chev">'+I('chev')+'</span></div>';}).join('')+'</div>';
  return h;
 };
 
@@ -9776,7 +9914,7 @@ function jBlock(l){if(l.tb)return MI_TABLE.render(l,esc,true);
 function jLine(l,i,foldable,number){var tk=/T-\d{4}/.test(l.t),bk=jBlock(l);
  return '<div class="jl'+(l.h?' hd hd-'+Number(l.h):'')+(bk?' bk':'')+(l.m?' m-'+l.m:'')+(S.jHL&&l.t.indexOf(S.jHL)>=0?' hl':'')+'" data-i="'+i+'" style="--d:'+(l.d|0)+'">'+(foldable?'<button class="jfold" aria-label="줄 접기 또는 펼치기" aria-expanded="'+!l.fold+'" data-j="fold">'+(l.fold?'▸':'▾')+'</button>':'<span class="jfold"></span>')+'<button class="jm" tabindex="-1" data-j="mark" title="표시 바꾸기 (Ctrl+1)" >'+(l.number?number+'.':jMark(l))+'</button>'+
   (bk||'<div class="jt" contenteditable="true" spellcheck="false"'+(i===0&&!l.t?' data-ph="한 줄 적고 Enter · # 제목 · 엑셀 표·이미지 붙여넣기"':'')+'>'+(l.rich?MI_RICH.clean(l.rich):jFmt(l.t))+'</div>')+
-  (tk||bk?'':'<button class="jp" tabindex="-1" data-j="promote" title="할일로 올리기 (Ctrl+Shift+Enter) · @사람 ~날짜 ! 를 속성으로 읽어요">할일로</button>')+'</div>';}
+  (tk||bk?'':'<button class="jp" tabindex="-1" data-j="promote" title="할일로 올리기 (Ctrl+Shift+Enter) · @사람 ~날짜 ! 를 속성으로 읽어요">할일로</button>')+miMoreButton()+'</div>';}
 function localNote(day){return MI_OBSIDIAN.source(noteTree,day)==='local';}
 function sourceButton(day,label){return '<button class="btn ghost sm" data-obs="source" data-key="'+esc(day)+'" aria-label="섹션 원본">'+label+'</button>';}
 function readOnlyNote(day){
@@ -10176,6 +10314,7 @@ function phHTML(it){var ph=issPh(it),sn=S.issSn[it.id]||{};
  return '<div class="h2" style="margin-top:2px">조치 단계<span class="t3">· 임시 조치(봉쇄)만으로는 종결되지 않아요</span></div><div class="row-f" style="gap:6px;flex-wrap:wrap;margin:6px 0 14px">'+PHN.map(function(n,i){return '<button class="chip'+(i<ph?' c-green':i===ph?' c-blue':'')+'"'+A('issph:'+it.id+':'+(i<=ph?i:ph+1))+' title="'+(i<=ph?'이 단계로 되돌리기':'이 단계를 마쳤어요')+'">'+(i<ph?'✓ ':'')+n+(sn[i]?' · '+esc(sn[i]):'')+'</button>';}).join('')+'</div>';}
 function openItem(id){
  var f=findItem(id);if(!f){toast(id+' 를 찾지 못했어요');return;}var k=f[0],it=f[1],h='';
+ if(k==='req'&&it.type==='질문')return reqSheetPlain(it);
  if(PLAIN){if(k==='req')reqSheetPlain(it);return;}
  if(k==='iss'){var st=S.issSt[it.id]||it.st,sim=D.closed.filter(function(c){return c.id!==it.id&&(c.s===it.s||(it.m&&D.P[c.p]&&pt(c.p,c.s)&&pt(c.p,c.s).m===it.m));}).slice(0,3);
   var det=it.id==='I-0409'?['결함 수 3.1배, 리뷰 120개 중 87%가 오경보','C-0052 Reveal Si 식각량 +0.4µm로 표면 밝기가 바뀜 (원인 후보)','PRP v4 초안: 임계값 28→35, 밝기 균일 영역 제외 필터 · 12/12 검증']:it.id==='I-0412'?['본딩 후 마크 인식 실패 23%','상부 웨이퍼 막질로 마크 대비 저하','조명 세기 +15%, 초점 -0.2µm로 4%까지 개선 · 근본 해결은 설비사 B 패치(V-0118)']:[it.t,'확인 중','—'];
@@ -10328,7 +10467,7 @@ function changeModal(){
 /* ── 저장소 연동 (store.js) ── */
 function askRead(){
  var A0=S.ask||(S.ask={step:'',lot:'',desc:'',why:''});
- [['mi-ask-step','step'],['mi-ask-lot','lot'],['mi-ask-desc','desc'],['mi-ask-why','why']].forEach(function(f){var e=host.querySelector('#'+f[0]);if(e)A0[f[1]]=e.value;});
+ [['mi-ask-step','step'],['mi-ask-lot','lot'],['mi-ask-desc','desc'],['mi-ask-why','why'],['mi-ask-mentor','mentor']].forEach(function(f){var e=host.querySelector('#'+f[0]);if(e)A0[f[1]]=e.value;});
 }
 function requestSteps(){
  if(!PLAIN||!DATA)return [];
@@ -10339,7 +10478,8 @@ function requestSteps(){
 }
 function askSend(){
  askRead();var a=S.ask,m=a.step.trim().match(/^(\S+)\s+(\d{4})/);
- if(!a.step.trim()||!a.desc.trim()){askModal(2);toast('스텝과 설명을 적어 주세요');return;}
+ if(S.askType==='질문'&&!a.mentor?.trim()){askModal(2);toast('받는 선배를 지정해 주세요');return;}
+ if((S.askType!=='질문'&&!a.step.trim())||!a.desc.trim()){askModal(2);toast('스텝과 설명을 적어 주세요');return;}
  var due=S.askDue||'내일',who=MI_STORE.s.name||'나',type=S.askType||'결과 확인';
  var row={id:'',p:m?m[1]:a.step.trim(),s:m?m[2]:'',pk:m?(D.uid.p[m[1]]||''):'',sk:m?(D.uid.s[m[1]+'/'+m[2]]||''):'',t:(a.desc.trim().split('\n')[0]).slice(0,60),type:type,from:who,requesterKey:MI_STORE.s.user||'',who:'—',due:due,stage:0,eta:'접수 대기 · 담당 배정 전',lot:a.lot.trim(),desc:a.desc.trim(),why:a.why.trim(),at:new Date().toISOString()};
  var choices=requestSteps(),chosen=choices.find(x=>x.sk===a.sk&&x.label===a.step.trim())||choices.find(x=>x.label===a.step.trim());
@@ -10350,8 +10490,9 @@ function askSend(){
   row.ownerKey=step.owners?.find(o=>o.name===row.who)?.account||'';
   if(row.who!=='—')row.eta='접수 대기';
  }
- var done=function(r){S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
- if(MI_STORE.s.mode!=='online'){row.id='R-L'+String(Date.now()).slice(-4);done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
+ if(type==='질문'){row.who=a.mentor.trim();row.stage=1;row.eta='선배 답변 대기';}
+ var done=function(r){if(type==='질문')LS.set('questionMentor.'+(PLAIN?'plain':'demo'),r.who);S.extraReq.unshift(r);S.ask=null;S.askDue=null;closeModal();render(true);};
+ if(MI_STORE.s.mode!=='online'){if(type==='질문')row.questionMode=PLAIN?'plain':'demo';row.id='R-L'+(type==='질문'?crypto.randomUUID():String(Date.now()).slice(-4));done(row);var L=LS.get('req',[]);L.unshift(row);LS.set('req',L);toast(row.id+' 접수(이 브라우저에만) · 저장소에 연결되면 서버 페이지가 됩니다');return;}
  toast('요청 페이지를 만드는 중…');
  requestStore.create(row).then(function(r){done(r);toast(r.id+' 접수 · 진행은 내 요청에서 보여요');}).catch(function(e){toast('요청을 저장하지 못했어요 · '+e.message);});
 }
@@ -10762,7 +10903,7 @@ function reqSheetPlain(it){
  openSheet('<div class="sh-h">'+shTop('요청','item/'+it.id,'item/'+it.id)+'<div class="sh-t">'+esc(it.t)+'</div><div class="sh-m"><span class="mono">'+esc(it.id)+'</span> · '+esc(it.type||'')+' · '+esc(it.from||'')+' → '+esc(it.who&&it.who!=='—'?it.who:'배정 전')+' · 기한 '+esc(it.due||'')+'</div>'+
   '<div class="seg" style="margin:14px 0 4px;flex-wrap:wrap">'+stg5.map(function(s,i){return '<button'+A('reqstage:'+it.id+':'+i)+' aria-pressed="'+(it.stage===i)+'">'+s+'</button>';}).join('')+'</div></div>'+
   '<div class="sh-b"><dl class="fl" style="margin:12px 0 16px">'+fieldRow('스텝',it.p?'<button class="chip"'+A(it.sk?'gridrow:'+it.sk:'step:'+it.p+'/'+it.s)+'>'+esc(productLabel(it.p))+' '+esc(it.s||'')+'</button>':'—')+fieldRow('Lot',esc(it.lot||'—'))+fieldRow('설명',esc(it.desc||it.t).replace(/\n/g,'<br>'))+fieldRow('급한 이유',esc(it.why||'—'))+
-  fieldRow('담당','<input class="in" id="rq-who" value="'+esc(it.who&&it.who!=='—'?it.who:'')+'" placeholder="담당자 이름" style="max-width:200px"> <button class="btn sm"'+A('reqwho:'+it.id)+'>저장</button>')+'</dl></div>'+
+  MI_WRITING.question(it,esc,A)+fieldRow('담당','<input class="in" id="rq-who" value="'+esc(it.who&&it.who!=='—'?it.who:'')+'" placeholder="담당자 이름" style="max-width:200px"> <button class="btn sm"'+A('reqwho:'+it.id)+'>저장</button>')+'</dl></div>'+
   '<div class="sh-f"><button class="btn"'+A('copylink:item/'+it.id)+'>'+I('link')+'링크 복사</button></div>');
 }
 async function reqUpdate(id,patch){
@@ -10822,14 +10963,14 @@ function diagRun(step){
 }
 
 function askModal(step,prefilled){
- step=step||1;if(!prefilled)askRead();var types=[['결과 확인','검사 결과가 이상한지 봐 주세요','iss'],['측정 의뢰','이 웨이퍼를 재 주세요','set'],['셋업 요청','새 스텝에 검사를 걸어 주세요','layers'],['평가 의뢰','새 조건·설비를 비교해 주세요','evl']];
+ step=step||1;if(!prefilled)askRead();var types=[['결과 확인','검사 결과가 이상한지 봐 주세요','iss'],['측정 의뢰','이 웨이퍼를 재 주세요','set'],['셋업 요청','새 스텝에 검사를 걸어 주세요','layers'],['평가 의뢰','새 조건·설비를 비교해 주세요','evl'],['질문','지정한 선배에게 질문하기','msg']];
  var top=mh('문의하기','3단계면 끝나요',tile('req'))+'<div class="row-f" style="padding:0 18px 6px;gap:6px">'+['종류','내용','기한'].map(function(s,i){return chip((i+1)+' '+s,i+1===step?'c-blue':i+1<step?'c-green':'c-gray');}).join('')+'</div>';
- if(step===1)return openModal(top+'<div class="m-b"><div class="grid g-2" style="gap:10px">'+types.map(function(t){return '<button class="card click" style="text-align:left"'+A('askt:'+t[0])+'><div class="row-f"><span class="tile sm t-req">'+I(t[2])+'</span><b>'+t[0]+'</b></div><div class="t3" style="font-size:12px;margin-top:6px">'+t[1]+'</div></button>';}).join('')+'</div></div>');
- if(step===2)return openModal(top+'<div class="m-b"><dl class="fl"><dt>종류</dt><dd>'+chip(S.askType||'결과 확인','c-blue')+'</dd><dt>스텝</dt><dd><input class="in" id="mi-ask-step" list="request-steps" autofocus placeholder="예: HBM4-A 3210 범프 높이" value="'+esc(S.ask.step)+'"><datalist id="request-steps">'+requestSteps().map(function(x){return '<option value="'+esc(x.label)+'">';}).join('')+'</datalist></dd><dt>Lot</dt><dd><input class="in" id="mi-ask-lot" placeholder="예: LOT-T016 W01~W05" value="'+esc(S.ask.lot)+'"></dd><dt>'+(S.askType==='공정 변경'?'변경 내용·적용일':'설명')+'</dt><dd><textarea class="ta" id="mi-ask-desc" style="min-height:80px" placeholder="무엇이 궁금한지 한두 줄로">'+esc(S.ask.desc)+'</textarea></dd><dt>필요한 것</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+(PLAIN?'관련 자료가 있으면 설명에 적어 주세요':chip('측정 맵 ✓','c-green')+chip('기준값 ✓','c-green')+chip('비교 Lot (선택)','c-gray'))+'</div></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:1')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('askstep:3')+'>다음</button></div>');
+ if(step===1)return openModal(top+'<div class="m-b"><div class="grid g-2" style="gap:10px">'+types.map(function(t){return '<button class="card click" style="text-align:left"'+A('askt:'+t[0])+'><div class="row-f"><span class="tile sm t-req">'+I(t[2])+'</span><b>'+t[0]+'</b></div><div class="t3'+(t[0]==='질문'?' landing-guide':'')+'" style="font-size:12px;margin-top:6px">'+t[1]+'</div></button>';}).join('')+'</div></div>');
+ if(step===2)return openModal(top+'<div class="m-b"><dl class="fl"><dt>종류</dt><dd>'+chip(S.askType||'결과 확인','c-blue')+'</dd>'+(S.askType==='질문'?'<dt>받는 선배</dt><dd><input class="in" aria-label="받는 선배" id="mi-ask-mentor" value="'+esc(S.ask.mentor??LS.get('questionMentor.'+(PLAIN?'plain':'demo'),''))+'"></dd>':'')+'<dt>스텝</dt><dd><input class="in" id="mi-ask-step" list="request-steps"'+(S.askType==='질문'?'':' autofocus')+' placeholder="예: HBM4-A 3210 범프 높이" value="'+esc(S.ask.step)+'"><datalist id="request-steps">'+requestSteps().map(function(x){return '<option value="'+esc(x.label)+'">';}).join('')+'</datalist></dd><dt>Lot</dt><dd><input class="in" id="mi-ask-lot" placeholder="예: LOT-T016 W01~W05" value="'+esc(S.ask.lot)+'"></dd><dt>'+(S.askType==='공정 변경'?'변경 내용·적용일':'설명')+'</dt><dd><textarea class="ta" id="mi-ask-desc" style="min-height:80px" placeholder="무엇이 궁금한지 한두 줄로">'+esc(S.ask.desc)+'</textarea></dd><dt>필요한 것</dt><dd><div class="row-f" style="flex-wrap:wrap;gap:4px">'+(PLAIN?'관련 자료가 있으면 설명에 적어 주세요':chip('측정 맵 ✓','c-green')+chip('기준값 ✓','c-green')+chip('비교 Lot (선택)','c-gray'))+'</div></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:1')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('askstep:3')+'>다음</button></div>');
  openModal(top+'<div class="m-b"><dl class="fl"><dt>기한</dt><dd><div class="seg">'+['오늘','내일','이번 주'].map(function(d){return '<button'+A('askdue:'+d)+' aria-pressed="'+((S.askDue||'내일')===d)+'">'+d+'</button>';}).join('')+'</div></dd><dt>예상 착수</dt><dd><div style="padding:9px 12px;border-radius:9px;background:var(--fill);font-size:12.5px">'+(PLAIN?'담당 배정 후 확인할 수 있어요':'합성 예시 · 내일 오전 착수 예정')+'</div></dd><dt>급한 이유</dt><dd><input class="in" id="mi-ask-why" value="'+esc(S.ask.why)+'" placeholder="(선택) 바쁠 때 순서를 정하는 근거가 돼요"></dd></dl></div><div class="m-f"><button class="btn ghost"'+A('askstep:2')+'>이전</button><span class="sp"></span><button class="btn pri"'+A('asksend')+'>'+I('send')+'보내기</button></div>');
 }
 function evCloseModal(id){
- openModal(mh('결론 쓰고 종료 · '+id,'결론 한 줄과 "이어서 하려면"이 있어야 닫혀요',tile('evl'))+'<div class="m-b"><dl class="fl"><dt>결과</dt><dd><div class="seg" id="mi-evres"><button'+A('evres:채택')+' aria-pressed="false">채택</button><button'+A('evres:기각')+' aria-pressed="false">기각</button><button'+A('evres:보류')+' aria-pressed="true">보류</button><button'+A('evres:중단')+' aria-pressed="false">중단</button></div></dd><dt>결론</dt><dd><input class="in" id="mi-evc" autofocus placeholder="예: 측정 2차까지 A·B 반복성 차이 없음(±0.3µm)"></dd><dt>이어서</dt><dd><input class="in" id="mi-evn" placeholder="예: 샘플 3장 확보 시 측정 3차부터 재개"></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px" id="mi-evhint">결론을 쓰면 종료할 수 있어요</span><span class="sp"></span><button class="btn pri" id="mi-evok" disabled style="opacity:.5"'+A('evdone:'+id)+'>종료</button></div>',function(m){var c=m.querySelector('#mi-evc'),ok=m.querySelector('#mi-evok');c.addEventListener('input',function(){var on=c.value.trim().length>3;ok.disabled=!on;ok.style.opacity=on?1:.5;});});S.evPick='보류';}
+ openModal(mh('결론 쓰고 종료 · '+id,'결론 한 줄과 "이어서 하려면"이 있어야 닫혀요',tile('evl'))+'<div class="m-b"><dl class="fl"><dt>결과</dt><dd><div class="seg" id="mi-evres"><button'+A('evres:채택')+' aria-pressed="false">채택</button><button'+A('evres:기각')+' aria-pressed="false">기각</button><button'+A('evres:보류')+' aria-pressed="true">보류</button><button'+A('evres:중단')+' aria-pressed="false">중단</button></div></dd><dt>결론</dt><dd><textarea class="ta" rows="2" id="mi-evc" autofocus placeholder="예: 측정 2차까지 A·B 반복성 차이 없음(±0.3µm)"></textarea>'+MI_WRITING.tpl('evaluation')+'</dd><dt>이어서</dt><dd><input class="in" id="mi-evn" placeholder="예: 샘플 3장 확보 시 측정 3차부터 재개"></dd></dl></div><div class="m-f"><span class="t3" style="font-size:11.5px" id="mi-evhint">결론을 쓰면 종료할 수 있어요</span><span class="sp"></span><button class="btn pri" id="mi-evok" disabled style="opacity:.5"'+A('evdone:'+id)+'>종료</button></div>',function(m){var c=m.querySelector('#mi-evc'),ok=m.querySelector('#mi-evok');c.addEventListener('input',function(){var on=c.value.trim().length>3;ok.disabled=!on;ok.style.opacity=on?1:.5;});});S.evPick='보류';}
 function interviewModal(){
  openModal(mh('매뉴얼 인터뷰','AI가 질문 10개를 하나씩 해요 · 말하듯 짧게 답하면 SOP 초안이 돼요',tile('ai'))+'<div class="m-b"><dl class="fl"><dt>주제</dt><dd><input class="in" value="OVL-02 오버레이 레시피 셋업" autofocus></dd><dt>전문가</dt><dd><div class="row-f">'+av('최계측')+'최계측 <span class="t3">· 스킬 수준 3</span></div></dd></dl><div class="aib" style="margin-top:14px"><div class="ai-t">'+I('spark')+'질문 1 / 10</div><p style="font-size:13px;margin-top:6px">셋업을 시작하기 전에 꼭 챙겨야 하는 준비물과 확인할 것은 무엇인가요?</p><textarea class="ta" style="min-height:70px;margin-top:8px;background:var(--surface)" placeholder="예: 기준 웨이퍼, 마크 좌표 파일, 이전 PRP…"></textarea></div><div class="t3" style="font-size:11.5px;margin-top:10px">약 30분 · 끝나면 목적·범위·준비물·절차·판정 기준·자주 하는 실수 틀로 정리해요</div></div><div class="m-f"><span class="sp"></span><button class="btn pri"'+A('toast:인터뷰를 저장했어요 · 이어서 답하면 SOP 초안이 만들어져요')+'>다음 질문</button></div>');}
 function shortcutsModal(){openModal(mh('키보드 단축키')+'<div class="m-b"><dl class="fl" style="grid-template-columns:96px 1fr">'+[['Ctrl K  또는  /','무엇이든 찾기 · 실행'],['Ctrl ⇧ K','딸깍 캡처'],['Alt ⇧ P','빠른 메모 · 오늘 일지에 한 줄 저장'],['N',PLAIN?'새로 만들기':'새로 만들기 (요청자 화면은 문의하기)'],['1~7','사이드바 메뉴 순서대로 이동 · 입력 중에는 무시'],['Ctrl ⇧ .','밀도 바꾸기 (촘촘 · 보통 · 여유)'],['Esc','시트·창 닫기'],['?','이 목록'],['일지','Enter 새 줄 · Tab / ⇧Tab 들여·내어쓰기 · Ctrl+. 글머리 · Ctrl+1 표시 · Ctrl+Enter 완료 · Alt+↑↓ 줄 옮기기 · Ctrl+⇧+Enter 할일로'],['구조','↑↓ 이동 · ←→ 접기·펼치기 · Enter 열기 · 끌어 놓아 값 바꾸기'],['이미지','← → 넘기기 · Esc 닫기']].filter(function(s){return PLAIN?!['구조','이미지'].includes(s[0]):s[0]!=='1~7';}).map(function(s){return '<dt><span class="kbd" style="height:auto;padding:3px 6px">'+s[0]+'</span></dt><dd style="padding-top:3px">'+s[1]+'</dd>';}).join('')+'</dl></div>');}
@@ -10943,6 +11084,7 @@ function act(a,node){
  case 'interview':interviewModal();break;
  case 'change':closePal();changeModal();break;
  case 'chsave':closeModal();toast('C-0058 등록 · 김MI·최계측에게 24시간 안에 확인 요청');break;
+ case 'answer':case 'keepanswer':writing.respond(k,findItem(v)?.[1],node);break;
  case 'ask':closePal();S.ask=null;askModal(1);break;
  case 'askt':if(v==='공정 변경')S.ask=null;S.askType=v;askModal(2);break;
  case 'askstep':askModal(+v);break;
@@ -11276,6 +11418,12 @@ if(inConf){root.setAttribute('tabindex','-1');
  root.addEventListener('mousedown',function(e){var f=e.target.closest('input,textarea,select,button,a,[tabindex]');if(!f||f===root)setTimeout(function(){if(!root.contains(document.activeElement)||document.activeElement===document.body)root.focus({preventScroll:true});},0);});
 } else window.addEventListener('keydown',function(e){if(onKey(e))e.stopPropagation();},true);
 
+var writing=MI_WRITING.install({host,plain:PLAIN,hosted:root.dataset.host==='confluence',connection:moduleConnection,toast,update:updateRequest,reopen:openItem,
+ appendJournal(jr,body){
+  const day=jr.dataset.day,lines=S.jr[day],start=lines.length;
+  for(const t of body.split(/\r?\n/))lines.push({uid:MI_NOTE.id(),d:0,b:0,m:'',t});
+  jRefresh(jr,start,0);jAfter(day);
+ }});
 var requestStore=MI_STORE.requests=miRequestStore(MI_STORE,toast);
 async function updateRequest(row,patch){
  if(row.ownerKey&&Object.hasOwn(patch,'who')&&patch.who!==row.who)patch={...patch,ownerKey:''};
@@ -11359,7 +11507,7 @@ route();
 /* 저장소 연결: Confluence 페이지 안에서만 (단독 목업은 로컬 모드) */
 (function(){
  var ST=MI_STORE;
- try{var rq=LS.get('req',null);if(rq&&rq.length){S.extraReq=rq.concat(S.extraReq);render(true);}}catch(e){}
+ try{var rq=LS.get('req',null);if(rq&&rq.length){S.extraReq=rq.filter(r=>!r.questionMode||r.questionMode===(PLAIN?'plain':'demo')).concat(S.extraReq);render(true);}}catch(e){}
  ST.on(function(){var m=host.querySelector('.mode');if(m)m.innerHTML=modeHTML();});
  if(root.getAttribute('data-host')!=='confluence')return;
  let hydrated=false;

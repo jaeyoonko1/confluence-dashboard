@@ -70,7 +70,7 @@
  function field(c,k,r) {
   const attr=' name="'+k+'" aria-label="'+labels[k]+'"'+(required.includes(k)?' required':'');
   if (k==='status') return '<select'+attr+'>'+['초안','검토','확정'].map(s=>'<option'+(s===r[k]?' selected':'')+'>'+s+'</option>').join('')+'</select>';
-  if (longFields.includes(k)) return '<textarea rows="2"'+attr+'>'+c.esc(r[k])+'</textarea>';
+  if (longFields.includes(k)) return '<textarea rows="2"'+attr+'>'+c.esc(r[k])+'</textarea>'+(k==='symptom'?MI_WRITING.tpl('case'):'');
   return '<input'+attr+(k==='date'?' type="date"':'')+' value="'+c.esc(r[k])+'">';
  }
  async function persist(c,before,after,remember=true) {

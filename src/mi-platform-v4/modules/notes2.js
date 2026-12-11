@@ -313,7 +313,7 @@ function installNoteTools(host,S,api){
   const ops=row.querySelector('.jt')?[['굵게','bold'],['제목','heading'],['글머리 전환','bullet'],['표시 바꾸기','mark'],['들여쓰기','indent'],['내어쓰기','outdent']]:[];
   ops.push(['열 추가','column']);
   if(jr.querySelector('.note-columns'))ops.push(['열을 왼쪽으로','columnLeft'],['열을 오른쪽으로','columnRight'],['줄을 왼쪽 열로','lineLeft'],['줄을 오른쪽 열로','lineRight'],['인접 열 병합','mergeColumn']);
-  for(const [label,op] of ops)add(label,()=>api.op(jr,i,op,0));
+  for(const [label,op] of ops)add(label,()=>api.op(jr,i,op,0),{bold:'Ctrl+B',heading:'Ctrl+3',bullet:'Ctrl+.',mark:'Ctrl+1',indent:'Tab',outdent:'Shift+Tab'}[op]);
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')clear();});
  return {contextItems,forget:days=>days.forEach(day=>histories.delete(day)),record,open,selected,format,command,endComposition,uploaded:(k,n)=>attachments.set(k,n),reset:()=>{clear();histories.clear();}};

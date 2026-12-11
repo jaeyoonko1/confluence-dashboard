@@ -90,7 +90,7 @@
   const text='제목: ['+title+'] '+(subject||'[건명]')+'\n\n안녕하세요.\n'+(subject||'[건명]')+' 건으로 연락드립니다.\n\n'+
    (nudge?'진행 상황과 회신 가능 일정을 알려 주시면 감사하겠습니다.':'확인한 내용은 다음과 같습니다.\n'+(body||'[확인 결과]'))+
    '\n\n다음 행동: '+(next||'[내용 및 일정]')+'\n감사합니다.';
-  modal(c,title+' 메일 양식',field(c,'복사할 메일','mail',text,true),'<button class="btn pri" data-copy>복사</button>',box=>{
+  modal(c,title+' 메일 양식',field(c,'복사할 메일','mail',text,true)+(nudge?'':MI_WRITING.tpl('reply')),'<button class="btn pri" data-copy>복사</button>',box=>{
    const area=box.querySelector('textarea');
    area.rows=12;
    box.querySelector('[data-copy]').onclick=async()=>{
