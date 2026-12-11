@@ -15,7 +15,7 @@ python start.py
 2. **Non-clustered** → **PostgreSQL**을 선택한다. 호스트는 `127.0.0.1`, 포트는 `5433`, DB와 사용자는 모두 `mitest`다. 암호는 런타임의 `private/database.json`에서 `mitest` 값을 사용한다. JDBC 입력 방식이면 `jdbc:postgresql://127.0.0.1:5433/mitest`다.
 3. **Empty Site** → **내부 사용자 관리**를 선택한다. 관리자 계정은 `mitest-admin`, 이메일은 `admin@example.invalid`, 암호는 `start.py`가 준비한 런타임의 `private/accounts.json`에서 `admin` 값을 사용한다. 기본 URL은 `http://127.0.0.1:8090`이다.
 4. 설치가 끝나면 `python seed.py`를 실행한다. HTML 매크로 모듈 두 개를 켜고 `MITEST` 공간과 `mitest-viewer` 계정이 없으면 생성한 뒤 공간 읽기 권한을 부여한다. 새 보기 계정의 암호는 같은 파일의 `viewer` 값이다. 사용자 생성 REST는 `example.invalid` 주소를 HTTP 400으로 거부하므로 `viewer@example.com`을 쓴다. 반복 실행해도 기존 암호를 재설정하지 않는다.
-5. 보기 계정으로 별도 세션에서 열람과 편집 제한을 확인한다. 기존 그룹이나 직접 권한으로 편집이 허용된 경우 공간 권한에서 조정한다.
+5. 보기 계정으로 별도 세션에서 열람과 편집 제한을 확인한다. `seed.py` 는 `MITEST` 에서 `confluence-users` 그룹의 만들기·편집 권한을 회수한다(새 공간 기본값이면 보기 계정도 편집할 수 있다).
 
 REST 스크립트는 기본적으로 계정 파일의 관리자 암호를 사용한다. 다른 관리자로 실행하려면 `CONFLUENCE_ADMIN`과 `CONFLUENCE_ADMIN_PASSWORD`를 프로세스 환경에 설정한다.
 
