@@ -1513,8 +1513,8 @@ tags: [mi, mi/일지]
 | 일지 | 하루 한 줄씩 쓰는 개인 기록. 줄을 할 일로 올릴 수 있음 |
 
 
-## 19. 사내 운영 공간과 REST 제약 (12/11 확인)
+## 19. 사내 REST 제약 (12/11 확인)
 
-- 운영 공간: 사내 열물성 MI 공간의 홈 하위에 앱 페이지를 둔다. 읽기 전용 점검 매크로(`src/tools/thermal-mi-access-check.xml`)로 REST 16개 항목이 통과함을 확인했다(상세는 `docs/inhouse-test.md`). 실제 공간 키·페이지 ID는 공개 저장소에 적지 않는다.
+- 운영 공간은 새로 만들 예정이며 미정이다(정해지면 반영). 읽기 전용 점검 매크로(`src/tools/thermal-mi-access-check.xml`)로 새 공간에서 REST 조회를 먼저 확인한다(상세는 `docs/inhouse-test.md`). 실제 공간 키·페이지 ID는 공개 저장소에 적지 않는다.
 - `descendant/page` 는 사내 서버에서 HTML 500 → 사용 금지, `child/page` 반복 또는 CQL `ancestor=` 를 쓴다.
 - CQL `label is not empty` 는 400 → `label = "x"`, `label in (...)` 만 쓴다.
