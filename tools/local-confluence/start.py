@@ -114,7 +114,7 @@ def confluence(keys):
                        + f'set "CATALINA_OPTS=%CATALINA_OPTS% {options}"\r\n'.encode("ascii"))
     env = dict(os.environ, JAVA_HOME=str(ROOT / JDK), JRE_HOME=str(ROOT / JDK),
                CATALINA_BASE=str(base), CATALINA_HOME=str(base), CONFLUENCE_HOME=str(HOME_DIR))
-    proc = launch("confluence", [os.environ["ComSpec"], "/d", "/c", "catalina.bat", "run"],
+    proc = launch("confluence", [os.environ["ComSpec"], "/d", "/c", str(base / "bin/catalina.bat"), "run"],
                   cwd=base / "bin", env=env)
     wait_ready(proc, lambda: listening(HTTP), 300)
 
