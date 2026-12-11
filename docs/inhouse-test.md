@@ -109,6 +109,7 @@ v2.4와 같은 방식이라 v2.4가 돌던 공간이면 그대로 됩니다. 걸
 사내 서버 REST 특성(점검에서 확인):
 
 - 로컬 Confluence 9.2.27 실측(사내 미확인): 단일 페이지와 `child/page`에서 하이픈이 든 속성 키를 펼치면 HTTP 500(HTML)이 반환된다. 해당 키는 개별 GET으로 읽는다.
+- 로컬 9.2.27 실측(사내 미확인): 단일 페이지·`child/page`·CQL 검색에서 점이 든 속성 키를 펼치면 HTTP 200이지만, 존재하는 키만 `metadata.properties._expandable`에 점을 밑줄로 바꾼 이름으로 표시된다. 값은 원래 점 이름으로 개별 GET해야 한다.
 - 로컬 9.2.27에서는 없는 속성의 DELETE가 403(`jsonproperty.invalid.key`)을 반환한다. 같은 URL의 GET이 404일 때만 없는 속성으로 처리한다.
 - `/rest/api/content/{id}/descendant/page` 는 HTML 500 을 돌려줍니다 → 쓰지 않습니다. 전체 하위는 `child/page` 를 단계별로 반복 조회하거나 CQL `ancestor={id}` 를 씁니다.
 - CQL `label is not empty` 는 파싱되지 않습니다(400) → 라벨은 `label = "x"` 또는 `label in ("x","y")` 로 씁니다.

@@ -138,20 +138,26 @@ ST.connect=function(){
  var user=http('GET','/rest/api/user/current').then(function(u){
   s.user=u.username||u.userKey||u.accountId||'';s.name=u.displayName||s.user;
  });
- return Promise.all([user,page]).then(function(result){var c=result[1];
+ return Promise.all([user,page]).then(async function(result){var c=result[1];
   MI_CACHE.connected();s.cacheDenied=false;
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
+  const listed=key=>properties?._expandable?.[key]!==undefined||properties?._expandable?.[key.replace(/\./g,'_')]!==undefined;
   if(s.user===hostAccount)for(const key of firstKeys)initialProperties.set(key,properties?.[key]);
   s.canUpdate=Array.isArray(c.operations)?c.operations.some(o=>o.operation==='update'&&o.targetType==='page'):undefined;
   s.productWritable=s.canUpdate;
-  s.requestRoute=properties?.['mi.module.requests']||properties?._expandable?.['mi.module.requests'];
+  const routeKey='mi.module.requests';
+  s.requestRoute=properties?.[routeKey];
+  if(!s.requestRoute&&listed(routeKey)){
+   try{s.requestRoute=await http('GET','/rest/api/content/'+s.pid+'/property/'+routeKey);}
+   catch(e){console.warn('[MI] 요청 저장 경로 읽기 실패',e.message);}
+  }
   s.legacyModules=c.metadata?.properties?Object.keys(MI_ENTITY.types).filter(id=>{
    const key='mi.module.'+id,head=properties[key]?.value;
-   return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||properties._expandable?.[key];
+   return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||listed(key);
   }):null;
   // 9.2 는 점 있는 키를 펼치지 않고 _expandable 에 밑줄 이름(mi_userGroups)만 준다. 그때(null)는 속성을 따로 읽는다.
   s.userGroups=properties?.['mi.userGroups']??properties?._expandable?.['mi.userGroups']??(properties&&!s.expandFallback&&properties._expandable?.mi_userGroups===undefined?{value:{},version:{number:0}}:null);
-  s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience']??(s.expandFallback?true:undefined);
+  s.versionAudience=properties?.['mi.versionAudience']??(listed('mi.versionAudience')||s.expandFallback?true:undefined);
   s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){
   if(MI_CACHE.denied(e.status)){

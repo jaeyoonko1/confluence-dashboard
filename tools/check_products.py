@@ -43,7 +43,9 @@ def open_macro(browser, storage, props, account="demo", hold_requests=False, app
             prefix = "metadata.properties."
             keys = [part[len(prefix):] for part in expand if part.startswith(prefix)]
             if keys:
-                value["metadata"] = {"properties": {key: props[key] for key in keys if key in props}}
+                properties = {key: props[key] for key in keys if "." not in key and key in props}
+                properties["_expandable"] = {key.replace(".", "_"): "" for key in props if "." in key}
+                value["metadata"] = {"properties": properties}
             if operations is not None:
                 value["operations"] = list(operations)
         elif path.endswith("/child/page"):

@@ -1,5 +1,5 @@
 <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<!-- MI 플랫폼 v4 목업 · Confluence 빌드는 빈 채로 시작(data-plain) · 미리보기는 합성 데이터 · Confluence 페이지 안에서 열면 저장소 연동 · 밖에서는 이 브라우저에만 저장 · tools/build-v4.py 로 생성 (직접 고치지 말고 src/mi-platform-v4/ 를 고치세요) -->
-<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-12 00:14" aria-label="MI 플랫폼">
+<div id="mi" data-host="confluence" data-plain="1" data-version="2026-12-12 00:57" aria-label="MI 플랫폼">
 <div class="mi-boot" style="padding:16px;font:13px/1.5 system-ui,sans-serif;color:#4a4a4f">MI 플랫폼을 여는 중… 이 문구만 계속 보이면 이 페이지에서 스크립트가 실행되지 않은 것입니다. HTML 매크로가 켜져 있는지, 저장 형식(XML)으로 붙여 넣었는지 확인해 주세요.</div>
 <style>
 /* MI 플랫폼 v4 목업 · 모든 규칙은 #mi 안에서만 적용 (Confluence HTML 매크로와 단독 실행 공용) */
@@ -1678,20 +1678,26 @@ ST.connect=function(){
  var user=http('GET','/rest/api/user/current').then(function(u){
   s.user=u.username||u.userKey||u.accountId||'';s.name=u.displayName||s.user;
  });
- return Promise.all([user,page]).then(function(result){var c=result[1];
+ return Promise.all([user,page]).then(async function(result){var c=result[1];
   MI_CACHE.connected();s.cacheDenied=false;
   var properties=c.metadata?.properties||c.metadata?._expandable?.properties;
+  const listed=key=>properties?._expandable?.[key]!==undefined||properties?._expandable?.[key.replace(/\./g,'_')]!==undefined;
   if(s.user===hostAccount)for(const key of firstKeys)initialProperties.set(key,properties?.[key]);
   s.canUpdate=Array.isArray(c.operations)?c.operations.some(o=>o.operation==='update'&&o.targetType==='page'):undefined;
   s.productWritable=s.canUpdate;
-  s.requestRoute=properties?.['mi.module.requests']||properties?._expandable?.['mi.module.requests'];
+  const routeKey='mi.module.requests';
+  s.requestRoute=properties?.[routeKey];
+  if(!s.requestRoute&&listed(routeKey)){
+   try{s.requestRoute=await http('GET','/rest/api/content/'+s.pid+'/property/'+routeKey);}
+   catch(e){console.warn('[MI] 요청 저장 경로 읽기 실패',e.message);}
+  }
   s.legacyModules=c.metadata?.properties?Object.keys(MI_ENTITY.types).filter(id=>{
    const key='mi.module.'+id,head=properties[key]?.value;
-   return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||properties._expandable?.[key];
+   return head?(head.entity?.needsReport||head.entity?.tx||head.count&&!head.autoDisabled&&!head.retained):properties[key]||listed(key);
   }):null;
   // 9.2 는 점 있는 키를 펼치지 않고 _expandable 에 밑줄 이름(mi_userGroups)만 준다. 그때(null)는 속성을 따로 읽는다.
   s.userGroups=properties?.['mi.userGroups']??properties?._expandable?.['mi.userGroups']??(properties&&!s.expandFallback&&properties._expandable?.mi_userGroups===undefined?{value:{},version:{number:0}}:null);
-  s.versionAudience=properties?.['mi.versionAudience']??properties?._expandable?.['mi.versionAudience']??(s.expandFallback?true:undefined);
+  s.versionAudience=properties?.['mi.versionAudience']??(listed('mi.versionAudience')||s.expandFallback?true:undefined);
   s.spaceName=c.space?.name||'';s.space=(c.space&&c.space.key)||'';s.title=c.title||'';s.mode='online';emit();return true;
  }).catch(function(e){
   if(MI_CACHE.denied(e.status)){

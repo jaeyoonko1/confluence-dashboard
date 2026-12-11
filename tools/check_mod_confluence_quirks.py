@@ -6,8 +6,36 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 from playwright.sync_api import Error, expect, sync_playwright
+from check_mod_entity import fixture_for
+from check_products import open_macro
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_dotted_properties(browser):
+    key = "mi.module.requests"
+    route = {"value": {"retained": True}, "version": {"number": 3}}
+    props = {"mi.versionAudience": {"value": ["합성 사용자"], "version": {"number": 2}},
+             "mi.module.issues": {"value": {"count": 1}, "version": {"number": 1}}, key: route}
+    server = fixture_for(browser, props)
+    page, _, errors, _ = open_macro(browser, ROOT / "src/mi-platform-v4/mi-platform-v4-storage.xml",
+                                    props, operations=[])
+    version = page.locator("#mi").get_attribute("data-version")
+    assert version
+    expect(page.locator(".mode").first).to_contain_text(version)
+    assert page.evaluate("MI_STORE.s.legacyModules.includes('issues')")
+    assert page.evaluate("MI_STORE.s.requestRoute") == route
+    read = ("GET", "101/property/" + key, key)
+    page.wait_for_load_state("networkidle")
+    reads = server.calls.count(read)
+    assert page.evaluate("MI_STORE.connect()")
+    assert server.calls.count(read) == reads + 1
+    del props[key]
+    assert page.evaluate("MI_STORE.connect()")
+    assert page.evaluate("MI_STORE.s.requestRoute === undefined")
+    assert server.calls.count(read) == reads + 1
+    assert not errors, errors
+    page.close()
 
 
 def check_publish():
@@ -63,6 +91,7 @@ if __name__ == "__main__":
             browser = pw.chromium.launch(channel="chrome")
         except Error:
             browser = pw.chromium.launch()
+        check_dotted_properties(browser)
         check_probe(browser, "access", "tm")
         check_probe(browser, "write", "tw")
         check_probe(browser, "write", "tw", big_status=403)
